@@ -1,0 +1,794 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListChecks, Minus, Plus, Type } from 'lucide-vue-next';
+import { safeParse, store } from '../../core/storage';
+import { READER_KEY } from '../../text/storageKeys';
+import { readReaderPreferences, readerBrightness, readerEdition, readerFonts, readerSpacings, saveReaderPreferences, type ReaderPreferences } from '../reader';
+import { chapterRangeLabel, type ReaderChapter } from '../../core/chapters';
+import type { Milestone } from '../../core/milestones';
+import { playSound } from '../../core/sound';
+import { entryToTip } from '../../core/tujian';
+import Tooltip from '../Tooltip.vue';
+
+const props = defineProps<{ active: boolean; chapters: ReaderChapter[]; milestones: Milestone[]; slotId: string }>();
+const emit = defineEmits<{ 'immersive-change': [immersive: boolean] }>();
+const preferences = ref(readReaderPreferences());
+const immersive = ref(false);
+const optionsOpen = ref(false);
+const optionsButton = ref<HTMLButtonElement>();
+const milestonesOpen = ref(false);
+const milestonesButton = ref<HTMLButtonElement>();
+
+function closeMilestonesOutside(event: PointerEvent) {
+  if (!milestonesOpen.value) return;
+  const target = event.target as Node | null;
+  if (!target) return;
+  const pop = document.querySelector('.rd-pop');
+  if (pop?.contains(target)) return;
+  if (milestonesButton.value?.contains(target)) return;
+  if (target instanceof Element && target.closest('[aria-label="大事记"]')) return;
+  milestonesOpen.value = false;
+}
+
+const milestonesId = useId();
+const scroll = ref<HTMLElement>();
+const chapterText = ref<HTMLElement>();
+const chapterNumber = ref(0);
+const progress = ref(0);
+/* 翻章动效：换回时书卷内容整块换掉，补一次淡入上浮，避免硬切 */
+const leafTurn = ref(false);
+let leafTimer: number | undefined;
+watch(chapterNumber, () => {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (leafTimer) window.clearTimeout(leafTimer);
+  leafTurn.value = false;
+  leafTimer = window.setTimeout(() => {
+    leafTurn.value = true;
+    leafTimer = window.setTimeout(() => { leafTurn.value = false; }, 200);
+  }, 16);
+});
+const chapter = computed(() => props.chapters[chapterNumber.value]);
+const edition = computed(() => props.chapters[0] ? readerEdition(props.chapters[0]) : '');
+const bookmarkKey = computed(() => props.slotId ? `${READER_KEY.readerPosition}.${props.slotId}` : '');
+/* 手动书签：与自动续读位置分开存，只有用户点了书签才会写入 */
+const markKey = computed(() => props.slotId ? `${READER_KEY.readerPosition}.mark.${props.slotId}` : '');
+const mark = ref<Bookmark | null>(null);
+
+
+interface ReaderPosition { paragraph: number; fraction: number }
+interface Bookmark extends ReaderPosition { edition: string; chapter: number }
+let restoring = false;
+let restoreVersion = 0;
+let pending: ReturnType<typeof setTimeout> | undefined;
+let pendingBookmark: { key: string; mark: Bookmark } | undefined;
+let readingPointer: { id: number; x: number; y: number } | undefined;
+
+function flushBookmark() {
+  clearTimeout(pending);
+  if (!pendingBookmark) return;
+  store.set(pendingBookmark.key, JSON.stringify(pendingBookmark.mark));
+  pendingBookmark = undefined;
+}
+
+function viewport() {
+  const element = scroll.value;
+  const children = chapterText.value?.children;
+  if (!element?.clientHeight || !children?.length) return;
+  return { element, children, top: element.getBoundingClientRect().top };
+}
+
+function currentPosition(): ReaderPosition {
+  const view = viewport();
+  if (!view) return { paragraph: 0, fraction: 0 };
+  const { top, children } = view;
+  let lower = 0;
+  let upper = children.length - 1;
+  while (lower < upper) {
+    const middle = Math.floor((lower + upper) / 2);
+    if (children[middle].getBoundingClientRect().bottom <= top) lower = middle + 1;
+    else upper = middle;
+  }
+  const rect = children[lower].getBoundingClientRect();
+  return { paragraph: lower, fraction: Math.max(0, Math.min(1, (top - rect.top) / rect.height)) };
+}
+
+function queueBookmark() {
+  const view = viewport();
+  if (restoring || !props.active || !view || !chapter.value) return;
+  const { scrollTop, clientHeight, scrollHeight } = view.element;
+  progress.value = Math.round(100 * Math.min(1, (scrollTop + clientHeight) / scrollHeight));
+  if (!bookmarkKey.value) return;
+  pendingBookmark = {
+    key: bookmarkKey.value,
+    mark: { edition: edition.value, chapter: chapter.value.number, ...currentPosition() },
+  };
+  clearTimeout(pending);
+  pending = setTimeout(flushBookmark, 180);
+}
+
+async function restore(position?: ReaderPosition) {
+  const version = ++restoreVersion;
+  restoring = true;
+  await nextTick();
+  if (version !== restoreVersion) return;
+  const view = viewport();
+  if (view) {
+    view.element.scrollTop = 0;
+    const target = position && view.children[position.paragraph];
+    if (target && position && (position.paragraph > 0 || position.fraction > 0)) {
+      const rect = target.getBoundingClientRect();
+      view.element.scrollTop = rect.top - view.top + rect.height * position.fraction;
+    }
+  }
+  restoring = false;
+  queueBookmark();
+}
+
+watch([() => props.active, bookmarkKey, edition], ([active, key, currentEdition]) => {
+  flushBookmark();
+  if (!active || !currentEdition) {
+    setImmersive(false);
+    optionsOpen.value = false;
+    return;
+  }
+  const mark = key ? safeParse<Bookmark>(store.get(key)) : null;
+  const index = mark?.edition === currentEdition ? props.chapters.findIndex(item => item.number === mark.chapter) : -1;
+  chapterNumber.value = Math.max(0, index);
+  void restore(index >= 0 && mark && Number.isInteger(mark.paragraph) && mark.paragraph >= 0
+    && Number.isFinite(mark.fraction) && mark.fraction >= 0 && mark.fraction <= 1 ? mark : undefined);
+}, { immediate: true, flush: 'post' });
+
+watch([() => props.active, bookmarkKey, edition], () => { milestonesOpen.value = false; readMark(); }, { immediate: true });
+
+function goToChapter(index: number, audible = true) {
+  if (!props.chapters[index] || index === chapterNumber.value) return;
+  const previous = chapter.value?.number;
+  chapterNumber.value = index;
+  void restore();
+  if (audible && props.active && previous !== undefined && chapter.value?.number !== previous) playSound('page');
+}
+
+function toggleMilestones() {
+  optionsOpen.value = false;
+  milestonesOpen.value = !milestonesOpen.value;
+}
+
+function goToMilestoneChapter(number: number) {
+  milestonesOpen.value = false;
+  const index = props.chapters.findIndex(item => item.number === number);
+  if (index === chapterNumber.value) void restore();
+  else goToChapter(index);
+  scroll.value?.focus({ preventScroll: true });
+}
+
+function updatePreferences(patch: Partial<ReaderPreferences>) {
+  const layoutChanged = patch.font !== undefined || patch.spacing !== undefined || patch.oneHand !== undefined;
+  const position = layoutChanged && scroll.value?.scrollTop ? currentPosition() : undefined;
+  preferences.value = { ...preferences.value, ...patch };
+  saveReaderPreferences(preferences.value);
+  if (layoutChanged) void restore(position);
+}
+
+function stepFont(direction: number) {
+  const current = readerFonts.indexOf(preferences.value.font);
+  const base = current < 0 ? 0 : current;
+  const next = readerFonts[Math.max(0, Math.min(readerFonts.length - 1, base + direction))];
+  if (next !== preferences.value.font) updatePreferences({ font: next });
+}
+
+function jumpToBookmark() {
+  milestonesOpen.value = false;
+  optionsOpen.value = false;
+  const key = bookmarkKey.value;
+  const mark = key ? safeParse<Bookmark>(store.get(key)) : null;
+  const usable = mark?.edition === edition.value && Number.isInteger(mark.paragraph) && mark.paragraph >= 0
+    && Number.isFinite(mark.fraction) && mark.fraction >= 0 && mark.fraction <= 1;
+  const position = usable ? { paragraph: mark.paragraph, fraction: mark.fraction } : undefined;
+  const index = usable ? props.chapters.findIndex(item => item.number === mark.chapter) : -1;
+  if (index >= 0 && index !== chapterNumber.value) chapterNumber.value = index;
+  void restore(position);
+  scroll.value?.focus({ preventScroll: true });
+}
+
+function readMark() {
+  const saved = markKey.value ? safeParse<Bookmark>(store.get(markKey.value)) : null;
+  mark.value = saved && saved.edition === edition.value && Number.isInteger(saved.chapter) ? saved : null;
+}
+
+function atMark() {
+  const saved = mark.value;
+  if (!saved || !chapter.value) return false;
+  return saved.chapter === chapter.value.number && saved.paragraph === currentPosition().paragraph;
+}
+
+function toggleMark() {
+  if (!markKey.value || !chapter.value) return;
+  const here = { edition: edition.value, chapter: chapter.value.number, ...currentPosition() };
+  if (atMark()) {
+    store.del(markKey.value);
+    mark.value = null;
+    return;
+  }
+  store.set(markKey.value, JSON.stringify(here));
+  mark.value = here;
+}
+
+function goToMark() {
+  const saved = mark.value;
+  if (!saved) return;
+  const index = props.chapters.findIndex(item => item.number === saved.chapter);
+  if (index >= 0 && index !== chapterNumber.value) chapterNumber.value = index;
+  void restore({ paragraph: saved.paragraph, fraction: saved.fraction });
+  scroll.value?.focus({ preventScroll: true });
+}
+
+function setImmersive(next: boolean) {
+  if (immersive.value === next) return;
+  immersive.value = next;
+  optionsOpen.value = false;
+  emit('immersive-change', next);
+}
+
+function isReaderControl(target: EventTarget | null) {
+  return target instanceof Element && !!target.closest('button, select, input, textarea, a, [contenteditable="true"]');
+}
+
+function onReadingPointerDown(event: PointerEvent) {
+  if (isReaderControl(event.target)) return;
+  readingPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+}
+
+function onReadingPointerUp(event: PointerEvent) {
+  const start = readingPointer;
+  readingPointer = undefined;
+  if (!start || start.id !== event.pointerId || isReaderControl(event.target)) return;
+  if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
+  if (window.getSelection()?.type === 'Range') return;
+  setImmersive(!immersive.value);
+}
+
+function onEscape() {
+  if (milestonesOpen.value) {
+    milestonesOpen.value = false;
+    milestonesButton.value?.focus();
+  } else if (optionsOpen.value) {
+    optionsOpen.value = false;
+    optionsButton.value?.focus();
+  } else if (immersive.value) {
+    setImmersive(false);
+  }
+}
+
+function scrollPage(direction: number) {
+  const element = scroll.value;
+  if (!element) return;
+  const styles = getComputedStyle(element);
+  const visibleHeight = element.clientHeight - (parseFloat(styles.scrollPaddingTop) || 0) - (parseFloat(styles.scrollPaddingBottom) || 0);
+  element.scrollBy({ top: direction * Math.max(44, visibleHeight - 48) });
+}
+
+document.addEventListener('pointerdown', closeMilestonesOutside, true);
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', closeMilestonesOutside, true);
+  if (leafTimer) window.clearTimeout(leafTimer);
+  restoreVersion++;
+  flushBookmark();
+  setImmersive(false);
+});
+</script>
+
+<template>
+  <div class="page-pane reader-page" aria-label="正文" :class="{
+    'reader-immersive': immersive, 'reader-night': preferences.mode === 'night', 'reader-one-hand': preferences.oneHand,
+    'reader-dimmed': preferences.mode === 'night' || preferences.brightness < readerBrightness.max,
+  }" :style="{ '--reader-brightness': `${preferences.brightness}%` }" @keydown.esc="onEscape">
+    <!-- 桌面页首：页题 + 题注 + 书签／大事记 -->
+    <header class="rd-head">
+      <div class="rd-head-main">
+        <h2 class="rd-title">正文</h2>
+        <p class="rd-sub">第一卷 · {{ chapter?.title || '山门初启' }}</p>
+      </div>
+      <div v-if="chapters.length" class="rd-head-actions">
+        <button type="button" class="rd-ghost" :class="{ on: atMark() }" :aria-pressed="atMark()" :title="atMark() ? '取消此处的书签' : '在当前位置留下书签'" @click="toggleMark">
+          <Bookmark aria-hidden="true" />{{ atMark() ? '已标记' : '书签' }}
+        </button>
+        <button ref="milestonesButton" type="button" class="rd-ghost" :aria-expanded="milestonesOpen" :aria-controls="milestonesOpen ? milestonesId : undefined" @click="toggleMilestones">
+          <ListChecks aria-hidden="true" />大事记
+        </button>
+      </div>
+    </header>
+
+    <div class="rd-body">
+      <!-- 左：章节目录 -->
+      <nav v-if="chapters.length" class="rd-index" aria-label="章节目录">
+        <div class="rd-index-head">
+          <h3 class="rd-index-title">目录</h3>
+          <i class="rd-rule" aria-hidden="true"></i>
+        </div>
+        <ol class="rd-chapters">
+          <li v-for="(item, index) in chapters" :key="item.number">
+            <button type="button" class="rd-chapter" :class="{ on: index === chapterNumber }" :aria-current="index === chapterNumber ? 'true' : undefined" @click="goToChapter(index)">
+              <span class="rd-chapter-no">{{ String(item.number).padStart(2, '0') }}</span>
+              <span class="rd-chapter-name">{{ item.title || '待题' }}</span>
+            </button>
+          </li>
+        </ol>
+        <p class="rd-index-note">共 {{ chapters.length }} 回，故事仍在生长</p>
+      </nav>
+
+      <!-- 中：书卷正文 -->
+      <div class="rd-leaf">
+        <div v-if="chapter" ref="scroll" class="reader-scroll" tabindex="0" aria-label="本章正文" @scroll.passive="queueBookmark"
+          @pointerdown="onReadingPointerDown" @pointerup="onReadingPointerUp" @pointercancel="readingPointer = undefined"
+          @keydown.enter.self.prevent="setImmersive(!immersive)"
+          @keydown.left.self.prevent="goToChapter(chapterNumber - 1)" @keydown.right.self.prevent="goToChapter(chapterNumber + 1)">
+          <article class="reader-text" :class="{ 'leaf-turning': leafTurn }" :style="{ fontSize: `${preferences.font}px`, lineHeight: preferences.spacing }">
+            <header class="rd-leaf-head">
+              <p class="rd-leaf-kicker">第一卷 · 第 {{ String(chapter.number).padStart(2, '0') }} 回</p>
+              <h2 class="reader-heading">{{ chapter.title || '山门初启' }}</h2>
+              <i class="rd-leaf-line" aria-hidden="true"></i>
+            </header>
+            <div ref="chapterText">
+              <p v-for="(paragraph, index) in chapter.paragraphs" :key="index">{{ paragraph }}</p>
+            </div>
+            <footer class="rd-leaf-foot">
+              <i class="rd-leaf-line" aria-hidden="true"></i>
+              <div class="rd-leaf-meta">
+                <span>{{ chapter.title || '山门初启' }} · 第 {{ String(chapter.number).padStart(2, '0') }} 回</span>
+                <span class="rd-page-no">{{ String(chapter.number).padStart(2, '0') }}</span>
+              </div>
+            </footer>
+          </article>
+          <button v-if="!preferences.oneHand && chapterNumber < chapters.length - 1" type="button" class="reader-control reader-next" :inert="immersive" @click="goToChapter(chapterNumber + 1)">
+            下一章 <ChevronRight aria-hidden="true" />
+          </button>
+        </div>
+        <div v-else class="reader-empty">
+          <span class="empty-seal" aria-hidden="true">卷</span>
+          <p class="empty-title">尚未成卷</p>
+          <p class="empty-hint">故事尚在生长。</p>
+          <p class="empty-hint">继续落笔，正文会在此处收拢。</p>
+        </div>
+      </div>
+
+      <!-- 右：阅读工具 -->
+      <aside v-if="chapter" class="rd-tools" aria-label="阅读工具">
+        <div class="rd-index-head">
+          <h3 class="rd-index-title"><BookOpen aria-hidden="true" class="rd-tools-icon" />阅读工具</h3>
+          <i class="rd-rule" aria-hidden="true"></i>
+        </div>
+
+        <div class="rd-tool-group">
+          <p class="rd-tool-label">字号<span class="rd-tool-value">{{ preferences.font }}</span></p>
+          <div class="rd-font-row" role="group" aria-label="字号">
+            <button type="button" class="rd-step" aria-label="减小字号" :title="preferences.font <= readerFonts[0] ? '已是最小字号' : '减小字号'" :disabled="preferences.font <= readerFonts[0]" @click="stepFont(-1)"><Minus aria-hidden="true" /></button>
+            <span class="rd-font-sample" aria-hidden="true">文</span>
+            <button type="button" class="rd-step" aria-label="增大字号" :title="preferences.font >= readerFonts[readerFonts.length - 1] ? '已是最大字号' : '增大字号'" :disabled="preferences.font >= readerFonts[readerFonts.length - 1]" @click="stepFont(1)"><Plus aria-hidden="true" /></button>
+          </div>
+        </div>
+
+        <div class="rd-tool-group">
+          <p class="rd-tool-label">行距</p>
+          <div class="rd-spacings" role="group" aria-label="行距">
+            <button v-for="(height, index) in readerSpacings" :key="height" type="button" class="rd-spacing" :class="{ on: preferences.spacing === height }" :aria-pressed="preferences.spacing === height" @click="updatePreferences({ spacing: height })">
+              <span class="rd-spacing-sample" :style="{ lineHeight: height }"><i></i><i></i></span>
+              <span class="rd-spacing-name">{{ ['紧凑', '标准', '宽松'][index] }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="rd-tool-group">
+          <p class="rd-tool-label">亮度<span class="rd-tool-value">{{ preferences.brightness }}%</span></p>
+          <input class="rd-range" type="range" :min="readerBrightness.min" :max="readerBrightness.max" :value="preferences.brightness"
+            :aria-valuetext="`${preferences.brightness}%`" aria-label="亮度" @input="updatePreferences({ brightness: ($event.target as HTMLInputElement).valueAsNumber })" />
+        </div>
+
+        <div class="rd-tool-links">
+          <button type="button" class="rd-tool-link" :class="{ on: atMark() }" :aria-pressed="atMark()" @click="toggleMark">
+            <Bookmark aria-hidden="true" />{{ atMark() ? '已标记此处' : '书签此处' }}
+          </button>
+          <button v-if="mark && !atMark()" type="button" class="rd-tool-link" @click="goToMark">
+            <BookOpen aria-hidden="true" />回书签 · 第 {{ String(mark.chapter).padStart(2, '0') }} 回
+          </button>
+          <button type="button" class="rd-tool-link" @click="toggleMilestones"><ListChecks aria-hidden="true" />大事记</button>
+        </div>
+        <p class="rd-tools-hint">可随时调整字号、行距与亮度</p>
+      </aside>
+    </div>
+
+    <!-- 移动端：顶部工具条与阅读设置 -->
+    <div class="reader-chrome" :class="{ 'reader-chrome-hidden': immersive }" :aria-hidden="immersive">
+      <header class="reader-toolbar">
+        <template v-if="chapter">
+        <button type="button" class="reader-control" aria-label="上一章" title="上一章" :disabled="chapterNumber === 0" @click="goToChapter(chapterNumber - 1)">
+          <ChevronLeft aria-hidden="true" />
+        </button>
+        <select class="reader-select" aria-label="选择章节" :value="chapterNumber" @change="goToChapter(Number(($event.target as HTMLSelectElement).value), false)">
+          <option v-for="(item, index) in chapters" :key="item.number" :value="index">第 {{ String(item.number).padStart(2, '0') }} 回</option>
+        </select>
+        <button type="button" class="reader-control" aria-label="下一章" title="下一章" :disabled="chapterNumber === chapters.length - 1" @click="goToChapter(chapterNumber + 1)">
+          <ChevronRight aria-hidden="true" />
+        </button>
+        </template>
+        <button v-if="chapter" type="button" class="reader-control" :class="{ 'reader-marked': atMark() }" :aria-pressed="atMark()" aria-label="书签" title="书签" @click="toggleMark">
+          <Bookmark aria-hidden="true" />
+        </button>
+        <button type="button" class="reader-control" aria-label="大事记" title="大事记" :aria-expanded="milestonesOpen" :aria-controls="milestonesOpen ? milestonesId : undefined" @click="toggleMilestones">
+          <ListChecks aria-hidden="true" />
+        </button>
+        <button v-if="chapter" ref="optionsButton" type="button" class="reader-control reader-type" aria-label="阅读设置" title="阅读设置" :aria-expanded="optionsOpen" @click="milestonesOpen = false; optionsOpen = !optionsOpen">
+          <Type aria-hidden="true" />
+        </button>
+      </header>
+      <div v-if="optionsOpen" class="reader-options" role="group" aria-label="阅读设置">
+        <div class="reader-option-row" role="group" aria-label="阅读模式">
+          <button type="button" class="reader-select" :aria-pressed="preferences.mode === 'day'" @click="updatePreferences({ mode: 'day' })">白天</button>
+          <button type="button" class="reader-select" :aria-pressed="preferences.mode === 'night'" @click="updatePreferences({ mode: 'night' })">夜间</button>
+          <label class="reader-hand-toggle"><input type="checkbox" :checked="preferences.oneHand" @change="updatePreferences({ oneHand: ($event.target as HTMLInputElement).checked })" /> 单手模式</label>
+        </div>
+        <div class="reader-option-row">
+          <label>字号 <select class="reader-select" :value="preferences.font" @change="updatePreferences({ font: Number(($event.target as HTMLSelectElement).value) })">
+            <option v-for="size in readerFonts" :key="size" :value="size">{{ size }}</option>
+          </select></label>
+          <label>行距 <select class="reader-select" :value="preferences.spacing" @change="updatePreferences({ spacing: Number(($event.target as HTMLSelectElement).value) })">
+            <option v-for="(height, index) in readerSpacings" :key="height" :value="height">{{ ['紧凑', '标准', '宽松'][index] }}</option>
+          </select></label>
+        </div>
+        <label class="reader-option-row reader-brightness">亮度
+          <input type="range" :min="readerBrightness.min" :max="readerBrightness.max" :value="preferences.brightness"
+            :aria-valuetext="`${preferences.brightness}%`" @input="updatePreferences({ brightness: ($event.target as HTMLInputElement).valueAsNumber })" />
+          <span aria-hidden="true">{{ preferences.brightness }}%</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- 大事记浮层（桌面／移动共用，不受沉浸态影响） -->
+    <div v-if="milestonesOpen" class="rd-pop">
+      <section :id="milestonesId" class="reader-options reader-milestones" aria-label="大事记">
+        <h2>已记下的关键事</h2>
+        <ol v-if="milestones.length">
+          <li v-for="event in milestones" :key="event.id">
+            <small>{{ event.label }}<template v-if="event.corrected"> · 勘误</template></small>
+            <p><template v-for="(part, index) in event.summary" :key="index"><Tooltip v-if="part.entry" :content="entryToTip(part.entry)">{{ part.t }}</Tooltip><template v-else>{{ part.t }}</template></template></p>
+            <button v-if="event.chapters" type="button" class="reader-milestone-jump" @click="goToMilestoneChapter(event.chapters.first)">
+              {{ chapterRangeLabel(event.chapters) }} <ChevronRight aria-hidden="true" />
+            </button>
+          </li>
+        </ol>
+        <p v-else>暂无已记下的关键事</p>
+      </section>
+    </div>
+
+    <div v-if="chapter" class="reader-progress" :class="{ 'reader-progress-hidden': immersive }" :aria-hidden="immersive">
+      <template v-if="preferences.oneHand">
+        <button type="button" class="reader-control" aria-label="向上翻页" title="向上翻页" @click="scrollPage(-1)"><ChevronUp aria-hidden="true" /></button>
+        <button type="button" class="reader-control" aria-label="向下翻页" title="向下翻页" @click="scrollPage(1)"><ChevronDown aria-hidden="true" /></button>
+      </template>
+      <progress :value="progress" max="100" aria-label="本章阅读进度" />
+      <span aria-hidden="true">{{ progress }}%</span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.reader-page {
+  --reader-paper-color: #f4f1e9;
+  --reader-surface-color: #fff;
+  --reader-ink-color: #292620;
+  --reader-muted-color: #5b564d;
+  --reader-line-color: #d8d1c5;
+  --reader-accent-color: #9b3a2e;
+  --reader-paper: color-mix(in srgb, var(--reader-paper-color) var(--reader-brightness), black);
+  --reader-surface: color-mix(in srgb, var(--reader-surface-color) var(--reader-brightness), black);
+  --reader-ink: color-mix(in srgb, var(--reader-ink-color) var(--reader-brightness), black);
+  --reader-muted: color-mix(in srgb, var(--reader-muted-color) var(--reader-brightness), black);
+  --reader-line: color-mix(in srgb, var(--reader-line-color) var(--reader-brightness), black);
+  --reader-accent: color-mix(in srgb, var(--reader-accent-color) var(--reader-brightness), black);
+  --reader-control-size: 44px;
+  --reader-edge-top: calc(14px + var(--safe-top));
+  --reader-top-clearance: calc(var(--reader-edge-top) + var(--reader-control-size) + 6px);
+  --reader-progress-height: 30px;
+  --reader-bottom-clearance: calc(var(--nav-clearance) + var(--reader-progress-height));
+  position: relative; isolation: isolate; gap: 0; overflow: hidden; padding: 0;
+  /* 纸面由主题层铺在 ::before 上（见 paper-ink.css），此处留空以免盖住山水 */
+  background: transparent; color: var(--reader-ink); color-scheme: light;
+  accent-color: var(--reader-accent);
+}
+.reader-night {
+  --reader-paper-color: #15211e;
+  --reader-surface-color: #1a2a26;
+  --reader-ink-color: #f3ecdd;
+  --reader-muted-color: #bbc7ba;
+  --reader-line-color: #455d52;
+  --reader-accent-color: #c9836e;
+  color-scheme: dark;
+}
+.reader-one-hand {
+  --reader-top-clearance: var(--reader-edge-top);
+  --reader-progress-height: calc(var(--reader-control-size) + 6px);
+  --reader-bottom-clearance: calc(var(--nav-clearance) + var(--reader-progress-height) + var(--reader-control-size) + 6px);
+}
+.reader-chrome {
+  position: absolute; z-index: 2; inset: 0 0 auto; padding: var(--reader-edge-top) 0 6px;
+  display: flex; flex-direction: column; background: var(--reader-paper);
+  opacity: 1; transform: translateY(0); visibility: visible; pointer-events: auto;
+  transition: opacity .24s ease, transform .3s var(--wease), visibility 0s linear 0s;
+}
+.reader-chrome-hidden { opacity: 0; transform: translateY(-12px); visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, .3s; }
+.reader-one-hand .reader-chrome {
+  inset-block: auto calc(var(--nav-clearance) + var(--reader-progress-height));
+  padding: 6px 0 0; flex-direction: column-reverse;
+}
+.reader-one-hand .reader-chrome-hidden { transform: translateY(12px); }
+.reader-toolbar, .reader-options, .reader-progress {
+  width: min(100% - 32px, 42rem); margin-inline: auto; display: flex; align-items: center; gap: 8px;
+  color: var(--reader-muted); font: 13px ui-sans-serif, system-ui, sans-serif;
+}
+.reader-control, .reader-select {
+  position: relative; min-height: var(--reader-control-size); border: 1px solid var(--reader-line);
+  border-radius: var(--folio-control-radius, 8px); background: var(--reader-surface);
+  color: var(--reader-ink); font: inherit; cursor: pointer;
+  transition: border-color .18s ease, color .18s ease, background-color .18s ease, transform var(--dur-press) var(--ease-out);
+}
+@media (hover: hover) {
+  .reader-control:not(:disabled):hover, .reader-select:not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--reader-accent) 45%, transparent);
+    color: var(--reader-accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-control, .reader-select { transition: none; }
+  .reader-control:active:not(:disabled), .rd-ghost:active, .rd-chapter:active, .rd-step:active:not(:disabled), .rd-spacing:active, .rd-tool-link:active, .reader-milestone-jump:active { transform: none; }
+}
+.reader-control { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: var(--reader-control-size); }
+.reader-control:disabled { color: var(--reader-muted); opacity: .55; cursor: default; }
+.reader-control svg { width: 19px; height: 19px; stroke-width: 1.7; }
+/* 按压：统一缩到 0.97 */
+.reader-control:active:not(:disabled), .rd-ghost:active, .rd-chapter:active, .rd-step:active:not(:disabled), .rd-spacing:active, .rd-tool-link:active, .reader-milestone-jump:active { transform: scale(.97); }
+.reader-type { margin-inline-start: auto; }
+.reader-select { flex: 1 1 auto; min-width: 0; padding-inline: 10px; text-overflow: ellipsis; }
+.reader-one-hand .reader-toolbar > .reader-select { flex: 1 1 0; }
+.reader-one-hand .reader-type { margin-inline-start: 0; }
+.reader-options {
+  display: grid; gap: 8px; margin-block: 8px; padding: 10px 12px; border: 1px solid var(--reader-line);
+  border-radius: 8px; background: var(--reader-surface); max-height: 42dvh; overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.reader-option-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reader-milestones { overflow-wrap: anywhere; }
+.reader-milestones h2, .reader-milestones p, .reader-milestones ol { margin: 0; }
+.reader-milestones h2, .reader-milestones li p { color: var(--reader-ink); font-size: 14px; }
+.reader-milestones ol { list-style: none; padding: 0; }
+.reader-milestones li { border-top: 1px solid var(--reader-line); padding-block: 8px; }
+.reader-milestone-jump {
+  display: inline-flex; align-items: center; gap: 2px; min-height: 36px; padding: 0;
+  background: none; border: 0; cursor: pointer; color: var(--reader-accent); font: inherit; text-decoration: underline;
+  transition: transform var(--dur-press) var(--ease-out);
+}
+.reader-milestone-jump svg { width: 14px; height: 14px; }
+.reader-option-row label, .reader-hand-toggle { display: inline-flex; align-items: center; gap: 4px; }
+.reader-hand-toggle { min-height: 44px; margin-inline-start: auto; }
+.reader-option-row [aria-pressed="true"] { border-color: var(--reader-accent); font-weight: 600; }
+.reader-brightness { min-height: 44px; flex-wrap: nowrap; }
+.reader-brightness input { flex: 1; min-width: 0; }
+.reader-brightness span, .reader-progress span { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
+.reader-progress {
+  position: absolute; inset: auto 0 var(--nav-clearance); width: 100%;
+  padding-inline: max(16px, calc((100% - 42rem) / 2)); height: var(--reader-progress-height);
+  background: var(--reader-paper); opacity: 1; transform: translateY(0); visibility: visible; pointer-events: auto;
+  transition: opacity .24s ease, transform .3s var(--wease), visibility 0s linear 0s;
+}
+.reader-progress-hidden { opacity: 0; transform: translateY(12px); visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, .3s; }
+.reader-progress::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--nav-clearance); background: inherit; }
+.reader-progress progress { flex: 1; min-width: 0; height: 4px; }
+.reader-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none;
+  touch-action: pan-y;
+  scrollbar-color: var(--reader-line) transparent;
+  padding: var(--reader-top-clearance) 16px calc(20px + var(--reader-bottom-clearance));
+  scroll-padding: var(--reader-top-clearance) 0 var(--reader-bottom-clearance);
+}
+.reader-scroll:focus-visible { outline: 2px solid var(--reader-accent); outline-offset: -2px; }
+.reader-text {
+  width: min(100%, 42rem); margin-inline: auto; padding: 1.6em clamp(16px, 5vw, 48px); border-radius: var(--folio-radius, 8px);
+  /* 书卷只落字：底色由正文页背景层承担，此处不再铺纸 */
+  background: transparent; color: var(--reader-ink); font-family: 'Songti SC', 'Noto Serif CJK SC', SimSun, serif; overflow-wrap: anywhere;
+}
+@keyframes leaf-turn-in {
+  from { opacity: 0; transform: translateY(8px) scale(.95); }
+  to { opacity: 1; transform: none; }
+}
+.reader-text.leaf-turning { animation: leaf-turn-in var(--dur-pop) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .reader-text.leaf-turning { animation: none; }
+}
+.reader-heading { margin: 0 0 1em; font-size: 1.15em; text-align: center; }
+.reader-text p { margin: 0; text-indent: 2em; }
+.reader-text p + p { margin-top: .7em; }
+.reader-next { display: flex; margin: 16px auto 0; padding-inline: 14px; font: 14px ui-sans-serif, system-ui, sans-serif; }
+.reader-immersive .reader-scroll { scrollbar-color: transparent transparent; }
+.reader-immersive .reader-text { background: transparent; }
+.reader-immersive .reader-next { visibility: hidden; }
+.reader-empty { margin: auto; color: var(--reader-muted); padding-bottom: var(--nav-clearance); }
+
+/* ── 桌面卷册：目录 / 正文 / 工具 三栏 ───────────────────────── */
+.rd-head, .rd-index, .rd-tools { display: none; }
+.rd-body { flex: 1; min-height: 0; display: flex; }
+.rd-leaf { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rd-index-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.rd-index-title {
+  margin: 0; display: inline-flex; align-items: center; gap: 6px;
+  font: 500 13px/1 var(--serif, 'Songti SC', SimSun, serif);
+  letter-spacing: .28em; color: var(--reader-ink);
+}
+.rd-tools-icon { width: 15px; height: 15px; stroke-width: 1.5; color: var(--reader-muted); }
+.rd-rule { flex: 1; height: 1px; background: color-mix(in srgb, var(--reader-accent) 34%, transparent); }
+.rd-head {
+  padding: calc(18px + var(--safe-top)) 32px 14px; justify-content: space-between; align-items: flex-end; gap: 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--reader-line) 40%, transparent);
+}
+.rd-head-main { min-width: 0; }
+.rd-title { margin: 0; font: 500 22px/1.25 var(--serif, 'Songti SC', SimSun, serif); letter-spacing: .16em; color: var(--reader-ink); }
+.rd-sub { margin: 6px 0 0; font: 11.5px/1.5 var(--sans, ui-sans-serif); letter-spacing: .12em; color: var(--reader-muted); }
+.rd-head-actions { display: flex; gap: 4px; flex: none; }
+.rd-ghost {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px;
+  border: 1px solid transparent; border-radius: 6px; background: none; cursor: pointer;
+  font: 12px/1 var(--sans, ui-sans-serif); letter-spacing: .08em; color: var(--reader-muted);
+  transition: color .16s ease, border-color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out);
+}
+.rd-ghost svg { width: 15px; height: 15px; stroke-width: 1.6; }
+.rd-ghost:hover { color: var(--reader-ink); border-color: color-mix(in srgb, var(--reader-line) 80%, transparent); background: color-mix(in srgb, var(--reader-ink) 3%, transparent); }
+.rd-head .rd-ghost { border-color: color-mix(in srgb, var(--reader-line) 60%, transparent); }
+.rd-ghost.on { color: var(--reader-accent); border-color: color-mix(in srgb, var(--reader-accent) 45%, transparent); background: color-mix(in srgb, var(--reader-accent) 6%, transparent); }
+.rd-index, .rd-tools {
+  min-width: 0; min-height: 0; flex-direction: column;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  padding-block: 22px 18px; padding-inline-end: 4px;
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--reader-muted) 34%, transparent) transparent;
+}
+.rd-index::-webkit-scrollbar, .rd-tools::-webkit-scrollbar { width: 6px; height: 0; }
+.rd-index::-webkit-scrollbar-thumb, .rd-tools::-webkit-scrollbar-thumb {
+  border-radius: 3px; background: color-mix(in srgb, var(--reader-muted) 26%, transparent);
+}
+.rd-index::-webkit-scrollbar-thumb:hover, .rd-tools::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--reader-muted) 42%, transparent);
+}
+.rd-index::-webkit-scrollbar-track, .rd-tools::-webkit-scrollbar-track { background: transparent; }
+.rd-chapters { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rd-chapter {
+  position: relative; width: 100%; display: flex; align-items: baseline; gap: 10px;
+  padding: 10px 12px 10px 14px; border: 0; border-radius: 4px; background: none; cursor: pointer;
+  text-align: start; color: color-mix(in srgb, var(--reader-muted) 92%, transparent);
+  font: 14px/1.5 var(--sans, ui-sans-serif); letter-spacing: .04em;
+  transition: color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out);
+}
+.rd-chapter::before {
+  content: ''; position: absolute; inset-block: 8px; inset-inline-start: 0; width: 2px; border-radius: 1px;
+  background: transparent; transition: background-color .16s ease;
+}
+.rd-chapter-no { font: 500 10px/1 var(--num, ui-monospace); letter-spacing: .06em; color: color-mix(in srgb, var(--reader-muted) 70%, transparent); font-variant-numeric: tabular-nums; }
+.rd-chapter-name { font-family: var(--serif, 'Songti SC', SimSun, serif); font-size: 14.5px; }
+.rd-chapter:hover { color: var(--reader-ink); background: color-mix(in srgb, var(--reader-ink) 3%, transparent); }
+.rd-chapter.on { color: var(--reader-accent); background: color-mix(in srgb, var(--reader-accent) 7%, transparent); }
+.rd-chapter.on::before { background: var(--reader-accent); }
+.rd-chapter.on .rd-chapter-no { color: var(--reader-accent); }
+.rd-index-note { margin: 16px 0 0; padding-inline: 14px; font: 11px/1.6 var(--sans, ui-sans-serif); letter-spacing: .06em; color: color-mix(in srgb, var(--reader-muted) 78%, transparent); }
+
+.rd-tool-group { min-width: 0; padding-block: 14px; border-bottom: 1px solid color-mix(in srgb, var(--reader-line) 36%, transparent); }
+.rd-tool-label { margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font: 11.5px/1 var(--sans, ui-sans-serif); letter-spacing: .14em; color: var(--reader-muted); }
+.rd-tool-value { font: 500 12px/1 var(--num, ui-monospace); letter-spacing: 0; color: var(--reader-ink); font-variant-numeric: tabular-nums; }
+.rd-font-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rd-step {
+  width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--reader-line) 85%, transparent); border-radius: 6px;
+  background: color-mix(in srgb, var(--reader-surface) 70%, transparent); color: var(--reader-ink); cursor: pointer;
+  transition: border-color .16s ease, color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out);
+}
+.rd-step svg { width: 15px; height: 15px; stroke-width: 1.7; }
+.rd-step:hover:not(:disabled) { border-color: var(--reader-accent); color: var(--reader-accent); }
+.rd-step:disabled { opacity: .35; cursor: default; }
+.rd-font-sample {
+  flex: 1; min-height: 34px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--reader-line) 45%, transparent); border-radius: 6px;
+  background: color-mix(in srgb, var(--reader-surface) 45%, transparent);
+  font: 16px/1 var(--serif, 'Songti SC', SimSun, serif); color: var(--reader-muted); letter-spacing: .1em;
+}
+.rd-spacings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rd-spacing {
+  display: grid; gap: 6px; justify-items: center; padding: 8px 4px 6px; border-radius: 6px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--reader-line) 65%, transparent); background: none;
+  transition: border-color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out);
+}
+.rd-spacing-sample { display: grid; gap: 2px; width: 18px; }
+.rd-spacing-sample i { display: block; height: 1.5px; background: color-mix(in srgb, var(--reader-muted) 60%, transparent); }
+.rd-spacing-name { font: 10.5px/1 var(--sans, ui-sans-serif); letter-spacing: .06em; color: var(--reader-muted); }
+.rd-spacing:hover { border-color: color-mix(in srgb, var(--reader-accent) 50%, transparent); }
+.rd-spacing.on { border-color: var(--reader-accent); background: color-mix(in srgb, var(--reader-accent) 6%, transparent); }
+.rd-spacing.on .rd-spacing-sample i { background: var(--reader-accent); }
+.rd-spacing.on .rd-spacing-name { color: var(--reader-accent); }
+.rd-range { width: 100%; height: 22px; appearance: none; background: none; cursor: pointer; }
+.rd-range::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--reader-line) 90%, transparent); }
+.rd-range::-webkit-slider-thumb {
+  appearance: none; width: 13px; height: 13px; margin-top: -5.5px; border-radius: 50%;
+  background: var(--reader-accent); border: 2px solid var(--reader-paper);
+}
+.rd-range::-moz-range-track { height: 2px; background: color-mix(in srgb, var(--reader-line) 90%, transparent); }
+.rd-range::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: var(--reader-accent); border: 2px solid var(--reader-paper); }
+.rd-tool-links { display: grid; gap: 2px; padding-block: 14px; }
+.rd-tool-link {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 6px;
+  border: 0; border-radius: 4px; background: none; cursor: pointer;
+  font: 12px/1 var(--sans, ui-sans-serif); letter-spacing: .1em; color: var(--reader-muted);
+  transition: color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out);
+}
+.rd-tool-link svg { width: 15px; height: 15px; stroke-width: 1.6; }
+.rd-tool-link:hover { color: var(--reader-accent); background: color-mix(in srgb, var(--reader-ink) 3%, transparent); }
+.rd-tool-link.on { color: var(--reader-accent); }
+.reader-marked { color: var(--reader-accent); border-color: color-mix(in srgb, var(--reader-accent) 45%, transparent); }
+.rd-tools-hint { margin: 0; padding-inline: 6px; font: 10.5px/1.7 var(--sans, ui-sans-serif); letter-spacing: .05em; color: color-mix(in srgb, var(--reader-muted) 72%, transparent); }
+.rd-pop { position: absolute; z-index: 6; top: calc(var(--reader-edge-top) + var(--reader-control-size) + 10px); inset-inline: 16px; }
+.rd-pop::before { content: ""; position: absolute; inset: -1px; border: 1px solid color-mix(in srgb, var(--reader-line) 70%, transparent); border-radius: 6px; pointer-events: none; }
+.rd-pop .reader-options {
+  width: 100%; margin: 0; max-height: 60dvh;
+  box-shadow: 0 18px 40px -22px rgba(30, 24, 18, .45), 0 2px 10px -6px rgba(30, 24, 18, .3);
+}
+@media (max-width: 1099px) {
+  .rd-leaf-kicker { text-align: center; letter-spacing: .2em; }
+}
+
+/* 卷首／卷末 */
+.rd-leaf-head { display: grid; gap: 0; margin-bottom: 1.1em; }
+.rd-leaf-kicker { margin: 0; font: 10.5px/1.6 var(--sans, ui-sans-serif); letter-spacing: .24em; color: color-mix(in srgb, var(--reader-muted) 82%, transparent); text-indent: 0; }
+.rd-leaf-line { display: block; height: 1px; margin-top: 1em; background: color-mix(in srgb, var(--reader-line) 70%, transparent); }
+.rd-leaf-foot { margin-top: 1.6em; }
+.rd-leaf-meta {
+  margin-top: .8em; display: flex; justify-content: space-between; gap: 12px;
+  font: 10.5px/1.5 var(--sans, ui-sans-serif); letter-spacing: .1em; color: color-mix(in srgb, var(--reader-muted) 80%, transparent);
+}
+.rd-page-no { font: 500 11px/1 var(--num, ui-monospace); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 1100px) {
+  .reader-page { --reader-edge-top: 0px; --reader-top-clearance: 0px; }
+  .rd-head { display: flex; padding-inline: calc(78px + 22px) 32px; }
+  .rd-body {
+    display: grid; grid-template-columns: clamp(168px, 22%, 224px) minmax(0, 1fr) clamp(208px, 23%, 264px);
+    column-gap: 32px; padding: 0 32px calc(var(--reader-progress-height) + 10px) calc(78px + 22px);
+    align-items: stretch;
+  }
+  .rd-index, .rd-tools { display: flex; }
+  .reader-chrome { display: none; }
+  .reader-text {
+    width: min(100%, 40rem); padding: 2.2em clamp(18px, 2.6vw, 42px) 2.4em;
+    background: transparent;
+    border: 1px solid color-mix(in srgb, var(--reader-line) 34%, transparent); border-radius: 3px;
+  }
+  .reader-heading { text-align: start; font-size: 1.6em; line-height: 1.35; letter-spacing: .06em; margin: 0; }
+  .reader-text p { text-align: justify; }
+  .reader-text p + p { margin-top: .62em; }
+  .reader-text > div > p:first-child { text-indent: 0; }
+  .reader-text > div > p:first-child::first-letter {
+    float: left; font-size: 2.5em; line-height: .88; padding: .04em .1em 0 0;
+    color: var(--reader-accent); font-weight: 500;
+  }
+  .reader-scroll { padding: 18px 0 28px; }
+  .reader-next { margin-top: 20px; }
+  .reader-progress { padding-inline: 32px; background: transparent; height: 22px; }
+  .reader-progress progress { height: 2px; }
+  .reader-progress span { font: 10px/1 var(--num, ui-monospace); letter-spacing: .08em; color: color-mix(in srgb, var(--reader-muted) 72%, transparent); }
+  .reader-progress::after { height: 0; }
+  .reader-immersive .rd-head, .reader-immersive .rd-index, .reader-immersive .rd-tools { display: none; }
+  .reader-immersive .rd-body { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
+  .reader-immersive .reader-text { border-color: transparent; background: transparent; }
+  .rd-pop { inset-inline: auto 32px; width: min(288px, 26vw); top: calc(76px + var(--safe-top)); }
+}
+@media (min-width: 1100px) {
+  .rd-index { grid-column: 1; }
+  .rd-leaf { grid-column: 2; }
+  .rd-tools { grid-column: 3; }
+}
+@media (min-width: 1280px) {
+  .rd-body { grid-template-columns: clamp(176px, 21%, 216px) minmax(0, 1fr) clamp(212px, 24%, 268px); }
+}
+</style>

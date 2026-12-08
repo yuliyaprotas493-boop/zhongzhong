@@ -1,0 +1,95 @@
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<div class="app">
+  <header class="topbar">
+    <div class="brand-mini"><div class="seal" aria-hidden="true">道</div><span class="brand-name">种种</span><span class="phase" id="phaseLabel">一段尚未落笔的人生</span></div>
+    <div class="top-menu-wrap"><button class="icon-btn" id="moreMenuBtn" aria-label="更多操作" title="更多"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="19" cy="12" r="1.7"></circle></svg></button><div class="top-menu" id="topMenu"><button type="button" id="tmSaves">存档管理</button><button type="button" id="tmExport">导出存档</button><button type="button" id="tmSettings">设置</button></div></div>
+  </header>
+  <main class="home" id="homeScreen">
+    <div class="home-content">
+      <div class="home-seal" aria-hidden="true">道</div>
+      <h1 class="home-title">种种</h1>
+      <p class="home-subtitle">自由修仙人生</p>
+      <div class="home-rule"></div>
+      <div class="home-actions">
+        <button class="home-btn primary" id="newGame">开始新的人生</button>
+        <button class="home-btn" id="continueGame" disabled>续接前缘</button>
+        <button class="home-btn" id="savesManager">存档管理</button>
+        <button class="home-btn" id="homeSettings">设置</button>
+      </div>
+      <p class="home-note">山中岁月长，去处由你定。<br>你的故事，只由你自己决定。</p>
+    </div>
+  </main>
+  <section class="game-shell" id="gameScreen" aria-label="修仙人生">
+    <div class="status-strip" id="statusStrip" aria-label="五维状态"></div>
+    <div class="dash-strip" id="dashStrip" aria-label="仪表盘"></div>
+    <div class="feed" id="feed" aria-live="polite"><div class="feed-inner" id="feedInner"></div></div>
+    <button class="jump-bottom" id="jumpBottom" type="button">回到底部 ↓</button>
+    <div class="composer-wrap">
+      <div class="img-preview" id="imgPreview" hidden></div>
+      <form class="composer" id="composerForm"><label class="icon-btn img-btn" id="imgBtn" aria-label="添加图片" title="添加图片"><svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"></rect><circle cx="9" cy="10.5" r="1.6"></circle><path d="M5.5 17l4.2-4.6a1.2 1.2 0 0 1 1.8 0l2 2.2 1.6-1.7a1.2 1.2 0 0 1 1.8 0l2.6 2.8"></path></svg><input type="file" id="imgInput" accept="image/*" multiple class="file-native"></label><textarea id="playerInput" rows="1" maxlength="2000" placeholder="说说你想做什么……" aria-label="输入行动"></textarea><button class="stop-btn" id="stopButton" type="button" aria-label="停止生成" style="display:none"><svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"></rect></svg></button><button class="send-btn" id="sendButton" type="submit" aria-label="发送"><svg id="sendIcon" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"></path></svg></button></form>
+      <div class="composer-caption">回形针可附图 · 空框点箭头＝继续剧情 · 生成中可暂停或停止</div>
+    </div>
+  </section>
+</div>
+<div class="overlay" id="settingsOverlay" aria-hidden="true">
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="drawer-head"><h2 id="settingsTitle">行囊与设置</h2><button class="icon-btn" id="closeSettings" aria-label="关闭设置"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"></path></svg></button></div>
+    <p class="drawer-intro">接口仅从此浏览器直接请求。设置与存档保存在本机浏览器中，不会上传到本应用服务器。请只使用你信任的兼容接口。</p>
+    <div class="set-tabs" role="tablist" aria-label="设置分区">
+      <button type="button" class="set-tab" role="tab" aria-selected="true" data-setpanel="setpApi">接口</button>
+      <button type="button" class="set-tab" role="tab" aria-selected="false" data-setpanel="setpWorld">设定</button>
+      <button type="button" class="set-tab" role="tab" aria-selected="false" data-setpanel="setpSave">存档</button>
+    </div>
+    <div class="set-panel" id="setpApi" role="tabpanel" aria-label="接口配置">
+    <div class="sec-title">接口配置 · 可存多组</div>
+    <div class="mgmt-list" id="apiList"></div>
+    <label class="field"><span>接口名称</span><input id="apiName" type="text" placeholder="如：主用接口" autocomplete="off"></label>
+    <label class="field"><span>接口地址</span><input id="apiUrl" type="url" inputmode="url" placeholder="https://api.example.com/v1" autocomplete="url"><small>填写服务商提供的 API 根地址或完整 chat/completions 地址。</small></label>
+    <label class="field"><span>API Key</span><input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><small>仅保存在当前浏览器 localStorage；共享设备请谨慎使用。</small></label>
+    <label class="field"><span>模型名称</span><input id="modelName" type="text" placeholder="模型名称" autocomplete="off"></label>
+    <div class="drawer-row">
+      <button class="action-btn" id="saveSettings">保存到该接口</button>
+      <button class="action-btn" id="addApi">存为新接口</button>
+    </div>
+    <button class="action-btn" id="testConnection">测试连接（按上方表单）</button>
+    <div class="settings-status" id="settingsStatus" role="status"></div>
+    </div>
+    <div class="set-panel" id="setpWorld" role="tabpanel" aria-label="世界设定" hidden>
+    <div class="sec-title">世界设定 · 随请求发给主持</div>
+    <p class="drawer-intro" style="margin:0 0 12px">上传或粘贴自定义世界设定，拨开即启用；主持会优先遵循启用的设定。</p>
+    <div class="mgmt-list" id="worldList"></div>
+    <textarea class="form-input" id="worldPaste" rows="3" placeholder="也可直接粘贴设定文字……"></textarea>
+    <div class="drawer-row" style="margin-top:9px">
+      <button class="action-btn" id="worldAddPaste">添加粘贴设定</button>
+      <button class="action-btn" id="worldUploadBtn">上传设定文件</button>
+    </div>
+    <input class="file-hidden" id="worldFiles" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple>
+    </div>
+    <div class="set-panel" id="setpSave" role="tabpanel" aria-label="存档" hidden>
+    <div class="drawer-actions" style="margin-top:4px">
+      <button class="action-btn subtle" id="drawerSaves">存档管理</button>
+      <button class="action-btn" id="exportSave">导出存档 JSON</button>
+      <button class="action-btn" id="importSaveButton">导入存档 JSON</button>
+      <input class="file-hidden" id="importFile" type="file" accept="application/json,.json">
+      <button class="action-btn danger" id="clearSave">清空当前存档</button>
+    </div>
+    </div>
+    <p class="ver-line">种种 · v58</p>
+  </aside>
+</div>
+<div class="overlay" id="savesOverlay" aria-hidden="true">
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="savesTitle">
+    <div class="drawer-head"><h2 id="savesTitle">存档管理</h2><button class="icon-btn" id="closeSaves" aria-label="关闭存档管理"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"></path></svg></button></div>
+    <p class="drawer-intro">存档分槽保存在本机浏览器，可同时保留多段人生；点「载入」切换当前存档，游戏会自动存入当前槽。</p>
+    <div class="mgmt-list" id="savesList"></div>
+    <div class="drawer-actions">
+      <button class="action-btn" id="addSaveSlot">新建存档（开始新人生）</button>
+    </div>
+  </aside>
+</div>
+<div class="confirm-modal" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><div class="confirm-box"><h3 id="confirmTitle">确认操作</h3><p id="confirmText"></p><div class="confirm-actions"><button class="action-btn subtle" id="confirmCancel">再想一想</button><button class="action-btn danger" id="confirmOkay">确认</button></div></div></div>
+<div class="w-grid" id="wGrid" hidden></div>
+<div class="w-viewer" id="wViewer" hidden><div class="w-bar" id="wBar"><button id="wClose" aria-label="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button id="wToGrid" aria-label="全部图片"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></button></div></div>
+<div class="toast" id="toast" role="status"></div>

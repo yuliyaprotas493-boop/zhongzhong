@@ -1,0 +1,450 @@
+:root {
+  color-scheme: light;
+  --paper-rgb: 244,241,233;
+  --surface-rgb: 255,255,255;
+  --ink-rgb: 41,38,32;
+  --muted-rgb: 91,86,77;
+  --line-rgb: 115,105,90;
+  --accent-rgb: 78,70,58;
+  --red-rgb: 149,55,45;
+  --green-rgb: 91,86,77;
+  --hi-rgb: 244,241,233;
+  --shade-rgb: 41,38,32;
+  --faint: #665f54;
+  --ink-2: #373129;
+  --text-2: #484137;
+  --text-3: var(--muted);
+  --rule: rgba(var(--line-rgb),.3);
+  --red-text: var(--red);
+  --on-accent: var(--surface);
+  --blue: var(--muted);
+  --purple: var(--muted);
+  --amber: var(--muted);
+  --gold: var(--muted);
+  --bond: var(--muted);
+  --paper: rgb(var(--paper-rgb));
+  --surface: rgb(var(--surface-rgb));
+  --ink: rgb(var(--ink-rgb));
+  --muted: rgb(var(--muted-rgb));
+  --line: rgba(var(--line-rgb),.12);
+  --accent: rgb(var(--accent-rgb));
+  --red: rgb(var(--red-rgb));
+  --green: rgb(var(--green-rgb));
+
+  --glass-panel-fill: linear-gradient(160deg, rgba(var(--surface-rgb),.62), transparent 65%), rgba(var(--paper-rgb),.66);
+  --glass-panel-surface: rgba(var(--surface-rgb),.78);
+  --glass-panel-blur: blur(16px);
+  --glass-panel-border: rgba(var(--surface-rgb),.92);
+  --glass-panel-shadow: inset 0 -1px 1px rgba(var(--ink-rgb),.12), 0 1px 3px rgba(var(--ink-rgb),.12), 0 8px 22px rgba(var(--ink-rgb),.14);
+  --glass-control-fill: linear-gradient(155deg, rgba(var(--surface-rgb),.78), transparent 65%), rgba(var(--paper-rgb),.58);
+  --glass-control-blur: blur(6px);
+  --glass-control-border: rgba(var(--surface-rgb),.95);
+  --glass-control-shadow: 0 4px 12px rgba(var(--ink-rgb),.14), inset 0 -1px 2px rgba(var(--ink-rgb),.16);
+  --glass-control-active-glow: .24;
+  --glass-control-hover-glow: .16;
+  --glass-tab-fill: linear-gradient(180deg, rgba(var(--surface-rgb),.97), rgba(var(--paper-rgb),.8));
+  --glass-tab-shadow: inset 0 1px 1px var(--surface), inset 0 -1px 2px rgba(var(--ink-rgb),.12), 0 2px 6px rgba(var(--ink-rgb),.14);
+
+  --theme-background-image: none;
+  --theme-background-blur: 0px;
+  --theme-background-color: var(--paper);
+}
+
+.theme-liquid {
+  --liquid-control-radius: 999px;
+  --liquid-control-min-height: 50px;
+  --liquid-pane-active-fill: rgba(var(--ink-rgb),.04);
+}
+.theme-liquid .app { isolation: auto; z-index: 0; }
+.theme-liquid .gate-home { isolation: auto; }
+.theme-liquid .assistant-group { animation-fill-mode: backwards; }
+.theme-liquid .more-rows-inner {
+  position: relative;
+  background: transparent;
+  border: 0;
+}
+.theme-liquid .more-rows:not(.collapsed) .more-rows-inner { overflow: visible; }
+.theme-liquid :is(.gate-actions, .choice-chips, .chip-opts, .form-opts, .stage-opts, .form-block,
+  .proposal-actions, .saves-head, .saves-empty, .save-ops, .saves-actions) { position: relative; }
+.theme-liquid :is(.gate-start, .gate-resume, .choice, .chip-opt, .form-opt, .stage-opt, .home-btn,
+  .form-submit, .saves-page .action-btn, .more-row):not(:where(.settings-view *)) {
+  border-radius: var(--liquid-control-radius);
+  min-height: var(--liquid-control-min-height);
+}
+.theme-liquid .saves-page .mini-btn:not(:where(.settings-view *)) { border-radius: var(--liquid-control-radius); }
+.theme-liquid .more-search { min-height: var(--liquid-control-min-height); border-radius: var(--liquid-control-radius); }
+.theme-liquid :is(.save-card, .saves-empty, .proposal, .ledger-acc, .form-block:not(:has(.spirit-stone, .spirit-root-options))):not(:where(.settings-view *)) {
+  background: var(--glass-panel-fill);
+  border-color: var(--glass-panel-border);
+}
+.theme-liquid .save-card.current { border-color: var(--accent); }
+.theme-liquid .overlay:has(> .confirm-dialog) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.theme-liquid :is(.xiuxian-pane .panel, .confirm-dialog, .ctx-menu, .pr-menu, .toast) {
+  background: var(--glass-panel-fill);
+  -webkit-backdrop-filter: var(--glass-panel-blur);
+  backdrop-filter: var(--glass-panel-blur);
+  border-color: var(--glass-panel-border);
+  box-shadow: var(--glass-panel-shadow);
+}
+.theme-liquid .tip-pop {
+  filter: none;
+  border-radius: var(--_radius);
+  box-shadow: var(--glass-panel-shadow);
+}
+.theme-liquid .ustack-viewer {
+  -webkit-backdrop-filter: var(--glass-panel-blur);
+  backdrop-filter: var(--glass-panel-blur);
+}
+.theme-liquid :is(.jump-bottom, .pr-plus, .img-thumb button, .field input,
+  .form-block:not(:has(.spirit-stone, .spirit-root-options)) :is(.form-input, .form-select), .save-rename):not(:where(.settings-view *)) {
+  background: var(--glass-control-fill);
+  -webkit-backdrop-filter: var(--glass-control-blur);
+  backdrop-filter: var(--glass-control-blur);
+  border-color: var(--glass-control-border);
+  box-shadow: var(--glass-control-shadow);
+}
+.theme-liquid .tj-board :is(.tj-gallery, .tj-detail, .zoomlayer) { background: transparent; }
+.theme-liquid .tj-body:has(.tj-gallery.open, .tj-detail.open) > .tj-scroll,
+.theme-liquid .tj-gallery:has(.zoomlayer.open) > :is(.tj-panel-head, .tj-gal-scroll) { visibility: hidden; }
+.theme-liquid .tj-board :is(.backbtn, .segbtn, .zbtn, .zclose) {
+  background: var(--glass-control-fill);
+  -webkit-backdrop-filter: var(--glass-control-blur);
+  backdrop-filter: var(--glass-control-blur);
+  border-color: var(--glass-control-border);
+  box-shadow: var(--glass-control-shadow);
+}
+.theme-liquid .tj-board .segbtn.on { border-color: var(--red); }
+.theme-liquid [data-liquid-glass] {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  filter: none;
+  transform: none;
+  animation: none;
+}
+.theme-liquid [data-liquid-glass]:active:not(:disabled) > .lg-pane { background-color: var(--liquid-pane-active-fill); }
+.theme-liquid .tabbar.lg-host .tab-btn.on {
+  background: var(--glass-tab-fill);
+  box-shadow: var(--glass-tab-shadow);
+}
+
+.theme-liquid :is(.choice, .chip-opt, .form-opt, .stage-opt):not(.on, :disabled) {
+  background: linear-gradient(165deg, var(--grey-1), #f4f5f3 54%, #ebeceb);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--grey-3);
+  box-shadow: var(--sh-3);
+}
+.theme-liquid .more-row:not(:disabled) {
+  background: linear-gradient(165deg, var(--grey-1), #f4f5f3 54%, #ebeceb);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--grey-3);
+  box-shadow: var(--sh-3);
+}
+.theme-liquid :is(.choice, .form-opt, .chip-opt, .stage-opt) { padding-inline: var(--sp-4); }
+.theme-liquid .choice-list {
+  --ch-on-bg: #4b4539;
+  --ch-on-fg: #fff;
+  --ch-on-meta: #fff;
+}
+.theme-liquid :is(.form-opt, .chip-opt, .stage-opt).on {
+  background: var(--grey-7);
+  border-color: var(--grey-7);
+  color: var(--grey-1);
+  box-shadow: none;
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) :is(.app, .game-shell, .overlay, .toast, .ctx-menu) {
+  --paper-rgb: 245, 242, 232;
+  --folio-toolbar: #faf6eb;
+  --folio-card: #fcfaf3;
+  --folio-field: #fffcf4;
+  --surface-rgb: 231, 236, 225;
+  --ink-rgb: 38, 54, 46;
+  --muted-rgb: 82, 97, 86;
+  --line-rgb: 201, 209, 194;
+  --accent-rgb: 49, 89, 72;
+  --green-rgb: 65, 112, 89;
+  --red-rgb: 143, 65, 51;
+  --gold: #79602d;
+  --blue: #526d80;
+  --purple: #67577e;
+  --bond: #8a5a46;
+  --hi-rgb: 255, 255, 255;
+  --folio-selected: #e2ecde;
+  --on-accent: #fffaf0;
+  --folio-radius: 10px;
+  --folio-control-radius: 8px;
+  --folio-pill: 999px;
+  --folio-heading: 'Songti SC', 'Noto Serif CJK SC', SimSun, serif;
+  --folio-scheme: light;
+  --theme-landscape: url("../../assets/qinglan-scroll.webp?inline");
+
+  --folio-prose-inset: 0px;
+  --folio-prose-rule: 0px;
+  --folio-chapter-rule: 0px;
+  --folio-chapter-inset: 0px;
+  --folio-tool-rule: 1px;
+  --folio-item-rule: 1px;
+  --folio-chapter-bg: linear-gradient(0deg, #f6f0df 0%, #f6f0df8f 48%, #f6f0df22 100%), var(--theme-landscape);
+  --folio-persona-bg: linear-gradient(90deg, #fbf6e9f5, #f7f1e1d9 48%, #f3eddc6e), var(--theme-landscape);
+  --folio-more-bg: linear-gradient(180deg, rgb(var(--paper-rgb)), #f6f2e87a 62%, #f6f2e85c), var(--theme-landscape);
+  color-scheme: var(--folio-scheme);
+  color: var(--grey-9);
+  --rule: var(--line);
+  --red-text: var(--red);
+  --amber: var(--gold);
+  --ink-2: var(--ink);
+  --text-2: var(--muted);
+  --text-3: var(--muted);
+  --faint: var(--muted);
+  --glass-panel-fill: var(--folio-toolbar);
+  --glass-panel-surface: var(--folio-card);
+  --glass-panel-blur: none;
+  --glass-panel-border: var(--line);
+  --glass-panel-shadow: none;
+  --glass-control-fill: var(--folio-field);
+  --glass-control-blur: none;
+  --glass-control-border: var(--line);
+  --glass-control-shadow: 0 4px 12px rgba(var(--ink-rgb), .14), inset 0 -1px 2px rgba(var(--ink-rgb), .16);
+  --glass-tab-fill: var(--accent);
+  --glass-tab-shadow: none;
+  --paper: rgb(var(--paper-rgb));
+  --surface: rgb(var(--surface-rgb));
+  --ink: rgb(var(--ink-rgb));
+  --muted: rgb(var(--muted-rgb));
+  --line: rgb(var(--line-rgb));
+  --accent: rgb(var(--accent-rgb));
+  --red: rgb(var(--red-rgb));
+  --green: rgb(var(--green-rgb));
+}
+
+.theme-night :is(.app, .game-shell, .overlay, .toast, .ctx-menu) {
+  --paper-rgb: 21, 33, 30;
+  --folio-toolbar: #1a2a26;
+  --folio-card: #1e302a;
+  --folio-field: #15241f;
+  --surface-rgb: 36, 56, 47;
+  --ink-rgb: 243, 236, 221;
+  --muted-rgb: 187, 199, 186;
+  --line-rgb: 69, 93, 82;
+  --accent-rgb: 188, 214, 185;
+  --green-rgb: 151, 194, 162;
+  --red-rgb: 242, 172, 156;
+  --gold: #d5bc84;
+  --blue: #a6c3d8;
+  --purple: #c8b5da;
+  --bond: #e0ab92;
+  --hi-rgb: 255, 255, 255;
+  --folio-selected: #294438;
+  --on-accent: #17261f;
+  --folio-radius: 9px;
+  --folio-control-radius: 7px;
+  --folio-pill: 7px;
+  --folio-scheme: dark;
+
+  --folio-prose-inset: 0px;
+  --folio-prose-rule: 0px;
+  --folio-chapter-rule: 0px;
+  --folio-chapter-inset: 0px;
+  --folio-tool-rule: 1px;
+  --folio-item-rule: 1px;
+  --folio-chapter-bg: linear-gradient(0deg, #15261e 0%, #13261db8 46%, #1b282475 100%), var(--theme-landscape);
+  --folio-persona-bg: linear-gradient(90deg, #22382df5, #22382dea 55%, #28392db8), var(--theme-landscape);
+  --folio-more-bg: linear-gradient(180deg, rgb(var(--paper-rgb)), #152920e0 55%, #1a3228d4), var(--theme-landscape);
+}
+
+.theme-night :is(.game-shell:not(.custom-background), .tj-board,
+  .game-shell.custom-background .more-pane :is(.more-title, .more-group-head, .more-empty)) {
+  background-color: var(--paper);
+}
+
+/* 夜色玉案：山水纸洗原为浅纸白，深底上会把正文冲淡为黑；改为深墨洗色 */
+.theme-night .paper-wash {
+  background: linear-gradient(180deg, rgba(12, 20, 17, .72) 0%, rgba(16, 26, 22, .82) 56%, rgba(18, 30, 25, .88) 100%);
+}
+.theme-night .paper-paint { opacity: .34; }
+
+.theme-register :is(.app, .game-shell, .overlay, .toast, .ctx-menu) {
+  --paper-rgb: 248, 242, 232;
+  --folio-toolbar: #faf1e2;
+  --folio-card: #fffbf3;
+  --folio-field: #fffaf0;
+  --surface-rgb: 241, 228, 213;
+  --ink-rgb: 50, 40, 34;
+  --muted-rgb: 101, 87, 76;
+  --line-rgb: 210, 194, 175;
+  --accent-rgb: 133, 58, 44;
+  --green-rgb: 69, 110, 91;
+  --red-rgb: 147, 50, 39;
+  --gold: #7b5b2c;
+  --blue: #526a7d;
+  --purple: #725f82;
+  --bond: #895342;
+  --folio-selected: #f3e2d8;
+  --on-accent: #fffaf3;
+  --folio-radius: 4px;
+  --folio-control-radius: 4px;
+  --folio-pill: 4px;
+
+  --folio-prose-inset: 0px;
+  --folio-prose-rule: 0px;
+  --folio-chapter-rule: 0px;
+  --folio-chapter-inset: 0px;
+  --folio-tool-rule: 1px;
+  --folio-item-rule: 1px;
+  --folio-chapter-bg: linear-gradient(90deg, #f9efdc 18%, #f9efddcd 56%, #eddbba63), var(--theme-landscape);
+  --folio-persona-bg: linear-gradient(90deg, #fcf4e6f4, #fcf4e7db 74%, #f0d6b77d), var(--theme-landscape);
+  --folio-more-bg: linear-gradient(180deg, rgb(var(--paper-rgb)), #f8f2e8cf 54%, #f8f2e88e), var(--theme-landscape);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) .page-pane {
+  scrollbar-color: var(--line) var(--paper);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) :is(.action-btn, .mini-btn).danger {
+  color: var(--red);
+  border-color: rgba(var(--red-rgb), .4);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) .pr-plus { inline-size: 44px; block-size: 44px; }
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .choice-list {
+  --ch-bg: var(--folio-card);
+  --ch-fg: var(--ink);
+  --ch-line: var(--line);
+  --ch-on-bg: var(--accent);
+  --ch-on-fg: var(--on-accent);
+  --ch-on-meta: var(--on-accent);
+  --ch-radius: var(--folio-control-radius);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .choice.on { border-color: var(--accent); }
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .form-block:not(:has(.spirit-stone)) {
+  border-radius: var(--folio-radius);
+  background: var(--folio-card);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .form-opt:not(.spirit-root-options .form-opt) {
+  border-radius: var(--folio-pill);
+  background: var(--folio-field);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .form-opt:not(.spirit-root-options .form-opt).on {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .composer {
+  border-radius: 12px;
+  background: var(--folio-field);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .composer:focus-within { border-color: var(--accent); }
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .composer textarea:focus-visible { outline: none; }
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane .jump-bottom {
+  color: var(--grey-9);
+  background: var(--folio-card);
+  box-shadow: var(--sh-3);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) :is(.xiuxian-pane, .more-pane) .panel-title { color: var(--accent); }
+
+:is(.theme-scroll, .theme-night, .theme-register) .xiuxian-pane .panel {
+  flex-shrink: 0;
+  border-color: var(--grey-2);
+  border-radius: var(--folio-radius);
+  background: var(--folio-card);
+}
+
+:is(.theme-scroll, .theme-night, .theme-register) .xiuxian-pane .persona-seal { color: var(--red); border-color: var(--red); }
+
+:is(.theme-scroll, .theme-night, .theme-register) .xiuxian-pane .persona-meta { border-color: var(--grey-2); }
+
+:is(.theme-scroll, .theme-night, .theme-register) .xiuxian-pane :is(.persona-realm.unknown, .persona-tag, .persona-look) { background: var(--folio-field); }
+
+:is(.theme-scroll, .theme-night, .theme-register) .more-pane .more-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  color: var(--grey-9);
+  background: var(--folio-card);
+  border: var(--folio-item-rule, 1px) solid var(--line);
+  border-radius: var(--folio-control-radius);
+}
+:is(.theme-scroll, .theme-night, .theme-register) .more-pane .more-row.danger { color: var(--red); }
+
+:is(.theme-scroll, .theme-night, .theme-register) .settings-view .settings-group { border-radius: 8px; }
+
+:is(.theme-scroll, .theme-night, .theme-register) .settings-view :is(.field input, .field select, .settings-paste) {
+  color: var(--grey-9);
+  background: var(--folio-field);
+  border-width: var(--folio-item-rule, 1px);
+  border-style: solid;
+  border-color: var(--grey-2);
+  border-radius: 8px;
+}
+
+
+
+
+:is(.theme-scroll, .theme-night, .theme-register) .tab-pane :is(.prose, .empty-hint, .generation-status) { background: var(--folio-card); }
+/* 按钮的几何与状态一律沿用默认主题（纸墨朱砂）：发送键空闲态为描边式、
+   选项卡选中为朱砂字压浅底。此处只保留夜色主题的底栏玻璃填充 token。 */
+.theme-night .game-shell .tabbar { --glass-tab-fill: var(--folio-selected); --glass-tab-shadow: inset 0 -2px 0 var(--accent); }
+.theme-register .game-shell .tabbar { border-radius: var(--folio-radius); }
+:is(.theme-scroll, .theme-night, .theme-register) .xiuxian-pane .persona-card { position: relative; isolation: isolate; overflow: hidden; }
+:is(.theme-scroll, .theme-night, .theme-register) .xiuxian-pane .persona-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--folio-persona-bg) right 30% / cover no-repeat;
+  pointer-events: none;
+}
+:is(.theme-scroll, .theme-night, .theme-register) .game-shell:not(.custom-background) .more-pane { isolation: isolate; }
+:is(.theme-scroll, .theme-night, .theme-register) .game-shell:not(.custom-background) .more-pane::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: clamp(125px, 34vh, 315px);
+  background: var(--folio-more-bg) center 72% / cover no-repeat;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 24%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 24%);
+  pointer-events: none;
+}
+@media (max-width: 540px) {
+  :is(.theme-scroll, .theme-night, .theme-register) .game-shell:not(.custom-background) .more-pane::before { height: clamp(125px, 32vh, 265px); }
+}
+:is(.theme-scroll, .theme-night, .theme-register) .overlay { background: #0c15118f; }
+:is(.theme-scroll, .theme-night, .theme-register) .settings-view { background: var(--paper); }
+:is(.theme-scroll, .theme-night, .theme-register) :is(.confirm-dialog, .ctx-menu, .pr-menu) {
+  background: var(--glass-panel-surface);
+  border-color: var(--glass-panel-border);
+  -webkit-backdrop-filter: var(--glass-panel-blur);
+  backdrop-filter: var(--glass-panel-blur);
+}
+:is(.theme-scroll, .theme-night, .theme-register) :is(.settings-group, .saves-empty, .save-card, .tj-board .pcard, .tj-board .zoom-card, .tj-board .face.front) { background: var(--folio-card); }
+:is(.theme-scroll, .theme-night, .theme-register) :is(.saves-empty, .save-card, .tj-board .pcard, .tj-board .zoom-card, .tj-board .face) { border-color: var(--grey-2); border-radius: var(--folio-radius); }
+:is(.theme-scroll, .theme-night, .theme-register) .settings-view :is(.save-card, .saves-empty) { border-radius: 8px; }
+:is(.theme-scroll, .theme-night, .theme-register) :is(.more-empty, .panel-empty) { color: var(--grey-7); }
+:is(.theme-scroll, .theme-night, .theme-register) :is(.settings-item.selected, .save-card.current, .tj-board .segbtn.on) { background: var(--folio-selected); }
+:is(.theme-scroll, .theme-night, .theme-register) :is(.settings-world-text, .tj-board .face.back) { background: var(--folio-field); }
+:is(.theme-scroll, .theme-night, .theme-register) :is(.settings-view, .game-shell) :is(button, input, textarea, select, [tabindex]):focus-visible {
+  outline-color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.theme-scroll, .theme-night, .theme-register) :is(.overlay, .settings-view, .settings-track-sliding) { transition: none; }
+}
