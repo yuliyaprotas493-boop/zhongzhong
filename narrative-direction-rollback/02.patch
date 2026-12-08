@@ -1,0 +1,187 @@
+--- src/wanshi/App.vue
++++ src/wanshi/App.vue
+@@ -4,3 +4,3 @@
+ import { BookOpen, Grid3x3, MessageSquareMore, MountainSnow } from 'lucide-vue-next';
+-import { newGameState, type ChoiceAuthorization, type ChoiceSubmission, type GameBlock, type GameState, type ThinkBlock } from './types';
++import { newGameState, type GameBlock, type GameState, type ThinkBlock } from './types';
+ import { BlockParser, newCtx, type ParseCtx } from './protocol/parser';
+@@ -86,3 +86,3 @@
+ 
+-interface Group { id: number; blocks: GameBlock[]; userText: string | null; userImages: string[]; thinking: { el: HTMLElement } | null; assistantIndex?: number }
++interface Group { id: number; blocks: GameBlock[]; userText: string | null; userImages: string[]; thinking: { el: HTMLElement } | null }
+ const groups = reactive<Group[]>([]);
+@@ -333,7 +333,4 @@
+   onNotice: notify,
+-  onDone(raw, assistantIndex) {
+-    if (curGroup) {
+-      clearThinking(curGroup);
+-      curGroup.assistantIndex = assistantIndex;
+-    }
++  onDone(raw) {
++    if (curGroup) clearThinking(curGroup);
+     curParser?.push('', true); // 冲刷半截文本（对齐 v59 停止/收尾冲刷）
+@@ -365,14 +362,2 @@
+ 
+-function choiceActive(group: Group) {
+-  const index = group.assistantIndex;
+-  return state.value.phase === 'life' && transport.value === 'idle' && !state.value.ended
+-    && groups.at(-1)?.id === group.id && index !== undefined
+-    && index === state.value.messages.length - 1 && state.value.messages[index]?.role === 'assistant';
+-}
+-
+-function submitChoice(group: Group, text: string, submission: ChoiceSubmission) {
+-  if (!choiceActive(group) || group.assistantIndex === undefined) return;
+-  send(text, { choice: { ...submission, sourceIndex: group.assistantIndex } });
+-}
+-
+ // 落笔定命：收齐同组未交表单，一次发出（对齐 v59 finalize）
+@@ -405,3 +390,3 @@
+ 
+-function send(text: string, opts: { images?: string[]; silent?: boolean; choice?: ChoiceAuthorization } = {}) {
++function send(text: string, opts: { images?: string[]; silent?: boolean } = {}) {
+   const t = text.trim();
+@@ -499,3 +484,3 @@
+     if (state.value.ended) { notify('此生已终。点「重新开始」或到存档管理开新人生'); return; }
+-    if (state.value.phase !== 'life' && prLive.value && prCurrent.value) { send(prCurrent.value.text); return; }
++    if (prLive.value && prCurrent.value) { send(prCurrent.value.text); return; }
+     send('继续', { silent: true });
+@@ -523,3 +508,2 @@
+   for (let i = groups.length - 1; i >= 0; i--) {
+-    if (state.value.phase === 'life' && !choiceActive(groups[i])) break;
+     const cb = groups[i].blocks.find(b => b.type === 'choices') as { items?: { title: string; tone: string }[] } | undefined;
+@@ -596,3 +580,2 @@
+       const g = ensureGroup();
+-      g.assistantIndex = i;
+       const parser = new BlockParser(newCtx(state.value, i));
+@@ -768,4 +751,3 @@
+                   :spirit-form="spiritForm?.group === g ? spiritForm : undefined"
+-                  :choice-active="b.type === 'choices' && choiceActive(g)"
+-                  @send="sendWhenIdle" @choice="(text, submission) => submitChoice(g, text, submission)" @finalize="onFinalize"
++                  @send="sendWhenIdle" @finalize="onFinalize"
+                 />
+--- src/wanshi/protocol/BlockRenderer.vue
++++ src/wanshi/protocol/BlockRenderer.vue
+@@ -3,3 +3,3 @@
+ import { computed, useId } from 'vue';
+-import type { ChoiceSubmission, GameBlock, GameState, ThinkBlock } from '../types';
++import type { GameBlock, GameState, ThinkBlock } from '../types';
+ import Tooltip, { resolveGrade } from '../ui/Tooltip.vue';
+@@ -12,3 +12,3 @@
+ 
+-const props = defineProps<{ block: GameBlock; state: GameState; streaming?: boolean; spiritForm?: SpiritRootSelection; choiceActive?: boolean }>();
++const props = defineProps<{ block: GameBlock; state: GameState; streaming?: boolean; spiritForm?: SpiritRootSelection }>();
+ const isSpiritRoot = computed(() => props.spiritForm?.root === props.block);
+@@ -72,3 +72,2 @@
+   (e: 'send', text: string): void;
+-  (e: 'choice', text: string, submission: ChoiceSubmission): void;
+   (e: 'finalize', block: GameBlock): void;
+@@ -87,3 +86,3 @@
+   const b = props.block as Extract<GameBlock, { type: 'choices' }>;
+-  if (b.done || (props.state.phase === 'life' && !props.choiceActive)) return;
++  if (b.done) return;
+   const on = b.picked.map(i => b.items[i]?.title).filter(Boolean);
+@@ -93,8 +92,3 @@
+   b.done = true; b.sent = text;
+-  if (props.state.phase !== 'life') { emit('send', text); return; }
+-  const selected = b.picked.flatMap(index => {
+-    const item = b.items[index];
+-    return item && !item.opens ? [{ title: item.title, detail: item.detail }] : [];
+-  });
+-  emit('choice', text, { selected, freeText: v, advanceOnly: !selected.length && !v });
++  emit('send', text);
+ }
+@@ -251,3 +245,3 @@
+       />
+-      <button type="button" class="choice-go" :disabled="block.done || (state.phase === 'life' && !choiceActive)" @click="commitChoices">下一步</button>
++      <button type="button" class="choice-go" :disabled="block.done" @click="commitChoices">下一步</button>
+     </div>
+--- src/wanshi/core/engine.ts
++++ src/wanshi/core/engine.ts
+@@ -1,3 +1,3 @@
+ // 从 v59 移植：流式对话引擎（SSE、工具调用轮、暂停/继续、超时看门狗）
+-import { buildSystemPrompt, buildUserContext, buildMemoryContext, endpoint, FALLBACK_PROMPT, withChoiceAuthorization } from './prompt';
++import { buildSystemPrompt, buildUserContext, buildMemoryContext, endpoint, FALLBACK_PROMPT } from './prompt';
+ import { beginEventRequest, endEventRequest, markInterruptedEvents } from './eventLog';
+@@ -7,3 +7,3 @@
+ import { safeParse } from './storage';
+-import type { ChoiceAuthorization, GameState } from '../types';
++import type { GameState } from '../types';
+ 
+@@ -46,3 +46,3 @@
+   onNotice(text: string): void;
+-  onDone(raw: string, assistantIndex?: number): void;
++  onDone(raw: string): void;
+ }
+@@ -71,3 +71,3 @@
+ 
+-  async send(st: GameState, text: string, opts: { images?: string[]; silent?: boolean; choice?: ChoiceAuthorization } = {}) {
++  async send(st: GameState, text: string, opts: { images?: string[]; silent?: boolean } = {}) {
+     if (this.streaming) { this.controller?.abort(); return; }
+@@ -75,5 +75,2 @@
+     if (st.ended) { this.hooks.onNotice('此生已终。点「重新开始」或到存档管理开新人生'); return; }
+-    const choice = opts.choice;
+-    if (choice && (st.phase !== 'life' || choice.sourceIndex !== st.messages.length - 1
+-      || st.messages[choice.sourceIndex]?.role !== 'assistant')) return;
+     const imgs = (opts.images || []).filter(u => typeof u === 'string' && u.startsWith('data:image/'));
+@@ -88,3 +85,2 @@
+     const userContent = buildUserContext(text, st, hasImgs);
+-    const requestContent = choice ? withChoiceAuthorization(userContent, choice) : userContent;
+     st.messages.push({ role: 'user', content: userContent, ...(hasImgs ? { images: imgs } : {}), ...(opts.silent ? { silent: true } : {}) });
+@@ -101,3 +97,2 @@
+     let wrote = false;
+-    let streamedToolDraft = false;
+     let committed = false; // EVENT-FIX-04：正文已成功持久化（本轮消息与事件幕序一致）
+@@ -114,12 +109,3 @@
+       for (let round = 0; round < 15 && !turnDone; round++) {
+-        const windowStart = Math.max(0, st.messages.length - 24);
+-        const messageWindow = st.messages.slice(windowStart);
+-        if (choice) {
+-          const sourceOffset = choice.sourceIndex - windowStart;
+-          const source = messageWindow[sourceOffset];
+-          messageWindow[sourceOffset] = { ...source, content: source.content.split('\n').filter(line => !line.trimStart().startsWith('[选]')).join('\n') };
+-          const latestOffset = messageWindow.length - 1;
+-          messageWindow[latestOffset] = { ...messageWindow[latestOffset], content: requestContent };
+-        }
+-        const history = toApiMessages(messageWindow);
++        const history = toApiMessages(st.messages.slice(-24));
+         // EVENT-FIX-03：fallback 模式共享记忆上下文（卷宗 + 事件）——修复降级丢历史记忆的问题；
+@@ -176,6 +162,4 @@
+         }
+-        this.controller.signal.throwIfAborted();
+         const toolCalls = Object.keys(tcMap).map(k => tcMap[k]).filter(t => t.name);
+         if (useTools && toolCalls.length && (stopReason === 'tool_calls' || !raw.trim())) {
+-          streamedToolDraft ||= !!raw;
+           toolRounds++;
+@@ -218,3 +202,3 @@
+       st.updatedAt = new Date().toISOString();
+-      this.hooks.onDone(raw, committed && !streamedToolDraft ? st.messages.length - 1 : undefined);
++      this.hooks.onDone(raw);
+     }
+--- src/wanshi/core/prompt.ts
++++ src/wanshi/core/prompt.ts
+@@ -13 +13 @@
+-import type { ChoiceAuthorization, GameState } from '../types';
++import type { GameState } from '../types';
+@@ -103,11 +102,0 @@
+-}
+-
+-export function withChoiceAuthorization(content: string, choice: ChoiceAuthorization): string {
+-  return JSON.stringify({
+-    ...JSON.parse(content),
+-    本轮已确认选择: choice.selected.map(({ title, detail }, index) => ({ 勾选顺序: index + 1, 方向: title, 已展示的条件: detail })),
+-    玩家补充: choice.freeText,
+-    本轮授权边界: choice.advanceOnly
+-      ? '空推进：只沿既有授权和世界因果推进，不授权主角采取新的重大行动。'
+-      : '仅执行确认方向和玩家补充所明确授权的行动，补充限制优先；预计耗时、收益和风险不是既成事实，勾选顺序不裁决实质冲突。',
+-  });
+--- src/wanshi/types.ts
++++ src/wanshi/types.ts
+@@ -18,8 +18,2 @@
+ export interface ChoiceItem { title: string; detail: string; tone: string; opens: boolean }
+-export interface ChoiceSubmission {
+-  selected: { title: string; detail: string }[];
+-  freeText: string;
+-  advanceOnly: boolean;
+-}
+-export interface ChoiceAuthorization extends ChoiceSubmission { sourceIndex: number }
+ export interface ChoiceListBlock extends BlockBase { type: 'choices'; items: ChoiceItem[]; done: boolean; picked: number[]; freeText: string; freeTitle: string; sent: string | null }

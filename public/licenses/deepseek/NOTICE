@@ -1,0 +1,11 @@
+DeepSeek Harness
+Copyright (c) 2026 DeepSeek
+
+This project includes code derived from DeepSeek Harness
+(https://github.com/deepseek-ai/deepseek-harness, MIT license):
+the tool registry design in src/wanshi/core/kernel/toolRegistry.ts —
+scoped layers (global + per-game), restrict intersection, step-time resolve
+with a frozen ResolvedToolSet, the schema whitelist projection (only name /
+description / parameters are sent to the model), the reserved-name and
+empty-filter guards, and the single-veto ToolGuard shape.
+The MIT LICENSE is included alongside this NOTICE.
