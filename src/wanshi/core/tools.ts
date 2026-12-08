@@ -1,0 +1,344 @@
+// 从 v59 移植：工具定义与执行（read_story / read_components / read_plot / tj_upsert_ladder / tj_upsert_entry / tj_upsert_status / tj_upsert_task）
+// 批 A（v1.3.57）后：20 个工具的定义已迁进 kernel/toolRegistry.ts（注册表）；本文件只留执行层——
+// 执行守卫（TOOL_GUARDS / guardTool，只否决、不许可）、分发（execTool）、写前草稿（stageWrite），
+// 以及对外 API（getTurnTools / getTools / searchTools / isToolAllowedInPhase）与旧形状的 re-export。
+// 守卫只否决、不许可（项目 house rule：执行层拦才算拦——提示词藏工具、schema 省字段都不是执行）。
+import { isEventShape, EVENT_KINDS } from './eventLog';
+import { createToolPipeline, createToolRunContext, type ToolPipeline, type ToolRunContext } from './kernel/toolPipeline';
+import type { HookBus } from './kernel/hooks';
+import { getGenre, type GenreId } from '../text/genres';
+import type { GameEvent, GameState } from '../types';
+import {
+  toolRegistry, genreScopeKey, searchToolsInRegistry, readImageCfg, validateToolOutput, ToolOutputError,
+  TOOL_DEFINITIONS, TOOL_STAGE_PHASES, TOOL_SEARCH_NAME, createToolsJson, toLegacyDefinition,
+  openingDraw, identityDraw, imageApiReady, hasPendingTurnImages, carryTurnImages, ensureProtagonistImage,
+  type ToolDefinition, type ToolRegistration, type ImageConfig,
+} from './kernel/toolRegistry';
+
+export {
+  TOOL_DEFINITIONS, TOOL_STAGE_PHASES, TOOL_SEARCH_NAME, createToolsJson,
+  openingDraw, identityDraw, imageApiReady, hasPendingTurnImages, carryTurnImages, ensureProtagonistImage,
+};
+export type { ToolDefinition };
+
+export type ToolGuardDenial = Readonly<{
+  name: string;
+  code: 'UNKNOWN_TOOL' | 'INVALID_ARGS' | 'IMAGE_API_UNCONFIGURED' | 'APPROVAL_UNAVAILABLE';
+  reason: string;
+}>;
+
+type ToolGuard = (args: Record<string, unknown>, imageConfig: ImageConfig | null) => Omit<ToolGuardDenial, 'name'> | undefined;
+
+const TOOL_GUARDS: ReadonlyMap<string, ToolGuard> = new Map<string, ToolGuard>([
+  ['tj_generate_image', (args, imageConfig) => {
+    if (typeof args.name !== 'string' || !args.name.trim()) return { code: 'INVALID_ARGS', reason: 'name 必须是非空条目名。' };
+    if (!imageConfig) return { code: 'IMAGE_API_UNCONFIGURED', reason: '画图接口未配置（与文字接口独立）。请在设置里填好画图接口地址、密钥与主要模型后重试。' };
+  }],
+  ['tj_upsert_entry', args => {
+    if (typeof args.name !== 'string' || !args.name.trim() || ['待定', '无'].includes(args.name.trim())) return { code: 'INVALID_ARGS', reason: '条目名不能是“待定”/“无”/空，等定下来再注册。' };
+    if (typeof args.desc === 'string' && args.desc.includes('待玩家确认')) return { code: 'INVALID_ARGS', reason: '介绍含“待玩家确认”，等定下来再注册。' };
+  }],
+  ['ev_record', args => {
+    if (typeof args.kind !== 'string' || !(EVENT_KINDS as readonly string[]).includes(args.kind.trim())) {
+      return { code: 'INVALID_ARGS', reason: '事件未记录：kind 必须是：' + EVENT_KINDS.join('/') };
+    }
+    if (typeof args.summary !== 'string' || !args.summary.trim()) return { code: 'INVALID_ARGS', reason: '事件未记录：summary 必须是非空事实简述。' };
+  }],
+  ['ev_close', args => {
+    if (typeof args.id !== 'string' || !args.id.trim()) return { code: 'INVALID_ARGS', reason: '缺少事件 id，未操作' };
+  }],
+  ['ev_revise', args => {
+    if (typeof args.id !== 'string' || !args.id.trim()) return { code: 'INVALID_ARGS', reason: '缺少事件 id，未操作' };
+    if (args.action !== '作废' && args.action !== '修订') return { code: 'INVALID_ARGS', reason: 'action 必须是：作废/修订。' };
+    if (args.action === '作废' && (typeof args.reason !== 'string' || !args.reason.trim())) return { code: 'INVALID_ARGS', reason: '作废必须给出原因（保留追溯），未操作' };
+    if (args.action === '修订' && (typeof args.summary !== 'string' || !args.summary.trim())) return { code: 'INVALID_ARGS', reason: '修订必须给出更正后的一句话事实简述，未操作' };
+  }],
+]);
+
+export function guardTool(name: string, args: unknown, imageConfig: ImageConfig | null, genre: GenreId): ToolGuardDenial | undefined {
+  const reg = toolRegistry.get(name, genreScopeKey(genre));
+  if (!reg) return { name, code: 'UNKNOWN_TOOL', reason: '未知工具：请核对工具名称。' };
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return { name, code: 'INVALID_ARGS', reason: '工具参数必须是 JSON 对象。' };
+  }
+  const fields = args as Record<string, unknown>;
+  const denial = TOOL_GUARDS.get(name)?.(fields, imageConfig);
+  if (denial) return { name, ...denial };
+
+  const { required, properties } = reg.spec.parameters as {
+    required?: readonly string[];
+    properties?: Record<string, { type?: string }>;
+  };
+  for (const key of required ?? []) {
+    const type = properties?.[key]?.type;
+    const value = fields[key];
+    if (!Object.hasOwn(fields, key) || (type === 'string' && typeof value !== 'string')
+      || (type === 'number' && (typeof value !== 'number' || !Number.isFinite(value)))) {
+      return { name, code: 'INVALID_ARGS', reason: `缺少必要参数或类型不正确：${key}。` };
+    }
+  }
+}
+
+function stageWrite(state: GameState, writes: 'events' | 'tujian' | 'both' | 'inspirations' | 'cultivation' | 'plan') {
+  const draft = { ...state };
+  const originalRegistry = writes === 'tujian' || writes === 'both' ? state.tujian : undefined;
+  if (originalRegistry && typeof originalRegistry === 'object') {
+    const { ladders, entries, status, tasks } = originalRegistry;
+    draft.tujian = {
+      ...originalRegistry,
+      ladders: ladders && Object.fromEntries(Object.entries(ladders).map(([key, ladder]) => [key, Array.isArray(ladder) ? [...ladder] : ladder])),
+      entries: entries && { ...entries },
+      status: status && { ...status },
+      tasks: tasks && { ...tasks },
+    };
+  }
+  // v1.3.67：修行页登记（tj_upsert_state）写 stats/cultivation，草稿里各拷一份，
+  // 回执不合约时不提交；只拷一层，lifespan 另拷一份。
+  const originalStats = writes === 'cultivation' ? state.stats : undefined;
+  if (originalStats && typeof originalStats === 'object') draft.stats = { ...originalStats };
+  const originalCultivation = writes === 'cultivation' ? state.cultivation : undefined;
+  if (originalCultivation && typeof originalCultivation === 'object') {
+    draft.cultivation = {
+      ...originalCultivation,
+      ...(originalCultivation.lifespan && typeof originalCultivation.lifespan === 'object' ? { lifespan: { ...originalCultivation.lifespan } } : {}),
+    };
+  }
+  const stagedRegistry = draft.tujian;
+  const originalInsp = writes === 'inspirations' ? state.inspirations : undefined;
+  if (originalInsp && typeof originalInsp === 'object') {
+    draft.inspirations = { ...originalInsp, entries: originalInsp.entries ? { ...originalInsp.entries } : {} };
+  }
+  const stagedInsp = draft.inspirations;
+  const originalLog = writes === 'events' || writes === 'both' ? state.eventLog : undefined;
+  const originals = new Map<GameEvent, GameEvent>();
+  if (originalLog && Array.isArray(originalLog.events)) {
+    draft.eventLog = { ...originalLog, events: originalLog.events.filter(isEventShape).map(event => {
+      const staged = { ...event };
+      originals.set(staged, event);
+      return staged;
+    }) };
+  }
+  return {
+    draft,
+    commit() {
+      if ((writes === 'tujian' || writes === 'both') && draft.tujian) {
+        if (originalRegistry && draft.tujian === stagedRegistry) Object.assign(originalRegistry, draft.tujian);
+        else state.tujian = draft.tujian;
+      }
+      if (writes === 'inspirations' && draft.inspirations) {
+        if (originalInsp && draft.inspirations === stagedInsp) Object.assign(originalInsp, draft.inspirations);
+        else state.inspirations = draft.inspirations;
+      }
+      if (writes === 'cultivation') {
+        if (draft.stats) state.stats = draft.stats;
+        if (draft.cultivation !== undefined) state.cultivation = draft.cultivation;
+      }
+      // v1.3.76 打算工具：handler 只做整表替换（给 draft.modelPlan 赋新数组，不原地改），
+      // 回执合规时提交；浅拷 draft 已够隔离。
+      if (writes === 'plan') {
+        if (draft.modelPlan !== undefined) state.modelPlan = draft.modelPlan;
+      }
+      if ((writes === 'events' || writes === 'both') && draft.eventLog !== originalLog && draft.eventLog) {
+        const events = draft.eventLog.events.map(staged => {
+          const original = originals.get(staged);
+          if (!original) return staged;
+          for (const key of Object.keys(original)) {
+            if (!Object.hasOwn(staged, key)) Reflect.deleteProperty(original, key);
+          }
+          return Object.assign(original, staged);
+        });
+        if (originalLog && Array.isArray(originalLog.events)) originalLog.events = events;
+        else state.eventLog = { ...draft.eventLog, events };
+      }
+    },
+  };
+}
+
+/**
+ * 批 B（v1.3.58）：处理函数本体（管线的 execute 段，dispatch）。
+ * 前置检查（题材、清单、PreToolUse、守卫）已在管线 pre 段做完，这里只做：
+ * 草稿 → 处理函数 → 回执契约校验 → commit，未过不写入。
+ * 回执契约从 TOOL_DEFINITIONS（注册表的旧形状投影）读，读写同一口径——测试会临时改写
+ * 这份投影的 output_schema 来模拟回执不合约；从注册表直接读就绕过了那层改写。
+ * 抛错直接往上抛（engine 的 catch 会把它变成“工具参数解析失败”，与原来一致）。
+ * invalidOutput：写工具回执不合约、读工具返回非字符串/空串/格式不符，都为 true。
+ */
+export function runToolBody(st: GameState, name: string, args: unknown, loadedNames?: Set<string>, toolCtx?: ToolRunContext): { receipt: string; invalidOutput: boolean; deferredContexts: readonly string[]; concludesTurn: boolean } {
+  const genre = getGenre(st.genre).id;
+  const a = args as Record<string, unknown>;
+  const reg = toolRegistry.get(name, genreScopeKey(genre));
+  // v1.3.93 第 11 项：本次执行的运行上下文——本地始终记一份（直接调 runToolBody 的
+  // 调用方读这里）；管线传进来时同时镜像一份进管线的上下文（管线读那份，同一份话）。
+  // defer 的话失败结果上也保留（DSH 口径），conclude 只在成功结果上认（失败不收尾）。
+  const local = createToolRunContext();
+  const handlerCtx = {
+    name,
+    loadedNames,
+    deferContext: (text: string) => {
+      local.ctx.deferContext(text);
+      toolCtx?.deferContext(text);
+    },
+    concludeTurn: () => {
+      local.ctx.concludeTurn();
+      toolCtx?.concludeTurn();
+    },
+  };
+  const done = (receipt: string, invalidOutput: boolean, success: boolean): { receipt: string; invalidOutput: boolean; deferredContexts: readonly string[]; concludesTurn: boolean } => ({
+    receipt,
+    invalidOutput,
+    deferredContexts: [...local.deferredContexts],
+    concludesTurn: success && local.isConcluded(),
+  });
+  if (!reg) return done('未知工具：' + name, false, false); // 守卫已拦过未知工具，这里到不了；防御性兜底
+  // schema 在处理函数之后读：测试会在处理函数里改写 TOOL_DEFINITIONS 投影来模拟不合约。
+  // 写工具：草稿 → 处理函数 → 回执契约校验 → commit，未过不写入（原 WRITE_TOOLS 的路径）。
+  if (reg.writes) {
+    const schema = TOOL_DEFINITIONS.find(definition => definition.name === name)?.output_schema;
+    const { draft, commit } = stageWrite(st, reg.writes);
+    const result = reg.handler(draft, a, handlerCtx);
+    if (typeof result === 'string') {
+      return done('工具执行失败：返回值不符合输出契约，未写入状态。', true, false);
+    }
+    if (typeof result?.error === 'string') return done(result.error, false, false);
+    const receipt = result?.receipt;
+    // 没声明契约的写工具按旧口径直接打回（旧检查里 schema?.type !== 'string' 即失败）。
+    if (schema === undefined) {
+      return done('工具执行失败：返回值不符合输出契约，未写入状态。', true, false);
+    }
+    try {
+      validateToolOutput(name, schema?.type === 'string' ? schema : { type: 'string' }, receipt);
+    } catch (error) {
+      if (error instanceof ToolOutputError) {
+        return done('工具执行失败：返回值不符合输出契约，未写入状态。', true, false);
+      }
+      throw error;
+    }
+    commit();
+    return done(receipt as string, false, true);
+  }
+  // 读工具：校验通过后才 render（无声明时恒等）；违规回执带清单，脏数据不进模型。
+  const out = reg.handler(st, a, handlerCtx);
+  const schema = TOOL_DEFINITIONS.find(definition => definition.name === name)?.output_schema;
+  try {
+    validateToolOutput(name, schema, out);
+  } catch (error) {
+    if (error instanceof ToolOutputError) {
+      return done(
+        `工具执行失败：返回值不符合输出契约（${name}）：${error.violations.join('；')}`,
+        true,
+        false,
+      );
+    }
+    throw error;
+  }
+  const value = out as string;
+  const receipt = reg.outputRender ? reg.outputRender(a, value) : value;
+  return done(receipt, false, true);
+}
+
+/** 批 B（v1.3.58）：给本游戏接好线的管线（守卫 + 处理函数已注入；bus 不传时新建一个）。 */
+export function createGameToolPipeline(bus?: HookBus): ToolPipeline {
+  return createToolPipeline({ ...(bus !== undefined ? { bus } : {}), guard: guardTool, autoLoad: (name, genre, phase) => canAutoLoadTool(name, genre, phase), dispatch: ({ state, name, args, loadedNames, toolCtx }) => runToolBody(state, name, args, loadedNames, toolCtx) });
+}
+
+/**
+ * v1.3.68：直接调用的自动加载判定（管线 pre 段用）：注册表里有、本阶段允许才放行当圈执行；
+ * 未注册（含 hidden 机制工具）报 unknown，本阶段不提供报 phase-denied。题材过滤不在这里——
+ * 非修仙题材的工具在管线 genre 检查那一步已经拦过（本局题材不提供此工具）。
+ */
+export function canAutoLoadTool(name: string, genre: GenreId, phase: GameState['phase'] | undefined): 'ok' | 'unknown' | 'phase-denied' {
+  const reg = toolRegistry.definitions(genreScopeKey(genre)).find(d => d.name === name);
+  if (!reg || reg.exposure === 'hidden') return 'unknown';
+  if (!isToolAllowedInPhase(name, phase)) return 'phase-denied';
+  return 'ok';
+}
+
+export function execTool(st: GameState, name: string, args: unknown = {}, loadedNames?: Set<string>, onDenial?: (denial: ToolGuardDenial) => void, onInvalidOutput?: () => void, allowedNames?: ReadonlySet<string>): string {
+  // 批 B（v1.3.58）：execTool 改成管线包装——pre（题材/清单/PreToolUse/守卫）→
+  // execute（runToolBody）→ post（PostToolUse + 回执截断）。回调语义与原来一致：
+  // onDenial 只在清单/守卫/PreToolUse 否决时调，onInvalidOutput 在题材不提供、
+  // 写工具回执不合约、读工具契约违规时调。
+  const out = createGameToolPipeline().run({ state: st, name, args, loadedNames, allowedNames });
+  if (out.denied) onDenial?.(out.denied);
+  if (out.invalidOutput) onInvalidOutput?.();
+  return out.receipt;
+}
+
+/**
+ * v1.3.130 决定04：读工具的完整 schema 在所有具备工具调用能力的生成轮均提供。
+ * 读工具只读、无副作用，首轮即预加载（seed 进 Engine.loadedToolNames），模型第一圈就能按完整用法调；
+ * 题材/阶段过滤仍由 resolve() 做（非仙侠局拿不到 read_story/read_plot）。
+ */
+export const READ_TOOL_NAMES = ['read_story', 'read_plot', 'read_components', 'read_world_logic', 'read_skill'] as const;
+
+/**
+ * Stage 2 第二批：阶段判断（getTurnTools 与 tool_search 共用）：工具名在阶段权限表里、且表里含该阶段才允许。
+ * phase 不传时不做阶段过滤（仅测试/直接调用用；引擎永远传 st.phase）。
+ * 阶段权限表由注册表派生（TOOL_STAGE_PHASES 从各注册的 phases 来）。
+ */
+export function isToolAllowedInPhase(name: string, phase: GameState['phase'] | undefined): boolean {
+  if (phase === undefined) return true;
+  const phases = TOOL_STAGE_PHASES[name];
+  return Array.isArray(phases) && (phases as readonly string[]).includes(phase);
+}
+
+/**
+ * Stage 2 第一批：本圈工具清单——同一批定义生成两样东西：发给模型的 schema（tools）
+ * 与执行器按名核对的表（names）。两者来自同一次 resolve（步前冻结），不会错位。
+ */
+export function getTurnTools(loadedNames?: ReadonlySet<string>, genre: GenreId = 'xianxia', phase?: GameState['phase']) {
+  const toolSet = toolRegistry.resolve({ scope: genreScopeKey(genre), phase, loadedNames });
+  const definitions = toolSet.registrations().map(toLegacyDefinition);
+  return { tools: createToolsJson(definitions), names: new Set(definitions.map(definition => definition.name)) };
+}
+
+export function getTools(loadedNames?: ReadonlySet<string>, genre: GenreId = 'xianxia', phase?: GameState['phase']) {
+  return getTurnTools(loadedNames, genre, phase).tools;
+}
+
+/**
+ * E11：只供给读工具（5 个），不给 tool_search。定义取注册表按题材 scope 的注册，
+ * 按名过滤 + 阶段过滤，与 getTurnTools 同口径（同一批定义生成 schema 与执行核对表）。
+ * 调用预算与退出条件不在这里——调用方在执行层强制（harness runOnce：预算 2 次，
+ * 用完 tool_choice: 'none' 强制走无工具续写；提示词里写预算不算执行）。
+ */
+export function getReadOnlyTools(genre: GenreId = 'xianxia', phase?: GameState['phase']) {
+  const definitions = toolRegistry.definitions(genreScopeKey(genre))
+    .filter(d => (READ_TOOL_NAMES as readonly string[]).includes(d.name) && isToolAllowedInPhase(d.name, phase))
+    .map(toLegacyDefinition);
+  return { tools: createToolsJson(definitions), names: new Set(definitions.map(d => d.name)) };
+}
+
+/** v1.3.65 提示词缩小：紧凑清单的一行 { name, scope }。scope 是注册表上的一句权限范围
+ *（只读/写到哪 + 关键约束），阶段由注册的 phases 派生；未填 scope 的按 writes/phases 兜底。
+ * 清单只含 direct 工具（阶段与题材过滤后），顺序与注册表一致；不手写死名单。 */
+export interface DirectToolScope { readonly name: string; readonly scope: string; }
+export function directToolScopes(genre: GenreId = 'xianxia', phase?: GameState['phase']): DirectToolScope[] {
+  const scope = genreScopeKey(genre);
+  return [...toolRegistry.view(scope).values()]
+    .filter(reg => reg.exposure === 'direct' && (phase === undefined || reg.phases.includes(phase)))
+    .map(reg => ({ name: reg.name, scope: directToolScopeLine(reg) }));
+}
+
+function directToolScopeLine(reg: ToolRegistration): string {
+  const hasChar = reg.phases.includes('character');
+  const hasLife = reg.phases.includes('life');
+  const phaseText = hasChar && hasLife ? '创角/人生' : hasChar ? '仅创角' : hasLife ? '仅人生' : '无阶段';
+  return `${reg.scope ?? directToolScopeFallback(reg)}；${phaseText}`;
+}
+
+function directToolScopeFallback(reg: ToolRegistration): string {
+  switch (reg.writes) {
+    case 'events': return '写事件';
+    case 'tujian': return '写图鉴';
+    case 'both': return '写图鉴与事件';
+    case 'inspirations': return '写灵感库';
+    case 'cultivation': return '写修行页';
+    case 'plan': return '写打算';
+    default: return '只读，按需';
+  }
+}
+
+export function searchTools(query: unknown, loadedNames: Set<string> | undefined, genre: GenreId, phase?: GameState['phase']): string {
+  return searchToolsInRegistry(query, loadedNames, genre, phase);
+}
