@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { commitTimeline, currentWorld, timelineContext } from '../src/wanshi/core/timeline';
+import { appendEvent } from '../src/wanshi/core/eventLog';
+import { BlockParser, newCtx } from '../src/wanshi/protocol/parser';
+import { newGameState } from '../src/wanshi/types';
+import type { MechanismId } from '../src/wanshi/text/mechanisms';
+
+const item = (name: string, qty = 1) => ({ name, qty, desc: '' });
+const person = (name: string) => ({ name, role: '测试', val: 15, note: '' });
+const marker = (move: string, extras = {}) => '[界] ' + JSON.stringify({ move, reason: '约定时点已到', ...extras });
+
+for (const id of ['time-loop', 'transmigration', 'infinite'] as const satisfies MechanismId[]) test(`${id} 检查点与继承边界`, () => {
+  const state = newGameState('xianxia', id);
+  state.phase = 'life';
+  state.character.姓名 = '苏青';
+  state.dash.items = [item('旧帽'), ...(id === 'infinite' ? [item('重试签', 2)] : [])];
+  state.dash.people = [person('入口值班人')];
+  commitTimeline(state, marker('anchor'), 1);
+  state.dash.items.push(item('副本凭据'), item('遗落物'));
+  state.dash.people.push(person('当地人'), person('担保队友'));
+  state.stats.health = 12;
+  appendEvent(state, { source: 'ai', kind: 'world', turn: 2, summary: '不应带走的原界事' });
+  appendEvent(state, { source: 'ai', kind: 'world', turn: 3, summary: '转换当幕发生的原界事' });
+  const args = id === 'infinite' ? { sealed: '副本凭据', ties: ['担保队友'], memory: ['见证后录入的结论'] } : { memory: ['亲眼见到的钟点'] };
+  commitTimeline(state, marker(id === 'transmigration' ? 'next' : 'restart', args), 3);
+  assert.equal(state.phase, 'life');
+  assert.ok(!state.ended);
+  assert.equal(state.stats.health, 60);
+  assert.ok(!state.dash.people.some(p => p.name === '当地人'));
+  assert.ok(!state.dash.items.some(p => p.name === '遗落物'));
+  assert.equal(state.dash.items.some(p => p.name === '旧帽'), id !== 'transmigration');
+  assert.equal(state.dash.items.some(p => p.name === '副本凭据'), id === 'infinite');
+  assert.equal(state.dash.items.find(p => p.name === '重试签')?.qty, id === 'infinite' ? 1 : undefined);
+  assert.equal(state.dash.people.some(p => p.name === '担保队友'), id === 'infinite');
+  assert.ok(timelineContext(state).includes(args.memory[0]));
+  assert.ok(!currentWorld(state).eventLog?.events.some(e => e.summary.includes('原界事')));
+  assert.equal(currentWorld(state).eventLog?.events.length, 1);
+  const reloaded = JSON.parse(JSON.stringify(state));
+  new BlockParser(newCtx(reloaded, 2)).push('[背包] 行囊 :: 遗落物:1:测试\n[关系] 当地人:测试:20:未继承', true);
+  assert.deepEqual(reloaded.dash, state.dash);
+  assert.throws(() => commitTimeline(state, '[终] 一生终了 :: 已尽\n' + marker('restart'), 4));
+});
