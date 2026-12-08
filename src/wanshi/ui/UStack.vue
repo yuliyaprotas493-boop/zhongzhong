@@ -149,5 +149,5 @@ onBeforeUnmount(() => { if (drag) endPress(drag); });
 
 <style scoped>
 .ustack-viewer{position:fixed;inset:0;z-index:600;background:rgba(var(--ink-rgb),.9);display:grid;place-items:center;cursor:zoom-out}
-.ustack-viewer img{max-width:92vw;max-height:80vh;border-radius:10px;box-shadow:0 24px 60px rgba(var(--shade-rgb),.5)}
+.ustack-viewer img{max-width:92vw;max-height:80vh;border-radius:10px;box-shadow:var(--sh-4)}
 </style>

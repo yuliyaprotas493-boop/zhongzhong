@@ -41,7 +41,7 @@ import { writeHistorySummary } from './core/historySummary';
 import { updateOpenItems } from './core/openItems';
 import { carryTurnImages, ensureProtagonistImage, hasPendingTurnImages } from './core/tools';
 import { protagonistEntry, protagonistName } from './core/imageEligibility';
-import { activeApi, saveApiProfile, loadSaves, loadState, saveState, getSaves, activeSlot, newSlot, switchSlot, getWorlds, safeParse, captureTurnHead, turnHeadMatches, saveTurnCandidate, getApis, switchApi, isPresetApiProfile, presetProfileForModel, presetOwnModel, type SaveSlot, type TurnHead } from './core/storage';
+import { activeApi, saveApiProfile, bootSaves, loadState, saveState, getSaves, activeSlot, newSlot, switchSlot, getWorlds, safeParse, captureTurnHead, turnHeadMatches, saveTurnCandidate, getApis, switchApi, isPresetApiProfile, presetProfileForModel, presetOwnModel, type SaveSlot, type TurnHead } from './core/storage';
 import { KEY } from './text/storageKeys';
 import { createThemeController } from './ui/theme/theme';
 import { defaultBackground, paperScene, readBackground, type Background } from './ui/paperScene';
@@ -809,11 +809,12 @@ const engine = new Engine({
     curParser?.rollbackTx();
     setTurnParser(runningTurn.candidate, curGroup, isE13Ablation(runningTurn.turn.options.ablation ?? ABLATION_DEFAULT));
   },
-  onDone(raw, complete, assistantIndex, noteSaved, attempt, audit) {
+  // 142b：onDone 是 async——引擎会等它 resolve 才记回合结束；里面的 saveTurnCandidate 等写盘落袋才报 saved。
+  async onDone(raw, complete, assistantIndex, noteSaved, attempt, audit) {
     const running = runningTurn;
     if (!running || !attempt || attempt.logicalId !== running.turn.options.logicalId || attempt.attemptId !== running.attemptId) return;
     const { turn, candidate } = running;
-    let result: ReturnType<typeof saveTurnCandidate> | undefined;
+    let result: 'saved' | 'conflict' | 'failed' | undefined;
     let parsedBlocks: readonly GameBlock[] | null = null;
     const partial = !complete && !!raw.trim() && !!curParser;
     if (partial) {
@@ -821,7 +822,7 @@ const engine = new Engine({
       candidate.messages.push({ role: 'assistant', content: raw, silent: true });
       assistantIndex = candidate.messages.length - 1;
       parsedBlocks = turn.group.blocks;
-      try { result = saveTurnCandidate(turn.head, state.value, candidate); } catch { result = 'failed'; }
+      try { result = await saveTurnCandidate(turn.head, state.value, candidate); } catch { result = 'failed'; }
     }
     if (complete && assistantIndex !== undefined && curParser) {
       try { curParser.push('', true); } catch { /* 解析收尾失败不拦存档：正文已出，先保住本轮。 */ }
@@ -835,7 +836,7 @@ const engine = new Engine({
       // 未了结的钩子与承诺：按本轮 [摘要] 块立新账、标了结，随本轮一起保存（v1.3.25）
       try { updateOpenItems(candidate, assistantIndex); } catch { /* 未了结失败不拦存档 */ }
       parsedBlocks = turn.group.blocks;
-      try { result = saveTurnCandidate(turn.head, state.value, candidate); } catch { result = 'failed'; }
+      try { result = await saveTurnCandidate(turn.head, state.value, candidate); } catch { result = 'failed'; }
     }
     if (complete || audit?.toolDenials?.length) auditDirectorTurn({ turnId: attempt.attemptId, raw, blocks: parsedBlocks, audit,
       previousChoices: running.turn.options.choice?.selected.map(item => item.title),
@@ -1205,8 +1206,9 @@ onBeforeUnmount(() => {
 });
 
 /* —— 存档与开局 —— */
-function boot() {
-  loadSaves();
+async function boot() {
+  // 142 号：启动先等存档后端定好并载入（IDB 有档用 IDB、旧档自动搬、都没有走 IDB），再进游戏状态。
+  await bootSaves();
   refreshResumeAvailability();
   const loaded = loadState();
   state.value = loaded || newGameState();
@@ -1266,19 +1268,19 @@ function startNew(picked?: GenreId, mechanism?: MechanismId) {
       title: '重新开始人生？',
       body: '当前存档会被新的人生覆盖。可在存档管理先切换或导出备份。',
       danger: true, confirmText: '重新开始',
-      action: () => doStartNew(picked, mechanism),
+      action: () => void doStartNew(picked, mechanism),
     });
     return;
   }
-  doStartNew(picked, mechanism);
+  void doStartNew(picked, mechanism);
 }
-function doStartNew(picked: GenreId, mechanism?: MechanismId) {
+async function doStartNew(picked: GenreId, mechanism?: MechanismId) {
   invalidateTurn();
   if (!activeSlot()) newSlot('存档一');
   const next = newGameState(picked, mechanism);
   next.updatedAt = new Date().toISOString();
   const head = captureTurnHead(state.value);
-  if (!head || saveTurnCandidate(head, state.value, next) !== 'saved') {
+  if (!head || (await saveTurnCandidate(head, state.value, next)) !== 'saved') {
     notifyFailure('无法保存新的人生，当前存档未覆盖。');
     return;
   }
@@ -1366,7 +1368,7 @@ onBeforeUnmount(() => {
 let unbindVisibilityPause: (() => void) | null = null;
 
 onMounted(() => {
-  boot();
+  void boot();
   applyTheme();
   setupDockMorph();
   // v1.3.82：切后台自动暂停、切回来自动续（只续切后台造成的暂停）。
@@ -1578,7 +1580,9 @@ const sendLabel = computed(() => transport.value === 'running' ? '暂停' : tran
             <svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"></rect></svg>
           </button>
           <button type="submit" class="send-btn" :class="transport" :aria-label="sendLabel">
-            <svg viewBox="0 0 24 24"><path :d="sendIconPath" /></svg>
+            <Transition name="send-icon">
+              <svg :key="sendIconPath" viewBox="0 0 24 24"><path :d="sendIconPath" /></svg>
+            </Transition>
           </button>
         </form>
       </div>

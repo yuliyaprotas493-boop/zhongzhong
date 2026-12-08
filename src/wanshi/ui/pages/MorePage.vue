@@ -66,7 +66,6 @@ const cards = computed<Card[]>(() => [
   <div class="page-pane more-pane">
     <header class="mp-head">
       <h2 class="more-title">更多</h2>
-      <p class="mp-sub">收拢行囊，也收拢此间记忆</p>
     </header>
 
     <div class="mp-grid">

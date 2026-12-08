@@ -265,6 +265,8 @@ export interface GameState {
   inspirations?: InspirationLibrary;
   /** 历史摘要：滑出原文窗口的人生轮，每轮一行玩家行动节选（见 core/historySummary.ts；旧档无此字段） */
   historySummaries?: Record<number, HistorySummary>;
+  /** 当前存档的自动压缩重点；未设置时缺省。 */
+  compactionFocus?: string;
   /** 未了结的钩子与承诺：程序按每轮末 [摘要] 块记的账（见 core/openItems.ts；旧档无此字段，从新轮开始积累） */
   openItems?: OpenItem[];
   /** 动态修行状态（AI 协议报告；未报告为 undefined，迁移不造默认） */

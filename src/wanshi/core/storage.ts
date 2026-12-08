@@ -6,10 +6,34 @@ import type { GameState } from '../types';
 import { ensureTujian } from './tujian';
 import { isPendingLedgerEntry, validLedgerBoundary } from './ledger';
 import { ensureEventLog } from './eventLog';
+import { deleteSavesJson, idbSupported, readSavesJson, writeSavesJson } from './saveIdb';
 
 const memStore: Record<string, string> = {};
 let storageWarned = false;
 export let storageWarning: string | null = null;
+
+/* —— 存档后端（142 号）：'local'＝localStorage（默认，测试与回退）；'idb'＝IndexedDB（浏览器已迁移）。
+   bootSaves() 在启动时定好，之后不再换。后端只管存档槽，别的键一律走 localStorage。 */
+let savesBackend: 'local' | 'idb' = 'local';
+/* 上一次成功写盘的存档 JSON 快照（IDB 后端的盘头；local 后端直接读 localStorage，不用它）。 */
+let lastPersistedJson: string | null | undefined = undefined;
+/* IDB 写队列：写盘按入队顺序落袋，队尾永不 reject；lastEnqueued 是最近一次入队的写盘结果。 */
+let writeTail: Promise<boolean> = Promise.resolve(true);
+let lastEnqueued: Promise<boolean> | null = null;
+
+/** 把一份存档 JSON 排进 IDB 写队列，返回这次写盘是否落袋。 */
+function enqueueSavesJson(json: string): Promise<boolean> {
+  const p = writeTail.then(() =>
+    writeSavesJson(json).then(() => { lastPersistedJson = json; return true; }).catch(() => { storageWarn(); return false; }));
+  writeTail = p.then(() => true, () => true);
+  lastEnqueued = p;
+  return p;
+}
+
+/** 等最近一次入队的写盘落袋（没入队过即返回 true；local 后端写盘本就是同步的）。 */
+export function flushSaves(): Promise<boolean> {
+  return lastEnqueued ?? Promise.resolve(true);
+}
 
 function storageWarn() {
   if (!storageWarned) { storageWarned = true; storageWarning = '当前环境无法保存数据，本次游玩不会留存存档'; }
@@ -31,8 +55,15 @@ export interface SavesData { slots: SaveSlot[]; activeId: string | null }
 let saves: SavesData = { slots: [], activeId: null };
 
 export function persistSaves(): boolean {
-  const ok = store.set(KEY.saves, JSON.stringify(saves));
-  if (!ok) storageWarn();
+  const json = JSON.stringify(saves);
+  if (savesBackend === 'idb') {
+    // IDB 写盘是异步的：先排队、立即返回“已排队”，落袋与否由 flushSaves() 或 saveTurnCandidate 确认。
+    void enqueueSavesJson(json);
+    return true;
+  }
+  const ok = store.set(KEY.saves, json);
+  if (ok) lastPersistedJson = json;
+  else storageWarn();
   return ok;
 }
 
@@ -42,12 +73,14 @@ export function activeSlot(): SaveSlot | null {
 
 export function getSaves(): SavesData { return saves; }
 
-export function loadSaves() {
-  const s = safeParse<SavesData>(store.get(KEY.saves), null);
+/** 把一份存档 JSON 读进内存（纯同步；json 为 null 时走旧单档迁移或建空槽）。
+    返回旧单档是否被迁入、以及那次落盘调用是否成功；旧单档键 KEY.save 由调用方在确认落袋后删。 */
+function applySavesJson(json: string | null): { legacy: boolean; persisted: boolean } {
+  const s = safeParse<SavesData>(json, null);
   if (s && Array.isArray(s.slots) && s.slots.length) {
     saves.slots = s.slots;
     saves.activeId = s.slots.find(slot => slot.id === s.activeId)?.id ?? s.slots[0].id;
-    return;
+    return { legacy: false, persisted: true };
   }
   const legacy = safeParse<GameState>(store.get(KEY.save), null);
   const ok = !!(legacy && (legacy as GameState).stats && Array.isArray((legacy as GameState).messages));
@@ -58,8 +91,57 @@ export function loadSaves() {
   };
   saves.slots = [slot];
   saves.activeId = slot.id;
-  const saved = persistSaves();
-  if (ok && saved) store.del(KEY.save);
+  return { legacy: ok, persisted: persistSaves() };
+}
+
+export function loadSaves() {
+  // IDB 后端：内存已由 bootSaves() 从 IDB 载入，这里不再读 localStorage（旧键已删，读了会把档清掉）。
+  if (savesBackend === 'idb') return;
+  lastPersistedJson = store.get(KEY.saves);
+  const r = applySavesJson(lastPersistedJson);
+  if (r.legacy && r.persisted) store.del(KEY.save);
+}
+
+/**
+ * 启动时定存档后端并载入（App.vue boot 里 await 它）：
+ * IDB 有档直接用；IDB 为空、localStorage 有旧档就搬过去（写 IDB、读回逐字对上才删旧键）；
+ * 两边都没档就走 IDB（旧单档照常迁）；IDB 不可用或哪步失败，整个回退到 localStorage。
+ */
+export async function bootSaves(): Promise<void> {
+  if (!idbSupported()) { savesBackend = 'local'; loadSaves(); return; }
+  try {
+    const idbJson = await readSavesJson();
+    if (idbJson) {
+      savesBackend = 'idb';
+      applySavesJson(idbJson);
+      lastPersistedJson = idbJson;
+      return;
+    }
+    const localJson = store.get(KEY.saves);
+    if (localJson) {
+      const parsed = safeParse<SavesData>(localJson, null);
+      if (parsed && Array.isArray(parsed.slots) && parsed.slots.length) {
+        await writeSavesJson(localJson);
+        const back = await readSavesJson();
+        if (back === localJson) {
+          savesBackend = 'idb';
+          applySavesJson(localJson);
+          lastPersistedJson = localJson;
+          store.del(KEY.saves);
+          return;
+        }
+        await deleteSavesJson().catch(() => {});
+      }
+    }
+    savesBackend = 'idb';
+    const r = applySavesJson(null);
+    if (!(await flushSaves())) { savesBackend = 'local'; loadSaves(); return; }
+    if (r.legacy) store.del(KEY.save);
+    lastPersistedJson = JSON.stringify(saves);
+  } catch {
+    savesBackend = 'local';
+    loadSaves();
+  }
 }
 
 export function migrateState(s: GameState): GameState {
@@ -67,7 +149,7 @@ export function migrateState(s: GameState): GameState {
   // 旧预设题材迁移（v1.3.117 世界和玩法分开选）：旧预设题材是“世界 + 玩法”的组合，
   // 拆回世界 + 玩法两样；旧 presetSwitches 字段读档时直接丢掉
   if (s.genre === 'preset-history-travel') { s.genre = 'history-court-drama'; s.mechanism = 'time-travel'; }
-  else if (s.genre === 'preset-farm-management') { s.genre = 'history-farming'; s.mechanism = 'system'; }
+  else if (s.genre === 'preset-farm-management') { s.genre = 'xianxia'; s.mechanism = 'system'; }
   // 旧机制题材迁移（v1.3.117 玩法从题材里剥离）：无限流/快穿/时间循环/穿越/重生/系统
   // 不再是题材，改成玩法；世界落回默认仙侠，玩法保留，故事在完整的仙侠世界里按原玩法走
   else if (s.genre === 'infinite') { s.genre = 'xianxia'; s.mechanism = 'infinite'; }
@@ -76,9 +158,8 @@ export function migrateState(s: GameState): GameState {
   else if (s.genre === 'time-travel') { s.genre = 'xianxia'; s.mechanism = 'time-travel'; }
   else if (s.genre === 'rebirth') { s.genre = 'xianxia'; s.mechanism = 'rebirth'; }
   else if (s.genre === 'system') { s.genre = 'xianxia'; s.mechanism = 'system'; }
-  // 旧后宫题材迁移（v1.3.117 后宫也是玩法）：后宫不再是题材，改成玩法；世界落回架空王朝
-  // （有朝堂有宫廷），玩法保留，后宫那套收集式叙事在架空王朝的世界里接着走
-  else if (s.genre === 'palace') { s.genre = 'history-imagined-dynasty'; s.mechanism = 'harem'; }
+  // 旧后宫题材迁移：后宫不再是题材，改成玩法；世界落回默认仙侠，玩法保留。
+  else if (s.genre === 'palace') { s.genre = 'xianxia'; s.mechanism = 'harem'; }
   delete (s as GameState & { presetSwitches?: unknown }).presetSwitches;
   if (!Array.isArray(s.messages)) s.messages = [];
   if (!Array.isArray((s as GameState & { loadedRules?: unknown }).loadedRules)) (s as GameState & { loadedRules?: unknown[] }).loadedRules = [];
@@ -113,6 +194,8 @@ export function migrateState(s: GameState): GameState {
   if (s.gameTime !== undefined && (typeof s.gameTime !== 'object' || !s.gameTime || Array.isArray(s.gameTime))) s.gameTime = undefined;
   ensureEventLog(s); // EVENT-02：旧档补事件日志容器并剔除坏条目（kind 不做枚举收紧，口径见 core/eventLog.ts）
   ensureTujian(s);
+  // 旧档缺省即未设置；损坏或空白备注清除，不生成默认值。
+  if (s.compactionFocus !== undefined && (typeof s.compactionFocus !== 'string' || !s.compactionFocus.trim())) delete s.compactionFocus;
   // 历史摘要（v1.3.19）：坏记录整个丢弃（字段损坏不影响旧档，其余轮次照常积累）
   if (s.historySummaries !== undefined && (typeof s.historySummaries !== 'object' || s.historySummaries === null || Array.isArray(s.historySummaries))) delete s.historySummaries;
   // 未了结的钩子与承诺（v1.3.25）：坏条目逐条丢弃（字段损坏不影响旧档，其余条目照常记）
@@ -171,6 +254,8 @@ function pruneHistoricalImages(state: GameState) {
 }
 
 function readDiskHead() {
+  // local 后端：直接读 localStorage（与改前一致，测试也靠它）；IDB 后端：读上一次成功写盘的快照。
+  if (savesBackend === 'idb') return lastPersistedJson;
   try { return localStorage.getItem(KEY.saves); } catch { return undefined; }
 }
 
@@ -188,17 +273,33 @@ export function turnHeadMatches(head: TurnHead, state: GameState) {
     && JSON.stringify(state) === head.baseline && readDiskHead() === head.disk;
 }
 
-export function saveTurnCandidate(head: TurnHead, current: GameState, candidate: GameState): 'saved' | 'conflict' | 'failed' {
+export async function saveTurnCandidate(head: TurnHead, current: GameState, candidate: GameState): Promise<'saved' | 'conflict' | 'failed'> {
   if (!turnHeadMatches(head, current) || current === candidate) return 'conflict';
   if (head.disk === undefined) return 'failed';
   const savedAt = candidate.updatedAt || new Date().toISOString();
   pruneHistoricalImages(candidate);
   const slots = saves.slots.map(slot => slot === head.slot ? { ...slot, state: candidate, savedAt } : slot);
+  const json = JSON.stringify({ slots, activeId: head.slot.id });
+  if (savesBackend === 'idb') {
+    // 先改内存再排队写盘：这样排队期间再有写盘，写的是含本轮的新状态，不会把旧状态盖回来；
+    // 写盘失败则回滚内存，内存与盘上保持一致。
+    const prevState = head.slot.state;
+    const prevSavedAt = head.slot.savedAt;
+    head.slot.state = candidate;
+    head.slot.savedAt = savedAt;
+    if (!(await enqueueSavesJson(json))) {
+      head.slot.state = prevState;
+      head.slot.savedAt = prevSavedAt;
+      return 'failed';
+    }
+    return 'saved';
+  }
   try {
-    localStorage.setItem(KEY.saves, JSON.stringify({ slots, activeId: head.slot.id }));
+    localStorage.setItem(KEY.saves, json);
   } catch {
     return 'failed';
   }
+  lastPersistedJson = json;
   head.slot.state = candidate;
   head.slot.savedAt = savedAt;
   return 'saved';

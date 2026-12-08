@@ -252,7 +252,6 @@ function scrollToBag() {
     <header class="xx-head">
       <div class="xx-head-main">
         <h2 class="xx-title">{{ xianxia ? '修行' : '人物' }}</h2>
-        <p class="xx-sub">此身所见，皆有来处</p>
       </div>
       <div class="xx-actions">
         <button type="button" class="xx-btn" @click="scrollToBag">行囊</button>

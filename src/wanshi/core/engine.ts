@@ -8,7 +8,9 @@ import { settleTurn } from './settlement';
 import { assembleContext, measureUnfitted, type AssembleContextInput, type AssembledContext } from './kernel/context';
 import { WorldStateTracker } from './kernel/worldState';
 import { computePreTurnWindow, preserveFreshInput } from './kernel/preTurnCompaction';
-import { COMPACTION_FAILURE_MESSAGES, COMPACTION_RETAIN_MARKER, COMPACTION_SUMMARY_PROMPT, COMPACTION_THRESHOLD_RATIO, CompactionLedger, compactionHistoryDigest, ManualCompactionError, mapCompactionFailure, measureRetainedPrice, selectCompressibleRange, tryCompactHistory, type CompactionFailureCode, type CompactionTrigger } from './kernel/compaction';
+import { getCompactionThreshold } from './compactionSettings';
+import { isMinimalModeEnabled, minimalModeContract } from './minimalMode';
+import { COMPACTION_FAILURE_MESSAGES, COMPACTION_RETAIN_MARKER, COMPACTION_SUMMARY_PROMPT, CompactionLedger, compactionHistoryDigest, ManualCompactionError, mapCompactionFailure, measureRetainedPrice, selectCompressibleRange, tryCompactHistory, type CompactionFailureCode, type CompactionTrigger } from './kernel/compaction';
 import { recordPromptTokens, type MeterBreakdown } from './kernel/meter';
 import { beginEventRequest, endEventRequest, markInterruptedEvents } from './eventLog';
 import { getLastRecallReport, getLastFactDiagnostic, getLastDigestDiagnostic } from './factCheck';
@@ -91,7 +93,8 @@ export interface EngineHooks {
   onPhase(phase: 'read' | 'think' | 'write'): void;
   onError(text: string, detail?: EngineErrorDetail): void;
   onNotice(text: string): void;
-  onDone(raw: string, complete: boolean, assistantIndex?: number, noteSaved?: () => void, attempt?: TurnAttempt, audit?: TurnAuditContext): void;
+  // 142b：onDone 可能异步——页面要在里面等存档写盘落袋（IndexedDB），引擎等它 resolve 后才记回合结束。
+  onDone(raw: string, complete: boolean, assistantIndex?: number, noteSaved?: () => void, attempt?: TurnAttempt, audit?: TurnAuditContext): void | Promise<void>;
   onDiscardDraft?(): void;
   onMetrics?(metrics: TurnMetrics): void;
   /** 内核打算清单变化（Stage 1）：界面只听它更新清单。 */
@@ -119,6 +122,7 @@ export type TurnAuditContext = {
   usage?: Usage;
   toolDenials?: readonly ToolGuardDenial[];
 };
+type CompactionInfo = { applied: boolean; replacedChars: number; reason: string; beforeChars?: number; afterChars?: number; trigger?: CompactionTrigger; failureCode?: CompactionFailureCode; retainedChars?: number; retainedUserChars?: number };
 type RequestMetrics = { purpose?: 'compaction' | 'generation'; reason?: string; fallback: boolean; context: Record<string, ContextSize>; total: ContextSize; httpMs: number; receiveWaitMs?: number; usage?: Usage; breakdown?: MeterBreakdown; retries?: number; compaction?: { applied: boolean; replacedChars: number; reason: string; beforeChars?: number; afterChars?: number; trigger?: CompactionTrigger; failureCode?: CompactionFailureCode; retainedChars?: number; retainedUserChars?: number }; /** v1.3.92 第 5 项：本步世界状态差量（变化的 section 名；full 为新窗口整量渲染）。 */ worldState?: { full: boolean; changed: string[] } };
 export type TurnMetrics = {
   workflow: Workflow; httpRequests: number; toolRounds: number; toolCalls: number; toolMs: number;
@@ -450,6 +454,133 @@ export class Engine {
     return this.runAttempt(st, text, opts, true, { injectedContext: [], claimed: [this.makeInboxInput(st, text, opts)] });
   }
 
+  private async executeCompaction(input: {
+        history: object[];
+        sections: AssembleContextInput['sections'];
+        context: AssembleContextInput['context'];
+        base: AssembleContextInput['base'];
+        rounds: ToolRound[];
+        limit: number;
+        thresholdChars: number;
+        focus?: string;
+        trigger: CompactionTrigger;
+        round: number;
+        beforeChars: number;
+        checkpoint?: { end: number; summary: string } | null;
+  }, deps: { slotId: string; requestModel: string; genre: GameState['genre']; started: number; signal: AbortSignal; cfg: { url: string; key: string }; metrics: TurnMetrics }): Promise<{ history: object[] | null; info: CompactionInfo; assembled: AssembledContext | null }> {
+        const { slotId, requestModel, genre, started, signal, cfg, metrics } = deps;
+        let summaryMetrics: RequestMetrics | undefined;
+        let summaryCancelled = false;
+        this.kernelHookBus.emitPreCompact({ phase: 'before' });
+        const ledger = new CompactionLedger(this.sessionLog);
+        let compactionId: string | null = null;
+        let failureCode: CompactionFailureCode | undefined;
+        let info: CompactionInfo | undefined;
+        try {
+          compactionId = ledger.begin({ turn: input.round, historyDigest: compactionHistoryDigest(input.history) });
+          const range = selectCompressibleRange(input.history);
+          const checkpoint = input.checkpoint !== undefined
+            ? input.checkpoint
+            : (range ? await loadCheckpoint(slotId, requestModel, genre, input.history, range.end) : null);
+          const result = await tryCompactHistory({
+            history: input.history,
+            checkpointEnd: checkpoint?.end,
+            focus: input.focus,
+            limit: input.thresholdChars,
+            trigger: input.trigger,
+            measureHistory: candidate => measureUnfitted({ sections: input.sections, base: input.base, history: candidate, rounds: input.rounds }),
+            summarize: async ({ texts, focus: summaryFocus }) => {
+              if (checkpoint) return checkpoint.summary;
+              const now = performance.now();
+              const timeoutMs = Math.max(0, Math.min(30_000, 360_000 - (now - started)));
+              if (signal.aborted || timeoutMs <= 0) { summaryCancelled = true; return null; }
+              const summaryPrompt = COMPACTION_SUMMARY_PROMPT + (summaryFocus ? '\n\n本轮焦点：' + summaryFocus.slice(0, 500) : '') + '\n\n---\n' + texts.join('\n\n');
+              const summaryBody = { model: requestModel, stream: false, messages: [{ role: 'user', content: summaryPrompt }] };
+              summaryMetrics = { purpose: 'compaction', fallback: false, context: {}, total: measureText(summaryBody), httpMs: 0 };
+              metrics.requests.push(summaryMetrics);
+              metrics.httpRequests++;
+              try {
+                return await this.summarizeHistory(texts, summaryFocus, cfg, requestModel, signal, timeoutMs,
+                  usage => { if (summaryMetrics) summaryMetrics.usage = usage; });
+              } finally {
+                summaryMetrics.httpMs = performance.now() - now;
+              }
+            },
+          });
+          wanshiCheckAbort(signal);
+          info = { applied: false, replacedChars: result.replacedChars, reason: result.reason, trigger: input.trigger, beforeChars: input.beforeChars };
+          if (result.applied) {
+            // 记账：摘要事件（影子价格）先行；有保留行时再记一笔 prune（逐字复制的子替换价格）。
+            ledger.recordSummary(compactionId, {
+              summary: result.summary as string,
+              shadowedRange: result.shadowedRange as { start: number; end: number },
+              shadowedSeqs: result.shadowedSeqs,
+              shadowedTokenCount: result.shadowedTokenCount,
+              shadowedChars: result.shadowedChars,
+              retainedChars: result.retainedChars,
+              retainedLines: result.retainedLines.length,
+              // v1.3.92 第 8 项：原样保留的最近用户消息也记进摘要事件（有保留时才记）。
+              ...(result.retainedUserMessages.length > 0 ? { retainedUserChars: result.retainedUserChars, retainedUserMessages: result.retainedUserMessages.length } : {}),
+            });
+            if (result.retainedLines.length > 0) {
+              const price = measureRetainedPrice(result.retainedLines);
+              const indices = result.retainedSourceIndices;
+              ledger.recordPrune(compactionId, {
+                shadowedRange: { start: indices[0], end: indices[indices.length - 1] + 1 },
+                shadowedSeqs: indices,
+                shadowedTokenCount: price.estimatedTokens,
+                shadowedChars: price.chars,
+                marker: COMPACTION_RETAIN_MARKER,
+              });
+            }
+            // 提交前校验被影子区间没被改写（改了就报 changed，不提交）。
+            ledger.assertUnchanged(input.history);
+            try {
+              const candidate = assembleContext({
+                sections: input.sections,
+                context: input.context,
+                base: input.base, history: result.history, rounds: input.rounds, limit: input.limit, compacted: true,
+              });
+              const admitted = candidate.messages.includes(result.history[0]);
+              if (admitted) {
+                const saved = range && result.summary && !checkpoint
+                  ? await saveCheckpoint(slotId, requestModel, genre, input.history, range.end, result.summary)
+                  : true;
+                if (!saved) failureCode = 'persistence';
+                info = { applied: true, replacedChars: result.replacedChars, reason: checkpoint ? 'checkpoint-reused' : 'applied', trigger: input.trigger, retainedChars: result.retainedChars, retainedUserChars: result.retainedUserChars, beforeChars: input.beforeChars, afterChars: candidate.unfittedTotal.chars, ...(saved ? {} : { failureCode: 'persistence' as const }) };
+                if (summaryMetrics) summaryMetrics.reason = info.reason;
+                return { history: result.history, info, assembled: candidate };
+              }
+              info.reason = 'summary-not-admitted';
+              failureCode = 'commit';
+            } catch {
+              info.reason = 'rebuild-failed';
+              failureCode = 'commit';
+            }
+          } else {
+            failureCode = mapCompactionFailure({ reason: result.reason, summaryCancelled, aborted: signal.aborted });
+            if (failureCode) info.failureCode = failureCode;
+          }
+          if (summaryMetrics) summaryMetrics.reason = info.reason;
+          return { history: null, info, assembled: null };
+        } catch (err) {
+          if (signal.aborted) failureCode = 'cancelled';
+          else if (err instanceof ManualCompactionError) failureCode = err.code;
+          else if (compactionId === null) failureCode = 'persistence';
+          else failureCode = failureCode ?? 'commit';
+          info = { applied: false, replacedChars: 0, reason: failureCode === 'busy' ? 'busy' : 'commit-failed', trigger: input.trigger, beforeChars: input.beforeChars, failureCode };
+          if (summaryMetrics) summaryMetrics.reason = info.reason;
+          return { history: null, info, assembled: null };
+        } finally {
+          if (compactionId !== null) {
+            try {
+              ledger.end(compactionId, failureCode ? { code: failureCode, message: COMPACTION_FAILURE_MESSAGES[failureCode] } : undefined);
+            } catch { /* end 追加失败，start 故意留 unmatched，供下次 begin 检出孤儿锁 */ }
+          }
+          this.kernelHookBus.emitPostCompact({ phase: 'after' });
+        }
+  }
+
   private async runAttempt(st: GameState, text: string, opts: TurnOptions, isRetry: boolean, inboxInput?: { injectedContext: readonly string[]; claimed: readonly InboxInput[] }) {
     const started = performance.now();
     // v1.3.81 思考诊断：本轮收到的思考内容全文（reasoning_content），尝试结束时写进诊断键。
@@ -580,7 +711,7 @@ export class Engine {
     if (choice && (st.phase !== 'life' || choice.sourceIndex !== st.messages.length - 1
       || st.messages[choice.sourceIndex]?.role !== 'assistant')) {
       this.hooks.onError('所选行动已失效，本轮未保存。');
-      this.hooks.onDone('', false, undefined, undefined, attempt);
+      await this.hooks.onDone('', false, undefined, undefined, attempt);
       await finishKernelAttempt('invalid-choice', false);
       return;
     }
@@ -590,7 +721,7 @@ export class Engine {
     if (!cfg?.url || !cfg.key || !cfg.model) {
       if (eligible) { this.retryableTurn = opts.logicalId; attempt.canRetry = true; }
       this.hooks.onError('尚未配置接口。请打开设置，填写兼容接口地址、API Key 与模型名称。本轮未保存。');
-      this.hooks.onDone('', false, undefined, undefined, attempt);
+      await this.hooks.onDone('', false, undefined, undefined, attempt);
       await finishKernelAttempt('no-api', false);
       return;
     }
@@ -743,7 +874,6 @@ export class Engine {
       const loadedToolNames = this.loadedToolNames;
       // Stage 2 第一批：本圈工具清单快照——发请求前固定，供本圈执行核对；tool_search 的结果下一圈才生效。
       let turnToolNames: ReadonlySet<string> = new Set<string>();
-      type CompactionInfo = { applied: boolean; replacedChars: number; reason: string; beforeChars?: number; afterChars?: number; trigger?: CompactionTrigger; failureCode?: CompactionFailureCode; retainedChars?: number; retainedUserChars?: number };
       // 内核第二步第四批 · 第二步：压缩后的请求历史在本轮尝试内复用（st.messages 在尝试内不变，
       // 各圈派生的 history 相同，摘要只生成一次；工具往返在 transient 里，不进 history）。
       let compactedHistory: object[] | null = null;
@@ -765,129 +895,7 @@ export class Engine {
        * 是当场用还是下一圈用），没采用时历史与请求为 null。内部失败不抛错，
        * 只按六码记进信息里——后台跑时失败也不影响游戏。
        */
-      const executeCompaction = async (input: {
-        history: object[];
-        sections: AssembleContextInput['sections'];
-        context: AssembleContextInput['context'];
-        base: AssembleContextInput['base'];
-        rounds: ToolRound[];
-        limit: number;
-        thresholdChars: number;
-        trigger: CompactionTrigger;
-        round: number;
-        beforeChars: number;
-        checkpoint?: { end: number; summary: string } | null;
-      }): Promise<{ history: object[] | null; info: CompactionInfo; assembled: AssembledContext | null }> => {
-        let summaryMetrics: RequestMetrics | undefined;
-        let summaryCancelled = false;
-        this.kernelHookBus.emitPreCompact({ phase: 'before' });
-        const ledger = new CompactionLedger(this.sessionLog);
-        let compactionId: string | null = null;
-        let failureCode: CompactionFailureCode | undefined;
-        let info: CompactionInfo | undefined;
-        try {
-          compactionId = ledger.begin({ turn: input.round, historyDigest: compactionHistoryDigest(input.history) });
-          const range = selectCompressibleRange(input.history);
-          const checkpoint = input.checkpoint !== undefined
-            ? input.checkpoint
-            : (range ? await loadCheckpoint(slotId, requestModel, st.genre, input.history, range.end) : null);
-          const result = await tryCompactHistory({
-            history: input.history,
-            checkpointEnd: checkpoint?.end,
-            limit: input.thresholdChars,
-            trigger: input.trigger,
-            measureHistory: candidate => measureUnfitted({ sections: input.sections, base: input.base, history: candidate, rounds: input.rounds }),
-            summarize: async ({ texts, focus: summaryFocus }) => {
-              if (checkpoint) return checkpoint.summary;
-              const now = performance.now();
-              const timeoutMs = Math.max(0, Math.min(30_000, 360_000 - (now - started)));
-              if (signal.aborted || timeoutMs <= 0) { summaryCancelled = true; return null; }
-              const summaryPrompt = COMPACTION_SUMMARY_PROMPT + (summaryFocus ? '\n\n本轮焦点：' + summaryFocus.slice(0, 500) : '') + '\n\n---\n' + texts.join('\n\n');
-              const summaryBody = { model: requestModel, stream: false, messages: [{ role: 'user', content: summaryPrompt }] };
-              summaryMetrics = { purpose: 'compaction', fallback: false, context: {}, total: measureText(summaryBody), httpMs: 0 };
-              metrics.requests.push(summaryMetrics);
-              metrics.httpRequests++;
-              try {
-                return await this.summarizeHistory(texts, summaryFocus, cfg, requestModel, signal, timeoutMs,
-                  usage => { if (summaryMetrics) summaryMetrics.usage = usage; });
-              } finally {
-                summaryMetrics.httpMs = performance.now() - now;
-              }
-            },
-          });
-          wanshiCheckAbort(signal);
-          info = { applied: false, replacedChars: result.replacedChars, reason: result.reason, trigger: input.trigger, beforeChars: input.beforeChars };
-          if (result.applied) {
-            // 记账：摘要事件（影子价格）先行；有保留行时再记一笔 prune（逐字复制的子替换价格）。
-            ledger.recordSummary(compactionId, {
-              summary: result.summary as string,
-              shadowedRange: result.shadowedRange as { start: number; end: number },
-              shadowedSeqs: result.shadowedSeqs,
-              shadowedTokenCount: result.shadowedTokenCount,
-              shadowedChars: result.shadowedChars,
-              retainedChars: result.retainedChars,
-              retainedLines: result.retainedLines.length,
-              // v1.3.92 第 8 项：原样保留的最近用户消息也记进摘要事件（有保留时才记）。
-              ...(result.retainedUserMessages.length > 0 ? { retainedUserChars: result.retainedUserChars, retainedUserMessages: result.retainedUserMessages.length } : {}),
-            });
-            if (result.retainedLines.length > 0) {
-              const price = measureRetainedPrice(result.retainedLines);
-              const indices = result.retainedSourceIndices;
-              ledger.recordPrune(compactionId, {
-                shadowedRange: { start: indices[0], end: indices[indices.length - 1] + 1 },
-                shadowedSeqs: indices,
-                shadowedTokenCount: price.estimatedTokens,
-                shadowedChars: price.chars,
-                marker: COMPACTION_RETAIN_MARKER,
-              });
-            }
-            // 提交前校验被影子区间没被改写（改了就报 changed，不提交）。
-            ledger.assertUnchanged(input.history);
-            try {
-              const candidate = assembleContext({
-                sections: input.sections,
-                context: input.context,
-                base: input.base, history: result.history, rounds: input.rounds, limit: input.limit, compacted: true,
-              });
-              const admitted = candidate.messages.includes(result.history[0]);
-              if (admitted) {
-                const saved = range && result.summary && !checkpoint
-                  ? await saveCheckpoint(slotId, requestModel, st.genre, input.history, range.end, result.summary)
-                  : true;
-                if (!saved) failureCode = 'persistence';
-                info = { applied: true, replacedChars: result.replacedChars, reason: checkpoint ? 'checkpoint-reused' : 'applied', trigger: input.trigger, retainedChars: result.retainedChars, retainedUserChars: result.retainedUserChars, beforeChars: input.beforeChars, afterChars: candidate.unfittedTotal.chars, ...(saved ? {} : { failureCode: 'persistence' as const }) };
-                if (summaryMetrics) summaryMetrics.reason = info.reason;
-                return { history: result.history, info, assembled: candidate };
-              }
-              info.reason = 'summary-not-admitted';
-              failureCode = 'commit';
-            } catch {
-              info.reason = 'rebuild-failed';
-              failureCode = 'commit';
-            }
-          } else {
-            failureCode = mapCompactionFailure({ reason: result.reason, summaryCancelled, aborted: signal.aborted });
-            if (failureCode) info.failureCode = failureCode;
-          }
-          if (summaryMetrics) summaryMetrics.reason = info.reason;
-          return { history: null, info, assembled: null };
-        } catch (err) {
-          if (signal.aborted) failureCode = 'cancelled';
-          else if (err instanceof ManualCompactionError) failureCode = err.code;
-          else if (compactionId === null) failureCode = 'persistence';
-          else failureCode = failureCode ?? 'commit';
-          info = { applied: false, replacedChars: 0, reason: failureCode === 'busy' ? 'busy' : 'commit-failed', trigger: input.trigger, beforeChars: input.beforeChars, failureCode };
-          if (summaryMetrics) summaryMetrics.reason = info.reason;
-          return { history: null, info, assembled: null };
-        } finally {
-          if (compactionId !== null) {
-            try {
-              ledger.end(compactionId, failureCode ? { code: failureCode, message: COMPACTION_FAILURE_MESSAGES[failureCode] } : undefined);
-            } catch { /* end 追加失败，start 故意留 unmatched，供下次 begin 检出孤儿锁 */ }
-          }
-          this.kernelHookBus.emitPostCompact({ phase: 'after' });
-        }
-      };
+
       const loop = new TurnLoop();
       const finishStep = (outcome: StepOutcome, result: StepResultKind): void => {
         const next = loop.finish(outcome);
@@ -995,6 +1003,10 @@ export class Engine {
         // 无工具降级仍走 FALLBACK_PROMPT（降级提示词里的无工具说明不能丢），后面的轮次仍走完整合同。
         // 回放幂等不受影响：首轮的输出仍走同一套 parser 与结算写入，不新增写入路径。
         if (!isRetry && useTools && st.phase === 'life' && completedLifeRounds(st) === 0) context.required.contract = OPENING_CONTRACT;
+        // 148 极简模式开关：只在有工具时换；无工具降级仍走 FALLBACK_PROMPT（无工具说明不能丢）。
+        if (isMinimalModeEnabled() && useTools && st.phase === 'life') {
+          context.required.contract = minimalModeContract(context.required.contract, st.phase, isRetry, completedLifeRounds(st), true);
+        }
         // 078b-3 E13：重试换走的 [报] 协议换回来（E13 系统本身就是极简合同，不需要 BARE）。
         if (e13) context.required.contract = e13Contract;
         // 批 F（v1.3.62）：阈值提醒——按累计门剩余量算，越过 50%/20% 档才给一句，不每轮念叨；
@@ -1002,7 +1014,7 @@ export class Engine {
         const budgetReminder = this.kernelCumulativeBudget?.pendingReminder() ?? null;
         const textLimit = requestTextLimit(getBudgetMode());
         // v1.3.92 第 7 项：压缩触发线提到轮前算（下面的轮前压缩与触发分支共用同一条线）。
-        const compactionThresholdChars = Math.floor(textLimit * COMPACTION_THRESHOLD_RATIO);
+        const compactionThresholdChars = Math.floor(textLimit * getCompactionThreshold());
         // E13 时不并预算提醒与技能提示：系统提示词就是极简五部分，多一段就不是 E13 系统。
         // ruling（险境裁决）是程序已定的事实、非提示词段，空时不占段，保留。
         const requiredBase = { ruling: rulingText, ...context.required, ...(!e13 && budgetReminder ? { budgetReminder: budgetReminder.text } : {}), ...(!e13 && pendingSkillHint ? { skillHint: pendingSkillHint } : {}) };
@@ -1031,14 +1043,14 @@ export class Engine {
                 compactionAttempted = true;
                 // v1.3.94 第 9 项：同步压缩进压缩段（后台压缩与采样并行，不占轮内段）。
                 const preCompactionGuard = this.kernelTurnTiming?.beginCompaction(performance.now());
-                const outcome = await executeCompaction({
+                const outcome = await this.executeCompaction({
                   history: roundHistory,
                   sections: probeSections,
                   context: { priorityCount: context.priorityCount, required: requiredBase, tiers: context.tiers },
-                  base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars,
+                  base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
                   trigger: preTurn.trigger, round, beforeChars: preTurn.total.chars,
                   checkpoint: preCheckpoint,
-                });
+                }, { slotId, requestModel, genre: st.genre, started, signal, cfg, metrics });
                 preCompactionGuard?.end(performance.now());
                 if (!outcome.history) preserveFreshInput(this.sessionLog, roundHistory);
                 compactionInfo = outcome.info;
@@ -1113,14 +1125,14 @@ export class Engine {
           if (checkpoint) {
             // v1.3.94 第 9 项：同步压缩进压缩段（后台压缩与采样并行，不占轮内段）。
             const compactionGuard = this.kernelTurnTiming?.beginCompaction(performance.now());
-            const outcome = await executeCompaction({
+            const outcome = await this.executeCompaction({
               history: roundHistory,
               sections: namedSections,
               context: { priorityCount: context.priorityCount, required, tiers: context.tiers },
-              base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars,
+              base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
               trigger: compactionTrigger, round, beforeChars: assembled.unfittedTotal.chars,
               checkpoint,
-            });
+            }, { slotId, requestModel, genre: st.genre, started, signal, cfg, metrics });
             compactionGuard?.end(performance.now());
             compactionInfo = outcome.info;
             if (outcome.history && outcome.assembled) {
@@ -1129,13 +1141,13 @@ export class Engine {
             }
           } else if (!backgroundCompactionRunning) {
             backgroundCompactionRunning = true;
-            void executeCompaction({
+            void this.executeCompaction({
               history: roundHistory,
               sections: namedSections,
               context: { priorityCount: context.priorityCount, required, tiers: context.tiers },
-              base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars,
+              base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
               trigger: compactionTrigger, round, beforeChars: assembled.unfittedTotal.chars,
-            }).then(outcome => {
+            }, { slotId, requestModel, genre: st.genre, started, signal, cfg, metrics }).then(outcome => {
               if (outcome.history) backgroundCompactionResult = { history: outcome.history, info: outcome.info };
             }).catch(err => {
               // 后台压缩失败不影响游戏（记账里已按六码归类；这里只防未处理 rejection）。
@@ -1716,7 +1728,8 @@ export class Engine {
       try {
         // v1.3.95 第 15 项：挂起的轮不发终结（onDone 会写“本轮未保存”一类收尾；
         // 挂起的轮由新 worker 按同一 turnId 恢复，不在这里收尾）。
-        if (!this.suspendedTurn) this.hooks.onDone(raw, complete, complete && !streamedToolDraft ? st.messages.length - 1 : undefined, () => {
+        // 142b：等 onDone resolve 再往下走——页面在里面等存档落袋，落袋前引擎不记保存成功。
+        if (!this.suspendedTurn) await this.hooks.onDone(raw, complete, complete && !streamedToolDraft ? st.messages.length - 1 : undefined, () => {
           if (!complete && raw.trim()) saveConfirmed = true;
           if (complete && lastProseAt !== null && metrics.lastProseToSaveMs === null) {
             metrics.lastProseToSaveMs = performance.now() - lastProseAt;

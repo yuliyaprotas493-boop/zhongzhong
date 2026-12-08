@@ -2,11 +2,12 @@
 // 身份是程序随机抽的，不在创角答案里，所以这里核的是抽到的身份（drawnIdentity），
 // 不是玩家填的字段。冲突时以性别为准，从池里重抽一个同性可用的，并明明白白告诉玩家改了什么，不悄悄改。
 // 不冲突时一字不动，直接走原流程。只管创角提交这一步，正文轮的默认值是另一道兜底。
-// 世界池子选项都不带性别；这道校验只防旧存档里已有的入宫身份（如宫女）与性别打架，滤空时不编新身份、原样保留。
+// 入宫身份池已删（2026-12-08），这道校验现在只防旧存档里已有的身份与性别打架；
+// 兜底现抽仍按性别过滤，滤空时不编新身份、原样保留。
 import type { Genre } from '../text/genres';
 import { getIdentityPool } from '../text/identityPools';
 
-// 女性专用身份词（旧存档里已有的入宫身份，如「嫔」「宫女」都含其中一个词）
+// 女性专用身份词（入宫身份池已删，用于校验旧存档里已有的身份）
 export const FEMALE_ONLY_IDENTITY_KEYWORDS = [
   '秀女', '嫔', '妃', '贵人', '宫女', '答应', '常在', '女官', '嬷嬷', '尚宫',
   '女史', '格格', '公主', '才人', '昭仪', '婕妤', '美人', '选侍', '官女子', '娘娘',
@@ -51,10 +52,16 @@ export function validateCreationAnswers(
   drawnIdentity?: DrawnIdentity | null,
 ): CreationValidationResult {
   // 没抽到就现抽一个（兜底；正常流程里引擎在创角轮发请求前已经抽好）。
+  // 入宫身份池已删，兜底现抽仍按性别过滤异性身份，
+  // 滤空了再用全池，不编新身份。
   if (!drawnIdentity) {
     const pool = getIdentityPool(genre.id);
     if (!pool) return { answers };
-    const value = pool.options[Math.floor(Math.random() * pool.options.length)];
+    const gender = normalizeGender(answers['性别']);
+    const oppositeKeywords = gender === '男' ? FEMALE_ONLY_IDENTITY_KEYWORDS : gender === '女' ? MALE_ONLY_IDENTITY_KEYWORDS : null;
+    const candidates = oppositeKeywords ? pool.options.filter(o => !containsKeyword(o, oppositeKeywords)) : [...pool.options];
+    const list = candidates.length ? candidates : [...pool.options];
+    const value = list[Math.floor(Math.random() * list.length)];
     return { answers, identity: { field: pool.field, value } };
   }
   const gender = normalizeGender(answers['性别']);

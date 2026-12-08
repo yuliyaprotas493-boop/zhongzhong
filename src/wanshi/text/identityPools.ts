@@ -22,7 +22,6 @@ export const IDENTITY_POOLS: Readonly<Record<string, IdentityPool>> = {
   xianxia: { field: '出身', options: ['宗门嫡传', '世家旁系', '散修', '凡俗入道'] },
   wuxia: { field: '出身', options: ['门派', '世家', '散人', '镖局'] },
   'historical-romance': { field: '家户身份', options: ['嫡', '庶', '旁支', '外来'] },
-  'history-farming': { field: '出身', options: ['本村', '外来', '逃荒'] },
   'post-apocalyptic-rebuilding': { field: '聚落身份', options: ['管理', '工匠', '农户', '外来'] },
   'treasure-expedition': { field: '考察身份', options: ['领队', '学者', '向导', '赞助'] },
   'online-game': { field: '公会身份', options: ['会长', '保管员', '会员', '散人'] },

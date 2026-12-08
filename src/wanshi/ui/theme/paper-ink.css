@@ -379,7 +379,7 @@
   background: var(--accent);
   border-color: var(--accent);
   color: var(--surface);
-  box-shadow: 0 1px 3px rgba(var(--accent-rgb), .28);
+  box-shadow: var(--sh-1);
 }
 .form-block :is(.chip-opt, .form-opt).on:focus-visible {
   outline-color: rgba(var(--accent-rgb), .75);
@@ -564,7 +564,7 @@
   border-radius: 999px;
   background: rgba(var(--paper-rgb), .9);
   border: 1px solid var(--line);
-  box-shadow: 0 10px 30px -18px rgba(var(--ink-rgb), .45);
+  box-shadow: var(--sh-3);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
@@ -1705,12 +1705,12 @@ html:not([data-theme]), html[data-theme="light"] {
 
 /* ---------- 设置根页：按 Figma 07 · 设置 / Desktop 重做（单列行式，无卡片包边） ---------- */
 .settings-view .settings-body { padding: 0 0 var(--sp-2); }
-.settings-view .sd-group { margin-bottom: var(--sp-6); }
+.settings-view .sd-group { margin-bottom: var(--sp-8); }
 .settings-view .sd-group-title {
   font: var(--fs-14)/1.6 var(--serif);
   letter-spacing: .12em;
   color: var(--accent);
-  padding: 0 var(--sp-1) var(--sp-2);
+  padding: 0 var(--sp-1) var(--sp-1);
 }
 .settings-view .sd-row {
   display: flex;
@@ -1789,11 +1789,9 @@ html:not([data-theme]), html[data-theme="light"] {
 .settings-view .sd-switch.world-switch[aria-checked="true"]::after { transform: translateX(18px); }
 .settings-view .sd-group-tint {
   background: rgba(140, 154, 147, .08);
-  border: 1px solid var(--grey-2);
-  border-radius: 10px;
   padding: var(--sp-3) var(--sp-3) var(--sp-3);
 }
-.settings-view .sd-group-tint .sd-group-title { padding-bottom: var(--sp-2); }
+.settings-view .sd-group-tint .sd-group-title { padding-bottom: var(--sp-1); }
 .settings-view .sd-note {
   margin: 0 0 var(--sp-3);
   font: var(--fs-12)/1.9 var(--serif);
@@ -2035,19 +2033,21 @@ html:not([data-theme]), html[data-theme="light"] {
     letter-spacing: .1em;
   }
   .settings-view .settings-body { padding: 0 0 var(--sp-1); }
+  /* 设置三步排版（2026-12-08 绽发）：分组去外框，内容直接贴页面；组间留白 32px，组内标题贴内容。 */
   .settings-view .sd-group {
-    margin-bottom: var(--sp-3);
-    padding: var(--sp-1) var(--sp-3);
-    border-radius: 10px;
-    background: rgba(250, 248, 242, .9);
-    border: 1px solid var(--grey-2);
+    margin-bottom: var(--sp-8);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
   .settings-view .sd-group-tint {
     background: rgba(140, 154, 147, .08);
-    border-color: var(--grey-2);
+    border: 0;
+    border-radius: 0;
     padding: var(--sp-3) var(--sp-3);
   }
-  .settings-view .sd-group-title { padding: var(--sp-2) 0 var(--sp-1); font: var(--fs-14)/1.5 var(--serif); letter-spacing: .08em; }
+  .settings-view .sd-group-title { padding: 0 0 var(--sp-1); font: var(--fs-14)/1.5 var(--serif); letter-spacing: .08em; }
   .settings-view .sd-row { min-height: 46px; padding: var(--sp-2) 0; border-top-color: var(--grey-2); }
   .settings-view .sd-name { font-size: var(--fs-12); letter-spacing: .06em; color: var(--grey-7); }
   .settings-view .sd-value { font-size: var(--fs-12); }
@@ -2388,7 +2388,6 @@ html:not([data-theme]), html[data-theme="light"] {
   }
   :is(.theme-scroll, .theme-night, .theme-register) .settings-view .sd-group-tint {
     background: rgba(var(--accent-rgb), .07);
-    border-color: var(--grey-2);
   }
   :is(.theme-scroll, .theme-night, .theme-register) .settings-view .sd-name { color: var(--grey-9); }
   :is(.theme-scroll, .theme-night, .theme-register) .settings-view .sd-value { color: var(--grey-7); }

@@ -185,7 +185,6 @@ watch(() => props.state, () => {
     <header class="tj-head">
       <div class="tj-head-main">
         <h2 class="tj-title">图鉴</h2>
-        <p class="tj-sub">万象有名，所见皆可录</p>
       </div>
       <div v-if="!isEmpty" class="tj-head-actions">
         <button v-if="archivedCount" type="button" class="tj-ghost" :class="{ on: showArchived }" :aria-pressed="showArchived" @click="showArchived = !showArchived">
@@ -488,7 +487,7 @@ watch(() => props.state, () => {
   min-width: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
   gap: 0; padding: 0; text-align: center; overflow: hidden;
   border: 1px solid rgba(var(--line-rgb), .9); border-radius: 8px; background: var(--surface);
-  box-shadow: 0 1px 3px rgba(var(--ink-rgb), .08);
+  box-shadow: var(--sh-1);
 }
 
 .pc-art {
@@ -526,7 +525,7 @@ watch(() => props.state, () => {
 .zoom-card {
   position: relative; width: 220px; max-width: calc(100% - 100px); max-height: calc(100% - 52px);
   overflow-y: auto; scrollbar-width: none;
-  box-shadow: 0 10px 26px rgba(var(--ink-rgb), .18); animation: zslideL var(--dur-menu) var(--ease-out);
+  box-shadow: var(--sh-4); animation: zslideL var(--dur-menu) var(--ease-out);
 }
 @keyframes zslideL { from { transform: translateX(26px) scale(.95); opacity: 0; } to { transform: none; opacity: 1; } }
 .zoom-card .pc-nm { font-size: 16px; }
@@ -585,7 +584,7 @@ watch(() => props.state, () => {
   position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
   display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line) 82%, transparent); border-radius: 10px;
-  background: var(--surface); box-shadow: 0 12px 30px -22px rgba(var(--ink-rgb), .5);
+  background: var(--surface); box-shadow: var(--sh-3);
 }
 .face.front { position: relative; }
 .face.back {
@@ -657,7 +656,6 @@ watch(() => props.state, () => {
 /* ===== 图鉴 · 收录页（卡片网格） ===== */
 .tj-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); padding: calc(var(--sp-4) + var(--safe-top)) var(--sp-1) 0; }
 .tj-title { margin: 0; font: 400 var(--fs-20)/1.3 var(--serif, "Noto Serif SC", serif); letter-spacing: .16em; color: var(--grey-9); }
-.tj-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-12); letter-spacing: .14em; color: color-mix(in srgb, var(--muted) 88%, transparent); }
 .tj-head-actions { display: flex; align-items: center; gap: var(--sp-2); }
 .tj-ghost { display: inline-flex; align-items: center; gap: var(--sp-1); height: 44px; padding: 0 var(--sp-3); border-radius: 4px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); background: transparent; font: var(--fs-12)/1 var(--sans, ui-sans-serif); letter-spacing: .1em; color: var(--grey-7); cursor: pointer; transition: color .16s ease, border-color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out); }
 .tj-ghost svg { width: 14px; height: 14px; stroke-width: 1.6; }

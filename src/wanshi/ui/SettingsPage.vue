@@ -9,7 +9,10 @@ import ConfirmDialog from './ConfirmDialog.vue';
 import ThemeCard from './ThemeCard.vue';
 import SavesPage from './pages/SavesPage.vue';
 import { soundEnabled, toggleSound } from '../core/sound';
+import { getCompactionThreshold, setCompactionThreshold, type CompactionThreshold } from '../core/compactionSettings';
+import { EXTERNAL_PROVIDERS, externalProviderLabel, getExternalProviders, setExternalProvider, type ExternalCapability, type ExternalProviderId } from '../core/externalProviders';
 import { isSuspendResumeEnabled, setSuspendResumeEnabled } from '../core/kernel/turnSuspension';
+import { isMinimalModeEnabled, setMinimalModeEnabled } from '../core/minimalMode';
 import { isSettlementExperimentEnabled, setSettlementExperimentEnabled } from '../core/ablation';
 import { readDirectorAuditMode, writeDirectorAuditMode, type DirectorAuditMode } from './directorAuditSettings';
 import { registrationNoticesEnabled, toggleRegistrationNotices } from './registrationNotices';
@@ -18,7 +21,7 @@ import { themeOptions, themeSummary, type Theme } from './theme/theme';
 import { backgroundImageTypes, defaultBackground, maxBackgroundBlur, maxBackgroundImageBytes, type Background } from './paperScene';
 import {
   loadApis, getApis, saveApiProfile, applyThinkingStrength, deleteApiProfile, switchApi, toggleApi, canDisableApi, enabledModel, restoreImagePreset, IMAGE_SIZES,
-  THINKING_STRENGTH_LABELS, activeSlot, modelDisplayName, displayNameOf, isChatModelId, getBudgetMode, setBudgetMode,
+  THINKING_STRENGTH_LABELS, activeSlot, flushSaves, saveState, modelDisplayName, displayNameOf, isChatModelId, getBudgetMode, setBudgetMode,
   isPresetApiProfile, presetOwnModel, presetOwnModelId,
   KNOWN_MODEL_CONTEXT_WINDOWS,
   loadWorlds, getWorlds, addWorld, removeWorld, toggleWorld, type ApiProfile, type ApiModel, type ThinkingStrength,
@@ -38,7 +41,7 @@ const emit = defineEmits<{
   (e: 'apis-refreshed'): void;
 }>();
 
-type Page = 'root' | 'api' | 'model' | 'world' | 'save' | 'theme' | 'background' | 'image' | 'about' | 'version' | 'director-audit' | 'director-log' | 'labs' | 'api-detail' | 'api-sync' | 'model-detail' | 'world-detail' | 'world-add';
+type Page = 'compaction-focus' | 'compaction-threshold' | 'root' | 'api' | 'model' | 'world' | 'save' | 'theme' | 'background' | 'image' | 'about' | 'version' | 'director-audit' | 'director-log' | 'labs' | 'api-detail' | 'api-sync' | 'model-detail' | 'world-detail' | 'world-add' | 'external';
 const stack = ref<Page[]>(['root']);
 const leavingStack = shallowRef<Page[] | null>(null);
 const slideTrack = ref(false);
@@ -47,11 +50,59 @@ const track = ref<HTMLElement | null>(null);
 const apis = shallowRef({ ...getApis() });
 const imageApis = shallowRef(getApis(true));
 const worlds = shallowRef({ ...getWorlds() });
+const compactionThreshold = ref(getCompactionThreshold());
+const compactionFocusDraft = ref('');
+function openCompactionFocus() {
+  compactionFocusDraft.value = props.state.compactionFocus ?? '';
+  push('compaction-focus');
+}
+async function saveCompactionFocus() {
+  if (props.streaming) return;
+  const previous = props.state.compactionFocus;
+  const value = compactionFocusDraft.value.trim();
+  if (value) props.state.compactionFocus = value;
+  else delete props.state.compactionFocus;
+  // saveState 只排队（IDB 后端）：等 flush 落袋才算存上，失败回滚草稿。
+  const scheduled = saveState(props.state);
+  if (!scheduled || !(await flushSaves())) {
+    if (previous === undefined) delete props.state.compactionFocus;
+    else props.state.compactionFocus = previous;
+    emit('notice', '无法保存重点保留。');
+    return;
+  }
+  emit('notice', '重点保留已保存。');
+  void back();
+}
+function chooseCompactionThreshold(value: CompactionThreshold) {
+  if (!setCompactionThreshold(value)) { emit('notice', '无法保存压缩触发设置。'); return; }
+  compactionThreshold.value = value;
+}
+// 外部能力预留（2026-12-08）：联网搜索、读链接的引擎选择，默认未接入；选了只记意向，接好后自动开放。
+const externalProviders = ref(getExternalProviders());
+const externalValue = computed(() => {
+  const parts = ([
+    ['search', '搜索'],
+    ['readLink', '读链'],
+  ] as const).map(([key, label]) => {
+    const provider = externalProviders.value[key];
+    return provider === 'none' ? null : `${label}：${externalProviderLabel(provider)}（未配置）`;
+  }).filter((part): part is string => part !== null);
+  return parts.length ? parts.join(' · ') : '未接入';
+});
+function chooseExternalProvider(capability: ExternalCapability, provider: ExternalProviderId) {
+  externalProviders.value = setExternalProvider(capability, provider);
+}
 const auditMode = ref(readDirectorAuditMode());
 const auditSummary = computed(() => auditMode.value === 'observe' ? '观察中' : '已关闭');
 
 // v1.3.96：挂起轮次自动恢复开关（功能试用页），改了立即写盘。
 const suspendResumeEnabled = ref(isSuspendResumeEnabled());
+const minimalModeEnabled = ref(isMinimalModeEnabled());
+function toggleMinimalMode() {
+  const next = !minimalModeEnabled.value;
+  setMinimalModeEnabled(next);
+  minimalModeEnabled.value = next;
+}
 function toggleSuspendResume() {
   const next = !suspendResumeEnabled.value;
   setSuspendResumeEnabled(next);
@@ -96,17 +147,19 @@ const roots = [
   { page: 'model', title: '模型', icon: Gem },
   { page: 'theme', title: '主题', icon: Palette },
   { page: 'image', title: '画图接口', icon: ImagePlus },
+  { page: 'external', title: '外部能力', icon: Search },
   { page: 'director-audit', title: '导演审计', icon: ClipboardList },
   { page: 'labs', title: '功能试用', icon: FlaskConical },
   { page: 'about', title: '关于', icon: Info },
 ] as const;
 function rootItem(page: string) { return roots.find(item => item.page === page); }
-// 根页「接口与界面」四行：接口 / 模型 / 主题 / 画图，右侧显示当前值（Figma 07 · 设置）。
+// 根页「接口与界面」五行：接口 / 模型 / 主题 / 画图 / 外部能力，右侧显示当前值（Figma 07 · 设置）。
 const rootRows = [
   { page: 'api', title: '接口', icon: Plug },
   { page: 'model', title: '模型', icon: Gem },
   { page: 'theme', title: '主题', icon: Palette },
   { page: 'image', title: '画图接口', icon: ImagePlus },
+  { page: 'external', title: '外部能力', icon: Search },
 ] as const;
 const themeLabel = computed(() => themeOptions.find(option => option.value === props.theme)?.title ?? '纸墨朱砂');
 // 主题卡内预览样本的取色（纸、墨、点睛），与当前主题无关
@@ -314,7 +367,7 @@ function onConfirmDialog() {
   act?.();
 }
 
-const rowValue = (page: 'api' | 'model' | 'theme' | 'image') => page === 'api' ? apiValue.value : page === 'model' ? modelValue.value : page === 'image' ? imageValue.value : themeLabel.value;
+const rowValue = (page: 'api' | 'model' | 'theme' | 'image' | 'external') => page === 'api' ? apiValue.value : page === 'model' ? modelValue.value : page === 'image' ? imageValue.value : page === 'external' ? externalValue.value : themeLabel.value;
 
 function exportCurrent() {
   const slot = activeSlot();
@@ -412,6 +465,8 @@ watch(() => props.open, open => {
   if (open) {
     refreshApis();
     auditMode.value = readDirectorAuditMode();
+    compactionThreshold.value = getCompactionThreshold();
+    externalProviders.value = getExternalProviders();
     slideTrack.value = false;
     leavingStack.value = null;
     stack.value = props.startPage && props.startPage !== 'root' ? ['root', props.startPage] : ['root'];
@@ -433,6 +488,8 @@ function refreshWorlds() { worlds.value = { ...getWorlds() }; }
 function title(page: Page) {
   switch (page) {
     case 'root': return '设置';
+    case 'compaction-threshold': return '压缩触发';
+    case 'compaction-focus': return '重点保留';
     case 'save': return '存档';
     case 'background': return '背景';
     case 'version': return '版本';
@@ -867,6 +924,15 @@ async function addFiles(input: HTMLInputElement) {
                   </button>
                 </div>
                 <div class="sd-group">
+                  <div class="sd-group-title">上下文压缩</div>
+                  <button type="button" class="sd-row" @click="push('compaction-threshold')">
+                    <span class="sd-name">压缩触发</span><span class="sd-value">{{ Math.round(compactionThreshold * 100) }}%</span><ChevronRight class="sd-arrow" aria-hidden="true" />
+                  </button>
+                  <button type="button" class="sd-row" @click="openCompactionFocus">
+                    <span class="sd-name">重点保留</span><span class="sd-value" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0">{{ props.state.compactionFocus || '未设置' }}</span><ChevronRight class="sd-arrow" aria-hidden="true" />
+                  </button>
+                </div>
+                <div class="sd-group">
                   <div class="sd-group-title">体验与提示</div>
                   <button type="button" class="sd-row" role="switch" :aria-checked="soundEnabled" @click="toggleSound">
                     <span class="sd-name">音效</span>
@@ -918,6 +984,39 @@ async function addFiles(input: HTMLInputElement) {
                   <p class="ver-line">种种 · v{{ APP_VERSION }}</p>
                   <p class="sd-bless">愿你此去，皆有回响</p>
                 </footer>
+              </template>
+
+              <template v-else-if="page === 'compaction-focus'">
+                <div class="sd-group">
+                  <label class="sd-field"><span>摘要重点留住什么</span><input v-model="compactionFocusDraft" type="text" maxlength="500" placeholder="如：和师父的约定、欠的灵石" /></label>
+                  <div class="sd-actions"><button type="button" class="sd-link" :disabled="props.streaming" @click="saveCompactionFocus">保存</button></div>
+                  <small v-if="props.streaming">正文生成中，请稍后保存。</small>
+                </div>
+              </template>
+
+              <template v-else-if="page === 'compaction-threshold'">
+                <p class="sd-note-line">上下文达到每轮上限的所选比例时触发压缩。默认 80%。</p>
+                <div class="sd-group">
+                  <button v-for="value in ([0.6, 0.8, 0.95] as const)" :key="value" type="button" class="sd-row" :aria-pressed="compactionThreshold === value" @click="chooseCompactionThreshold(value)">
+                    <span class="sd-name">{{ Math.round(value * 100) }}%</span><Check v-if="compactionThreshold === value" class="sd-arrow" aria-hidden="true" />
+                  </button>
+                </div>
+              </template>
+
+              <template v-else-if="page === 'external'">
+                <p class="sd-note-line">联网搜索、读链接先占位，未接入任何引擎，工具不对主持开放。接好引擎后自动开放，引擎可切换。</p>
+                <div class="sd-group">
+                  <div class="sd-group-title">联网搜索</div>
+                  <button v-for="provider in EXTERNAL_PROVIDERS" :key="provider.id" type="button" class="sd-row" :aria-pressed="externalProviders.search === provider.id" @click="chooseExternalProvider('search', provider.id)">
+                    <span class="sd-name">{{ provider.label }}</span><span v-if="provider.id !== 'none'" class="sd-value">未配置</span><Check v-if="externalProviders.search === provider.id" class="sd-arrow" aria-hidden="true" />
+                  </button>
+                </div>
+                <div class="sd-group">
+                  <div class="sd-group-title">读链接</div>
+                  <button v-for="provider in EXTERNAL_PROVIDERS" :key="provider.id" type="button" class="sd-row" :aria-pressed="externalProviders.readLink === provider.id" @click="chooseExternalProvider('readLink', provider.id)">
+                    <span class="sd-name">{{ provider.label }}</span><span v-if="provider.id !== 'none'" class="sd-value">未配置</span><Check v-if="externalProviders.readLink === provider.id" class="sd-arrow" aria-hidden="true" />
+                  </button>
+                </div>
               </template>
 
               <template v-else-if="page === 'model'">
@@ -1221,6 +1320,10 @@ async function addFiles(input: HTMLInputElement) {
               <template v-else-if="page === 'labs'">
                 <div class="sd-group">
                   <div class="sd-group-title">试验性功能</div>
+                  <button type="button" class="sd-row" role="switch" :aria-checked="minimalModeEnabled" @click="toggleMinimalMode">
+                    <span class="sd-name">极简模式</span>
+                    <span class="sd-switch world-switch" :aria-checked="minimalModeEnabled" aria-hidden="true"></span>
+                  </button>
                   <button type="button" class="sd-row" role="switch" :aria-checked="suspendResumeEnabled" @click="toggleSuspendResume">
                     <span class="sd-name">挂起的轮次自动恢复</span>
                     <span class="sd-desc">关页面时正在跑的那轮，下次打开自动接回来。关掉后不再自动接，挂起的记录会留着，再打开开关还能接回来。</span>

@@ -3,7 +3,7 @@
 // 边界：不重复定义修行系统字段；A02 字段（cultivation/ledger/gameTime）与图鉴（tujian）
 // 的完整性交由 migrateState（A02 职责）兜底，此处只透传。导出统一在 B06 扩展。
 import { z, type ZodType } from 'zod';
-import { addWorld, deleteSlot, getSaves, migrateState, newSlot, persistSaves, renameSlot, saveApiProfile, saveState, switchSlot, type ApiProfileInput, type SaveSlot } from './storage';
+import { addWorld, deleteSlot, flushSaves, getSaves, migrateState, newSlot, persistSaves, renameSlot, saveApiProfile, saveState, switchSlot, type ApiProfileInput, type SaveSlot } from './storage';
 import { BASE_STATS } from '../text/statsMeta';
 import { findGenre, isXianxia } from '../text/genres';
 import type { GameState } from '../types';
@@ -299,14 +299,16 @@ function uniqueSlotName(base: string): string {
  * persist 失败（配额/存储不可用）时回滚内存并返回失败，当前存档不受影响。
  * 成功后 activeId 已切至新槽（newSlot 语义），调用方随后重建界面即可。
  */
-export function importToNewSlot(res: ImportResult, slotName: string): { ok: boolean; slot?: SaveSlot; error?: string } {
+export async function importToNewSlot(res: ImportResult, slotName: string): Promise<{ ok: boolean; slot?: SaveSlot; error?: string }> {
   if (!res.ok || !res.state) return { ok: false, error: '存档未通过校验，未做任何改动' };
   const saves = getSaves();
   const prevActiveId = saves.activeId;
   const slot = newSlot(uniqueSlotName(sanitizeSlotName(slotName)));
   slot.state = res.state;
   if (res.state.updatedAt) slot.savedAt = res.state.updatedAt;
-  if (!persistSaves()) {
+  // 写盘落袋才算成功：IDB 后端 persistSaves 只排队，flush 等它真正写进去。
+  const scheduled = persistSaves();
+  if (!scheduled || !(await flushSaves())) {
     // 回滚：从内存摘除新槽并恢复原 activeId；写入失败时持久化层本就未变更
     saves.slots = saves.slots.filter(s => s.id !== slot.id);
     saves.activeId = prevActiveId && saves.slots.some(s => s.id === prevActiveId) ? prevActiveId : (saves.slots[0]?.id ?? null);
@@ -364,11 +366,12 @@ function rollbackActive(saves: { slots: SaveSlot[]; activeId: string | null }, p
 }
 
 /** 新建槽位（含持久化检查与回滚）；沿用既有接口语义：建槽即切 activeId；槽名自动清洗去重 */
-export function createSlotSafe(name: string): { ok: boolean; slot?: SaveSlot; error?: string } {
+export async function createSlotSafe(name: string): Promise<{ ok: boolean; slot?: SaveSlot; error?: string }> {
   const saves = getSaves();
   const prevActiveId = saves.activeId;
   const slot = newSlot(uniqueSlotName(sanitizeSlotName(name)));
-  if (!persistSaves()) {
+  const scheduled = persistSaves();
+  if (!scheduled || !(await flushSaves())) {
     saves.slots = saves.slots.filter(s => s.id !== slot.id);
     rollbackActive(saves, prevActiveId);
     persistSaves();
@@ -378,10 +381,11 @@ export function createSlotSafe(name: string): { ok: boolean; slot?: SaveSlot; er
 }
 
 /** 重命名（含持久化检查与回滚；失败恢复原名） */
-export function renameSlotSafe(slot: SaveSlot, name: string): { ok: boolean; error?: string } {
+export async function renameSlotSafe(slot: SaveSlot, name: string): Promise<{ ok: boolean; error?: string }> {
   const prev = slot.name;
   renameSlot(slot, name);
-  if (!persistSaves()) {
+  const scheduled = persistSaves();
+  if (!scheduled || !(await flushSaves())) {
     slot.name = prev;
     persistSaves();
     return { ok: false, error: '重命名失败：本机存储写入未成功，已恢复原名' };
@@ -390,12 +394,13 @@ export function renameSlotSafe(slot: SaveSlot, name: string): { ok: boolean; err
 }
 
 /** 删除槽位（含持久化检查与回滚；保持 storage 层既有语义，含删除最后一个槽位） */
-export function removeSlotSafe(slot: SaveSlot): { ok: boolean; error?: string } {
+export async function removeSlotSafe(slot: SaveSlot): Promise<{ ok: boolean; error?: string }> {
   const saves = getSaves();
   const prevIndex = saves.slots.indexOf(slot);
   const prevActiveId = saves.activeId;
   deleteSlot(slot);
-  if (!persistSaves()) {
+  const scheduled = persistSaves();
+  if (!scheduled || !(await flushSaves())) {
     if (prevIndex >= 0) saves.slots.splice(Math.min(prevIndex, saves.slots.length), 0, slot);
     saves.activeId = prevActiveId;
     persistSaves();
@@ -405,9 +410,10 @@ export function removeSlotSafe(slot: SaveSlot): { ok: boolean; error?: string } 
 }
 
 /** 切换槽位：先把当前进度 flush 进当前槽（数据安全：不丢未保存进度），flush 持久化失败则中止切换保留原状 */
-export function switchSlotSafe(state: GameState, slot: SaveSlot): { ok: boolean; error?: string } {
+export async function switchSlotSafe(state: GameState, slot: SaveSlot): Promise<{ ok: boolean; error?: string }> {
   saveState(state);
-  if (!persistSaves()) return { ok: false, error: '当前进度保存失败，已取消切换，停留在原存档' };
+  const scheduled = persistSaves();
+  if (!scheduled || !(await flushSaves())) return { ok: false, error: '当前进度保存失败，已取消切换，停留在原存档' };
   switchSlot(slot);
   return { ok: true };
 }
@@ -435,7 +441,7 @@ export async function importSaveFile(file: File): Promise<ImportSaveOutcome> {
   try { text = await file.text(); } catch { return { ok: false, error: '文件读取失败，请重试', warnings: [] }; }
   const res = parseImportText(text);
   if (!res.ok || !res.state) return { ok: false, error: res.error || '导入失败：存档未通过校验', warnings: res.warnings };
-  const applied = importToNewSlot(res, file.name);
+  const applied = await importToNewSlot(res, file.name);
   if (!applied.ok || !applied.slot) return { ok: false, error: applied.error || '导入失败：新槽位创建未成功', warnings: res.warnings };
   // v59 全量档附带回填（既有能力；仅在导入成功后执行，失败不影响已导入的存档）
   if (res.settings) saveApiProfile({ ...res.settings, name: res.settings.name || '导入的接口' }, null);

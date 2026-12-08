@@ -10,7 +10,8 @@
 // 与存档槽分开、刷新也在），再让失败按六码往下走——本轮就算随后中断，新输入也有据可查。
 // 压缩失败本身不拦游戏（v1.3.78 定下的口径：失败只记进指标与审计，本轮照常用未压缩历史发请求）。
 import { measureUnfitted, type AssembleContextInput } from './context';
-import { COMPACTION_THRESHOLD_RATIO, type CompactionTrigger } from './compaction';
+import type { CompactionTrigger } from './compaction';
+import { getCompactionThreshold } from '../compactionSettings';
 import type { ContextSize } from '../requestBudget';
 import type { SessionLog } from './sessionLog';
 
@@ -30,7 +31,7 @@ export function computePreTurnWindow(input: {
 }): { total: ContextSize; trigger: CompactionTrigger | null } {
   const total = measureUnfitted({ sections: input.sections, base: input.base, history: input.history, rounds: input.rounds });
   const trigger: CompactionTrigger | null = total.chars > input.limit ? 'tier'
-    : total.chars >= Math.floor(input.limit * COMPACTION_THRESHOLD_RATIO) ? 'ratio' : null;
+    : total.chars >= Math.floor(input.limit * getCompactionThreshold()) ? 'ratio' : null;
   return { total, trigger };
 }
 

@@ -6,7 +6,7 @@
 // 分工：B05 接管确认弹层与 streaming 操作矩阵，B06 统一导入导出入口。
 // 样式：复用全局 CSS 变量与既有类，新增样式 scoped（不触碰 A 队列领地 styles.css）。
 import { computed, nextTick, reactive, ref, watch } from 'vue';
-import { activeSlot, getSaves, persistSaves, type SaveSlot } from '../../core/storage';
+import { activeSlot, flushSaves, getSaves, persistSaves, type SaveSlot } from '../../core/storage';
 import { createSlotSafe, downloadSlotExport, importSaveFile, removeSlotSafe, renameSlotSafe, switchSlotSafe } from '../../core/saveIo';
 import { readSlotMeta, type SaveCardMeta } from '../../core/saveCard';
 import { playSound } from '../../core/sound';
@@ -68,10 +68,10 @@ function statChips(m: SaveCardMeta) {
 }
 
 /* —— 载入 / 继续：切换前先 flush 当前进度（数据安全），切换失败保留原状；随后走 App 统一载入流程 —— */
-function load(slot: SaveSlot) {
+async function load(slot: SaveSlot) {
   if (props.streaming) { emit('notice', '生成中，暂不能切换存档'); return; }
   if (slot.id === saves.activeId) return;
-  const sw = switchSlotSafe(props.state, slot);
+  const sw = await switchSlotSafe(props.state, slot);
   bump();
   if (!sw.ok) { reportFailure(sw.error || '切换失败，停留在原存档'); return; }
   emit('load', true);
@@ -84,15 +84,17 @@ function createSlot() {
   if (creating.value) return;
   if (props.streaming) { emit('notice', '生成中，暂不能新建存档'); return; }
   creating.value = true;
-  try {
-    const created = createSlotSafe('存档' + (saves.slots.length + 1));
-    bump();
-    if (!created.ok || !created.slot) { reportFailure(created.error || '新建存档失败'); return; }
-    emit('load', false);
-    emit('notice', `新存档槽「${created.slot.name}」已创建，点「开始新的人生」开局`);
-  } finally {
-    setTimeout(() => { creating.value = false; }, 600);
-  }
+  void (async () => {
+    try {
+      const created = await createSlotSafe('存档' + (saves.slots.length + 1));
+      bump();
+      if (!created.ok || !created.slot) { reportFailure(created.error || '新建存档失败'); return; }
+      emit('load', false);
+      emit('notice', `新存档槽「${created.slot.name}」已创建，点「开始新的人生」开局`);
+    } finally {
+      setTimeout(() => { creating.value = false; }, 600);
+    }
+  })();
 }
 
 /* —— 改名：行内编辑；空名取消并提示；超长截断（输入框 maxlength 同步约束）；Esc 取消；持久化失败恢复原名 —— */
@@ -100,13 +102,13 @@ function startRename(slot: SaveSlot) {
   renamingId.value = slot.id;
   nextTick(() => { renameEl.value?.focus(); renameEl.value?.select(); });
 }
-function commitRename(slot: SaveSlot, ev: Event) {
+async function commitRename(slot: SaveSlot, ev: Event) {
   if (renamingId.value !== slot.id) return;
   const v = ((ev.target as HTMLInputElement).value || '').trim().slice(0, 24);
   renamingId.value = null;
   if (!v) { emit('notice', '名称不能为空，已取消重命名'); return; }
   if (v === slot.name) return;
-  const r = renameSlotSafe(slot, v);
+  const r = await renameSlotSafe(slot, v);
   bump();
   if (r.ok) emit('notice', `已重命名为「${slot.name}」`);
   else reportFailure(r.error || '重命名失败');
@@ -173,18 +175,20 @@ function onConfirmDialog() {
   confirmDlg.action = null;
   act?.();
 }
-function doDelete(slot: SaveSlot, isLast: boolean) {
+async function doDelete(slot: SaveSlot, isLast: boolean) {
   if (isLast) {
     const prev = slot.state;
     slot.state = null;
     bump();
-    if (!persistSaves()) { slot.state = prev; bump(); reportFailure('清空未能保存，请稍后重试'); return; }
+    // 写盘落袋才算清空成功：IDB 后端 persistSaves 只排队，flush 等它真正写进去。
+    const scheduled = persistSaves();
+    if (!scheduled || !(await flushSaves())) { slot.state = prev; bump(); reportFailure('清空未能保存，请稍后重试'); return; }
     if (saves.activeId === slot.id) emit('load', false);
     emit('notice', '存档已清空，可点「开始新的人生」重新开局');
     return;
   }
   const wasActive = slot.id === saves.activeId;
-  const r = removeSlotSafe(slot);
+  const r = await removeSlotSafe(slot);
   bump();
   if (!r.ok) { reportFailure(r.error || '删除失败，存档已恢复'); return; }
   if (wasActive) emit('load', false);

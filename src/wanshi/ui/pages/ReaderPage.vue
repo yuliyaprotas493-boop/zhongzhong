@@ -732,7 +732,7 @@ onBeforeUnmount(() => {
 .rd-pop::before { content: ""; position: absolute; inset: -1px; border: 1px solid color-mix(in srgb, var(--reader-line) 70%, transparent); border-radius: 6px; pointer-events: none; }
 .rd-pop .reader-options {
   width: 100%; margin: 0; max-height: 60dvh;
-  box-shadow: 0 18px 40px -22px rgba(30, 24, 18, .45), 0 2px 10px -6px rgba(30, 24, 18, .3);
+  box-shadow: var(--sh-4);
 }
 @media (max-width: 1099px) {
   .rd-leaf-kicker { text-align: center; letter-spacing: .2em; }

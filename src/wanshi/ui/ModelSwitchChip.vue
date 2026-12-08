@@ -135,7 +135,7 @@ function endSwipe(event: TouchEvent) {
   border-bottom: 0;
   border-radius: 14px 14px 0 0;
   background: var(--folio-field, var(--surface));
-  box-shadow: 0 -6px 24px rgba(var(--shade-rgb), .16);
+  box-shadow: var(--sh-4-up);
   animation: model-switch-rise var(--dur-pop) var(--ease-out) both;
 }
 .model-switch-grip {

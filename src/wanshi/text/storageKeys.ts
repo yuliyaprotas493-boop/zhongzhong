@@ -10,5 +10,10 @@ export const KERNEL_LOG_KEY = 'wanshi.kernel-log.v1';
 export const SUSPENDED_TURN_KEY = 'wanshi.suspended-turn.v1';
 // v1.3.96：挂起轮次自动恢复的开关（默认开，存 '0' = 关），放设置「功能试用」页。
 export const SUSPEND_RESUME_KEY = 'wanshi.suspend-resume.v1';
+export const MINIMAL_MODE_KEY = 'wanshi.minimal-mode.v1';
 // 078b-3 E13：v2 结算实验开关（默认关，存 '1' = 开），放设置「功能试用」页。
 export const SETTLEMENT_EXPERIMENT_KEY = 'wanshi.settlement-experiment.v1';
+
+export const COMPACTION_THRESHOLD_KEY = 'wanshi.compaction-threshold.v1';
+// 外部能力预留（2026-12-08，绽令）：联网搜索、读链接的引擎选择（未接入 / DeepSeek / 自研）。
+export const EXTERNAL_PROVIDERS_KEY = 'wanshi.external-providers.v1';
