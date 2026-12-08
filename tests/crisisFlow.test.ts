@@ -88,11 +88,11 @@ function harness(initial: GameState) {
   const engine = new Engine({ onDelta: t => parser.push(t), onStatus: noop, onThinking: noop, onThinkToken: noop,
     onClearThinking: noop, onPhase: noop, onError: text => errors.push(text), onNotice: noop,
     onDiscardDraft() { parser.rollbackTx(); parser = new BlockParser(newCtx(candidate)); },
-    onDone(_raw, complete, _index, _noteSaved, attempt) {
+    async onDone(_raw, complete, _index, _noteSaved, attempt) {
       attempts.push(attempt!);
       if (!complete) return;
       parser.push('', true);
-      assert.equal(saveTurnCandidate(head, state, candidate), 'saved');
+      assert.equal(await saveTurnCandidate(head, state, candidate), 'saved');
       parser.commitTx();
       state = candidate;
     } });

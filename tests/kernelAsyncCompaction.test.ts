@@ -43,6 +43,7 @@ test('同尝试内接上：第 1 圈请求不等压缩先出，后面的圈就�
   const encoder = new TextEncoder();
   const requestBodies: string[] = [];
   let summaryCalls = 0;
+  let summaryPrompt = '';
   let generationCalls = 0;
   const frame = (choice: object) => `data: ${JSON.stringify({ choices: [choice] })}\n\n`;
   const streamOf = (payload: string) => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(encoder.encode(payload)); c.close(); } });
@@ -59,6 +60,7 @@ test('同尝试内接上：第 1 圈请求不等压缩先出，后面的圈就�
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
     if (body.stream === false) {
       summaryCalls++;
+      summaryPrompt = body.messages[0].content;
       return { ok: true, status: 200, body: null, text: async () => '', json: async () => ({ choices: [{ message: { content: '沈衡在山门前对峙，拿到了盐册，守门人答应三日内放行。' } }] }) };
     }
     generationCalls++;
@@ -71,6 +73,7 @@ test('同尝试内接上：第 1 圈请求不等压缩先出，后面的圈就�
     return sseText(PROSE);
   };
   const st = stateWithLongHistory(8);
+  st.compactionFocus = '和师父的约定、欠的灵石';
   const errors: string[] = [];
   let done = false;
   const compactionReasons: (string | undefined)[] = [];
@@ -86,6 +89,7 @@ test('同尝试内接上：第 1 圈请求不等压缩先出，后面的圈就�
   expect(errors).toEqual([]);
   expect(done).toBe(true);
   expect(summaryCalls).toBe(1); // 摘要只调一次（后台）
+  expect(summaryPrompt).toContain('本轮焦点：和师父的约定、欠的灵石');
   expect(requestBodies).toHaveLength(3); // 3 圈生成请求
   const historyOf = (index: number) => (JSON.parse(requestBodies[index]).messages as { role: string; content: string }[]).slice(1);
   // 第 1 圈：正文不等压缩，先用未压缩历史发出去。

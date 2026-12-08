@@ -46,6 +46,8 @@ function envelope(state: unknown, version: unknown = 1, format: unknown = 'wansh
 
 loadSaves(); // 建立基线：默认一个槽
 
+async function main() {
+
 console.log('== 1. 合法新版存档（envelope） ==');
 {
   const r = parseImportText(JSON.stringify(envelope(validState())));
@@ -58,7 +60,7 @@ console.log('== 2. 合法旧版裸 GameState（bare） ==');
 {
   const r = parseImportText(JSON.stringify(validState()));
   check('2a 校验通过且识别为 bare', r.ok && r.mode === 'bare' && !!r.state, r.error);
-  const a = importToNewSlot(r, '旧档裸档');
+  const a = await importToNewSlot(r, '旧档裸档');
   check('2b bare 可导入新槽', a.ok && !!a.slot, a.error);
 }
 
@@ -124,12 +126,12 @@ console.log('== 8. 导入失败时当前存档不变（配额写入失败 → �
   const snap = JSON.stringify({ slots: getSaves().slots, activeId: getSaves().activeId });
   const r = parseImportText(JSON.stringify(envelope(validState())));
   failWrites = true;
-  const a = importToNewSlot(r, '配额档');
+  const a = await importToNewSlot(r, '配额档');
   check('8a 写入失败被拒绝且提示回滚', !a.ok && (a.error || '').includes('回滚'), a.error);
   failWrites = false;
   const after = JSON.stringify({ slots: getSaves().slots, activeId: getSaves().activeId });
   check('8b 槽位与 activeId 完全恢复', after === snap);
-  check('8c 未通过校验的结果不会写入', !importToNewSlot({ ok: false, mode: null, warnings: [], state: null, summary: null }, 'x').ok);
+  check('8c 未通过校验的结果不会写入', !(await importToNewSlot({ ok: false, mode: null, warnings: [], state: null, summary: null }, 'x')).ok);
 }
 
 console.log('== 9. 导入成功后新建槽位（当前槽保留） ==');
@@ -137,7 +139,7 @@ console.log('== 9. 导入成功后新建槽位（当前槽保留） ==');
   const countBefore = getSaves().slots.length;
   const firstBefore = JSON.stringify(getSaves().slots[0]);
   const r = parseImportText(JSON.stringify(envelope(validState())));
-  const a = importToNewSlot(r, 'B02测试档.json');
+  const a = await importToNewSlot(r, 'B02测试档.json');
   check('9a 新槽创建成功', a.ok && !!a.slot, a.error);
   check('9b 槽位数 +1 且 activeId 已切至新槽', getSaves().slots.length === countBefore + 1 && getSaves().activeId === a.slot?.id);
   check('9c 槽名清洗自文件名且不含扩展名', a.slot?.name === 'B02测试档', a.slot?.name);
@@ -172,5 +174,9 @@ console.log('== 附：v59 全量档 settings/worlds 识别 ==');
   check('A2 worlds 过滤后识别', r.worlds?.length === 1 && r.worlds[0].name === '自定义设定', r.worlds);
 }
 
-console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+}
+main().then(() => {
+  console.log(`
+结果：通过 ${pass}，失败 ${failCount}`);
+  if (failCount > 0) process.exitCode = 1;
+});

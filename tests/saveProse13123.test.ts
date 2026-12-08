@@ -19,7 +19,7 @@ import { newGameState, type GameState} from '../src/wanshi/types';
 
 // 0. 版本号是 1.3.123
 test('版本号是 1.3.123（APP_VERSION）', () => {
-expect(APP_VERSION).toBe('1.3.132');
+expect(APP_VERSION).toBe('1.3.133');
 });
 
 test('onDone：三个附加步各有自己的 try/catch，不再一个 try 包住全部', async () => {
@@ -44,7 +44,7 @@ expect(app).toContain('failedTurnGroups = failedTurnGroups.filter(g => g !== tur
 
 // 行为：按新顺序跑一遍开场轮——三个附加步都不抛错，存档照常存上；
 // 即使其中一步抛错（这里用一个会抛的替身模拟），存档那步仍会跑到，不丢正文。
-test('开场轮候选：附加步跑完照常存上；某步抛错也不拦存档', () => {
+test('开场轮候选：附加步跑完照常存上；某步抛错也不拦存档', async () => {
 const disk = new Map<string, string>();
 const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 Object.defineProperty(globalThis, 'localStorage', {
@@ -75,9 +75,9 @@ expect(() => extractTurnRegistrations(candidate)).not.toThrow();
 expect(() => writeHistorySummary(candidate, assistantIndex)).not.toThrow();
 expect(() => updateOpenItems(candidate, assistantIndex)).not.toThrow();
 // 其中一步抛错时，按新写法（各步独立兜底）存档仍会跑到。
-let savedAfterThrow: ReturnType<typeof saveTurnCandidate> | undefined;
+let savedAfterThrow: 'saved' | 'conflict' | 'failed' | undefined;
 try { throw new Error('模拟附加步抛错');} catch { /* 兜底：只丢该步 */}
-savedAfterThrow = saveTurnCandidate(head, state, candidate);
+savedAfterThrow = await saveTurnCandidate(head, state, candidate);
 expect(savedAfterThrow).toBe('saved');
 expect(disk.get(KEY.saves)).toContain('张飞');
 } finally {

@@ -75,7 +75,7 @@ test('off 跳过检查和日志写入，既有记录仍可查看', () => {
   expect(readDirectorAuditOverview(storage).issues).toMatchObject([{ turnId: 'before-off' }]);
 });
 
-test('observe 记录违规后，实际存档已落盘且内容保持一致', () => {
+test('observe 记录违规后，实际存档已落盘且内容保持一致', async () => {
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const storage = createStorage();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
@@ -88,7 +88,7 @@ test('observe 记录违规后，实际存档已落盘且内容保持一致', () 
     const candidate = structuredClone(current);
     candidate.messages.push({ role: 'assistant', content: forbidden });
 
-    expect(saveTurnCandidate(head, current, candidate)).toBe('saved');
+    expect(await saveTurnCandidate(head, current, candidate)).toBe('saved');
     const saved = storage.getItem(KEY.saves)!;
     auditDirectorTurn({ turnId: 'saved-turn', raw: forbidden, blocks: parse(forbidden) });
 

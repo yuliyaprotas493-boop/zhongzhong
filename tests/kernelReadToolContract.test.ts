@@ -22,7 +22,7 @@ saveApiProfile({ name: '图接口', url: 'https://api.siliconflow.cn/v1', key: '
 
 const READ_TOOLS = [
   'read_story', 'read_plot', 'read_components', 'read_world_logic', 'read_chronicle', 'read_cleanup',
-  'ev_query', 'opening_draw', 'inspire_list', 'ev_conflict', 'tj_generate_image', 'tool_search', 'read_skill',
+  'ev_query', 'opening_draw', 'inspire_list', 'ev_conflict', 'tj_generate_image', 'web_search', 'read_link', 'tool_search', 'read_skill',
   'get_context_remaining',
 ] as const;
 
@@ -38,6 +38,8 @@ const ARGS: Record<string, Record<string, unknown>> = {
   inspire_list: {},
   ev_conflict: {},
   tj_generate_image: { name: '没有这个条目' },
+  web_search: { query: '李白是哪朝人' },
+  read_link: { url: 'https://example.com' },
   tool_search: { query: 'ev_query' },
   read_skill: { name: '写打斗' },
   get_context_remaining: {},

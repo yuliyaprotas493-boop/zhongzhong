@@ -12,7 +12,7 @@ const xianxiaRules = GENRES['xianxia']?.rules ?? '';
 
 // 1. 版本号是 1.3.125
 test('版本号三处一致是 1.3.125（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 // 2. v1.3.101 的逐句写法已删：并掉①的检验句原话、并掉②的兑现节落点句都不在

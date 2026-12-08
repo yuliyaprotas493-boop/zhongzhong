@@ -43,10 +43,10 @@ for (const genre of Object.values(GENRES).filter(genre => !selectedIds || select
         const noop = () => {};
         const engine = new Engine({ onDelta: t => parser.push(t), onStatus: noop, onThinking: noop, onThinkToken: noop,
           onClearThinking: noop, onPhase: noop, onError: error => assert.fail(error), onNotice: noop,
-          onDone(_raw, complete) {
+          async onDone(_raw, complete) {
             assert.ok(complete);
             parser.push('', true);
-            assert.equal(saveTurnCandidate(head, state, candidate), 'saved');
+            assert.equal(await saveTurnCandidate(head, state, candidate), 'saved');
             parser.commitTx();
             state = candidate;
           } });

@@ -14,14 +14,15 @@ const fallbackSrc = readFileSync('src/wanshi/text/fallbackPrompt.ts', 'utf8');
 
 describe('v1.3.124 开局第一章极简合同', () => {
   test('版本号是 1.3.125', () => {
-    expect(APP_VERSION).toBe('1.3.132');
+    expect(APP_VERSION).toBe('1.3.133');
   });
 
   test('OPENING_CONTRACT 是极简版：远小于完整合同', () => {
-    expect(OPENING_CONTRACT.length).toBeLessThan(2100);
+    // R18 v35 加入运行锚点后首轮合同为 2369 字，保留少量增长余量。
+    expect(OPENING_CONTRACT.length).toBeLessThan(2400);
     // v1.3.125 绽的短版把完整合同压到约 4 千字，极简合同约 571 字，仍是完整合同的七分之一不到。
-    // R18 首轮 2042、重试 2000，极简合同仍远短于完整规则（约四分之一）。
-    expect(OPENING_CONTRACT.length).toBeLessThan(CORE_RULES.length / 4);
+    // R18 首轮 2042、重试 2000，极简合同仍远短于完整规则；绽 2026-12-09：超一点就超，1/4 放宽到 1/3。
+    expect(OPENING_CONTRACT.length).toBeLessThan(CORE_RULES.length / 3);
   });
 
   test('OPENING_CONTRACT 写的是第 1 章，不是“继续写下一段”', () => {

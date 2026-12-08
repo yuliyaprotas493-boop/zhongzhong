@@ -61,7 +61,7 @@ function harness() {
   let candidate: GameState;
   let parser: BlockParser;
   let onDelta: (() => void) | undefined;
-  let result: ReturnType<typeof saveTurnCandidate> | undefined;
+  let result: 'saved' | 'conflict' | 'failed' | undefined;
   let savedSignals = 0;
   const attempts: TurnAttempt[] = [];
   const errors: string[] = [];
@@ -72,11 +72,11 @@ function harness() {
     onThinkToken() {}, onStatus() {}, onThinking() {}, onClearThinking() {}, onPhase() {}, onNotice() {},
     onError(text) { errors.push(text); },
     onDiscardDraft() { parser.rollbackTx(); parser = new BlockParser(newCtx(candidate)); },
-    onDone(_raw, complete, _index, noteSaved, attempt) {
+    async onDone(_raw, complete, _index, noteSaved, attempt) {
       attempts.push(attempt!);
       if (!complete) return;
       parser.push('', true);
-      result = saveTurnCandidate(head, state, candidate);
+      result = await saveTurnCandidate(head, state, candidate);
       if (result === 'saved') { state = candidate; savedSignals++; noteSaved?.(); }
     },
   });
@@ -213,9 +213,9 @@ async function withRejectedOutput(name: string, run: () => void | Promise<void>)
   finally { definition.output_schema = schema; }
 }
 
-test('九个写入工具仍声明输出契约，十三个读工具另有字符串契约', () => {
+test('九个写入工具仍声明输出契约，十五个读工具另有字符串契约', () => {
   const writeNames = ['ev_close', 'ev_record', 'ev_revise', 'inspire', 'plan_update', 'tj_delete', 'tj_upsert_entry', 'tj_upsert_ladder', 'tj_upsert_state'];
-  const readNames = ['ev_conflict', 'ev_query', 'get_context_remaining', 'inspire_list', 'opening_draw', 'read_chronicle', 'read_cleanup', 'read_components', 'read_plot', 'read_skill', 'read_story', 'read_world_logic', 'tj_generate_image', 'tool_search'];
+  const readNames = ['ev_conflict', 'ev_query', 'get_context_remaining', 'inspire_list', 'opening_draw', 'read_chronicle', 'read_cleanup', 'read_components', 'read_link', 'read_plot', 'read_skill', 'read_story', 'read_world_logic', 'tj_generate_image', 'tool_search', 'web_search'];
   const declared = TOOL_DEFINITIONS.filter(tool => tool.output_schema).map(tool => tool.name).sort();
   expect(declared).toEqual([...writeNames, ...readNames].sort());
   for (const name of writeNames) {

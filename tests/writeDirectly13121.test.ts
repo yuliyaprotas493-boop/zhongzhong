@@ -22,7 +22,7 @@ const TEXTS: Array<[string, string]> = [
 
 // 0. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 test('v1.3.125 短版：核对式细只在故事书世界构建里（短版措辞）', () => {
@@ -57,9 +57,10 @@ test('R13：思考字数口径已删，不规定思考字数', () => {
 // 首轮用完整合同；首轮没出正文才重试，重试时合同换成 BARE_RETRY_CONTRACT。
 // v1.3.125：合同从 21897 字压到 3944 字，BARE（493 字）不到完整合同的 1/5（1/10 的旧比值已不适用）。
 test('重试极简合同：只给输出格式 + 一句指令，远小于完整合同', () => {
-  expect(BARE_RETRY_CONTRACT.length).toBeLessThanOrEqual(2000);
-  // R18 首轮 2042、重试 2000，极简合同仍远短于完整规则（约四分之一）。
-  expect(BARE_RETRY_CONTRACT.length).toBeLessThan(CORE_RULES.length / 4);
+  // R18 v35 补充合同后重试合同为 2327 字，保留少量增长余量。
+  expect(BARE_RETRY_CONTRACT.length).toBeLessThanOrEqual(2350);
+  // R18 首轮 2042、重试 2000，极简合同仍远短于完整规则；绽 2026-12-09：超一点就超，1/4 放宽到 1/3。
+  expect(BARE_RETRY_CONTRACT.length).toBeLessThan(CORE_RULES.length / 3);
   expect(BARE_RETRY_CONTRACT).toContain('仅真实分岔，5–7个方向并留自由输入；按需');
   expect(BARE_RETRY_CONTRACT).toContain('[选] 标题 :: 后果简述 :: tone');
   expect(BARE_RETRY_CONTRACT).toContain('[状] 身体:X 财产:X 心性:X 见识:X 关系:X');

@@ -26,7 +26,7 @@ const TEXTS: Array<[string, string]> = [
 
 // 0. 版本号是 1.3.122
 test('版本号是 1.3.122（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 test('v1.3.125 短版：创角轮模板整段已删，[摘要] 决定创角例外不在了', () => {

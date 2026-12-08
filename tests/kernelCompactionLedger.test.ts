@@ -37,7 +37,8 @@ const PROSE = '山风吹过，沈衡握紧了盐册。\n[选] 继续赶路 :: �
 const LOOSE = { maxToolCallsPerStep: 10, maxNoProgressSteps: 3 };
 // v1.3.125 绽的短版把合同压到约 4 千字（原来约 2.2 万字），3 轮总量掉到 15548，
 // 不到 80% 线 28000；LONG 每轮 83 段改 300 段后 3 轮回到 [28000, 35000) 带内。
-const LONG = '很长的一段旧剧情，沈衡在山门前与守门人对峙。'.repeat(235);
+// v1.3.133（R18 v35）：合同又变长，3 轮总量 44122 顶破 40000；LONG 每轮 235 段改 130 段后 3 轮回到带内（总量 37192）。
+const LONG = '很长的一段旧剧情，沈衡在山门前与守门人对峙。'.repeat(130);
 const SETTLED_LONG = '[状] 心性+2\n[账] 收 5 :: 卖药\n[关系] 赵继安:旧友:60:同门\n' + LONG + '\n[选] 继续 :: 往前走 :: steady';
 
 function stateWithLongHistory(rounds: number, prose = LONG): GameState {

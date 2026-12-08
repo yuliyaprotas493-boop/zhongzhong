@@ -10,7 +10,7 @@ import { AttemptLog, summarizeAttempt, type KernelEvent } from '../src/wanshi/co
 import type { EventStore } from '../src/wanshi/core/kernel/adapters/browserEventStore';
 
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 test('单圈思考字数上限是 10000（v1.3.118：6000→10000；绽 2026-12-05 定 6000 字以上算异常是针对卡住空转的思考，第 9 轮 12005、第 10 轮 6254；2026-12-05 23:12 武侠新局第 1 章正文轮思考 6014 字是实打实干活——阎家抬棺开场、主债拆分、章末钩子都想明白了，首章要从零立世界，本来就想得多，10000 仍拦得住第 9 轮那种 12005 的空转）', () => {

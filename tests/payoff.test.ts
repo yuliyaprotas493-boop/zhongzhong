@@ -15,7 +15,7 @@ import { APP_VERSION } from '../src/wanshi/text/versionNotes';
 
 // 1. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 // 2. §二总纲已删：短版合同里没有“看懂”总纲、三种爽点、四种错位；爽点只剩“按需查对应章节”一句

@@ -194,7 +194,7 @@ describe('攻击：结算器防线（绿）', () => {
     expect(r.pending).toEqual([]);
   });
 
-  test('保存冲突时 candidate 丢弃：底本被改过就 conflict，磁盘与当前槽一字不动', () => {
+  test('保存冲突时 candidate 丢弃：底本被改过就 conflict，磁盘与当前槽一字不动', async () => {
     mem.clear(); loadSaves();
     const st = newGameState();
     const slot = activeSlot()!;
@@ -203,20 +203,20 @@ describe('攻击：结算器防线（绿）', () => {
     st.stats.wealth = 99; // 轮内底本被另一路改过
     const candidate = JSON.parse(JSON.stringify(st)) as GameState;
     const diskBefore = mem.get('wanshi.saves.v1');
-    expect(saveTurnCandidate(head, st, candidate)).toBe('conflict');
+    expect(await saveTurnCandidate(head, st, candidate)).toBe('conflict');
     expect(mem.get('wanshi.saves.v1')).toBe(diskBefore);
     expect(slot.state).toBe(st);
   });
 
-  test('保存冲突时 candidate 丢弃：candidate 就是 current 本体也算冲突', () => {
+  test('保存冲突时 candidate 丢弃：candidate 就是 current 本体也算冲突', async () => {
     mem.clear(); loadSaves();
     const st = newGameState();
     activeSlot()!.state = st;
     const head = captureTurnHead(st)!;
-    expect(saveTurnCandidate(head, st, st)).toBe('conflict');
+    expect(await saveTurnCandidate(head, st, st)).toBe('conflict');
   });
 
-  test('保存正常路径：head 未变时 candidate 落盘，槽位指向 candidate', () => {
+  test('保存正常路径：head 未变时 candidate 落盘，槽位指向 candidate', async () => {
     mem.clear(); loadSaves();
     const st = newGameState();
     const slot = activeSlot()!;
@@ -224,7 +224,7 @@ describe('攻击：结算器防线（绿）', () => {
     const head = captureTurnHead(st)!;
     const candidate = JSON.parse(JSON.stringify(st)) as GameState;
     candidate.stats.wealth = 31;
-    expect(saveTurnCandidate(head, st, candidate)).toBe('saved');
+    expect(await saveTurnCandidate(head, st, candidate)).toBe('saved');
     expect(slot.state).toBe(candidate);
   });
 });

@@ -12,7 +12,7 @@ const scenarios = [
       ['公开指出漏洞', '证人当面听见苏青指出九点五十八分的底单。', '苏青在站外歇了一夜。', '证人在值班室等着，只肯让工友陪同，递出一张提前写好的新说辞。'],
       ['私下核对', '苏青向记录员私下核对九点五十八分，记录员未通知证人。', '苏青在站外歇了一夜。', '证人独自来到值班室。苏青先看到了未经改写的旧票根。'],
     ] },
-  { id: 'history-household-drama', scene: '宴席上，陆绮等一封回书。\n[选] 当席担保\n[选] 私下托人照看', input: '我想请她为我说句话',
+  { id: 'historical-romance', scene: '宴席上，陆绮等一封回书。\n[选] 当席担保\n[选] 私下托人照看', input: '我想请她为我说句话',
     routes: [
       ['当席担保', '陆绮和席上的姑母亲耳听见苏青担保，姑母将此事写信告诉族长。', '回书送到，二人得以静坐一盏茶。', '陆绮愿当着姑母为苏青开口。族长来信，把席上那句担保算作家门欠的情。'],
       ['私下托人照看', '侍女只当面告诉陆绮，说苏青托她照看。姑母未在场，族中未收到信。', '回书送到，二人得以静坐一盏茶。', '陆绮肯把话写进私信，托侍女递出。她在姑母面前没有理由突然替苏青出头。'],
@@ -43,7 +43,7 @@ for (const { id, scene, input, routes } of scenarios) test(`${id} 同档分选�
         onPhase: noop, onError: error => assert.fail(error), onNotice: noop, onDone(_raw, complete) { assert.ok(complete); parser.push('', true); parser.commitTx(); } });
       await engine.send(state, text, selected ? { choice: { sourceIndex: 0, selected: [{ title: choice, detail: '' }], freeText: '', advanceOnly: false } } : {});
     };
-    const person = id === 'history-household-drama' ? '陆绮' : '证人';
+    const person = id === 'historical-romance' ? '陆绮' : '证人';
     await run(choice, `${fact}\n[果] ${JSON.stringify({ kind: 'relationship', summary: fact, entities: [person, '苏青'] })}`, true);
     await run('我先休息一晚', rest);
     fallback = index === 1;

@@ -150,7 +150,7 @@ expect(toolSet.names.has('gated_on')).toBe(true);
 
 test('题材作用域：非修仙局只见 genreTools，两处影子定义是题材适配版', () => {
 const wuxia = toolRegistry.view('wuxia');
-expect(wuxia.size).toBe(19);
+expect(wuxia.size).toBe(21);
 expect(wuxia.has('read_skill')).toBe(true);
 expect(wuxia.has('plan_update')).toBe(true);
 expect(wuxia.has('read_story')).toBe(false);
@@ -161,6 +161,6 @@ expect(wuxia.get('read_components')!.spec.description).toBe(
 '【按需查阅】读取《导演合同参考手册》（v2.0.1 全文，导演合同的完整参考版）。写到哪条规矩拿不准时查阅，结果随本次正文生成的工具回执提供。',
 );
 expect(wuxia.get('read_world_logic')!.spec.description).toBe('查阅本局题材的世界规则、人物所知和时间代价。');
-expect(toolRegistry.view('xianxia').size).toBe(23);
-expect(toolRegistry.view().size).toBe(23);
+expect(toolRegistry.view('xianxia').size).toBe(25);
+expect(toolRegistry.view().size).toBe(25);
 });

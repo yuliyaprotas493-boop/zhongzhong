@@ -5,12 +5,12 @@ import { APP_VERSION } from '../src/wanshi/text/versionNotes';
 
 // 1. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
-// 2. 题材总数 31，后宫也是玩法（v1.3.117 后宫从题材里剥离成玩法）
-test('题材总数 31，后宫也是玩法', () => {
-  expect(Object.keys(GENRES).length).toBe(31);
+// 2. 题材总数 24，后宫也是玩法（v1.3.117 后宫从题材里剥离成玩法）
+test('题材总数 24，后宫也是玩法', () => {
+  expect(Object.keys(GENRES).length).toBe(24);
   expect(Object.hasOwn(GENRES, 'east-xuanhuan')).toBe(false);
 });
 

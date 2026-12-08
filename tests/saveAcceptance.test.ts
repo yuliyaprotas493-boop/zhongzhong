@@ -124,12 +124,14 @@ async function main() {
     resetBacking();
     loadSaves();
     const src = { id: 'rt', name: '往返档', state: fullState(), savedAt: '2026-11-22T10:30:00.000Z' } as Parameters<typeof buildExportPayload>[0];
+    src.state!.compactionFocus = '和师父的约定、欠的灵石';
     const payload = buildExportPayload(src);
     const res = parseImportText(payload);
     check('5a 导出的文件通过自身校验', res.ok && !!res.state, res.error);
     const out = await importSaveFile(new File([payload], '往返档.json', { type: 'application/json' }));
     check('5b 往返导入成功并建槽', out.ok && out.slotName === '往返档', out.error);
     const imported = getSaves().slots.find(s => s.name === '往返档')?.state;
+    check('5g 压缩重点随存档往返', imported?.compactionFocus === '和师父的约定、欠的灵石');
     check('5c cultivation 往返无损', imported?.cultivation?.realm === '炼气' && imported?.cultivation?.realmTier === '三层', imported?.cultivation);
     check('5d ledger 往返无损', imported?.ledger?.entries?.length === 1 && imported?.ledger?.entries[0].amount === 2, imported?.ledger);
     check('5e character 固定键往返无损', imported?.character?.['道号'] === '青尘道人' && imported?.character?.['姓名'] === '张三');

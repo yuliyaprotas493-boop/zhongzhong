@@ -35,7 +35,7 @@ function parse(content: string, replayTurn?: number) {
 
 // 1. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 // 2. 计划一节两处措辞不同：合同是“四行计划”一行，手册是“四行本轮计划”一段

@@ -188,6 +188,7 @@ test('引擎（v1.3.78 异步压缩）：第 1 轮正文不等压缩先出，第
   const encoder = new TextEncoder();
   const requestBodies: string[] = [];
   let summaryCalls = 0;
+  let summaryPrompt = '';
   const frame = (choice: object) => `data: ${JSON.stringify({ choices: [choice] })}\n\n`;
   const streamOf = (payload: string) => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(encoder.encode(payload)); c.close(); } });
   const sseText = (text: string): unknown => {
@@ -198,6 +199,7 @@ test('引擎（v1.3.78 异步压缩）：第 1 轮正文不等压缩先出，第
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
     if (body.stream === false) {
       summaryCalls++;
+      summaryPrompt = body.messages[0].content;
       return { ok: true, status: 200, body: null, text: async () => '', json: async () => ({ choices: [{ message: { content: '沈衡在山门前对峙，拿到了盐册，守门人答应三日内放行。' } }] }) };
     }
     requestBodies.push(init?.body as string);
@@ -221,6 +223,7 @@ test('引擎（v1.3.78 异步压缩）：第 1 轮正文不等压缩先出，第
   expect(errors).toEqual([]);
   expect(done).toBe(true);
   expect(summaryCalls).toBe(1);
+  expect(summaryPrompt).not.toContain('本轮焦点：');
   expect(requestBodies).toHaveLength(1);
   const firstSent = JSON.parse(requestBodies[0]);
   const firstHistory = (firstSent.messages as { role: string; content: string }[]).slice(1);

@@ -18,7 +18,7 @@ const TEXTS: Array<[string, string]> = [
 
 // 0. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 test('v1.3.125 短版：只想本轮只在故事书世界构建里（短版措辞）', () => {

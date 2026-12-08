@@ -30,23 +30,23 @@ const fresh = (genreId: string) => {
 
 // 1. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
-// 2. 池子：17 个有身份字段的题材，每个池子的字段名与剪完的选项
-// （v1.3.117 玩法从题材里剥离，快穿与时间循环的池子跟着题材一起撤了；后宫也是玩法，入宫身份跟着玩法走）
-test('身份池：17 个题材，字段名与剪完的选项', () => {
+// 2. 池子：16 个有身份字段的题材，每个池子的字段名与剪完的选项
+// （v1.3.117 玩法从题材里剥离，快穿与时间循环的池子跟着题材一起撤了；
+// v1.3.133 身份只跟世界走，玩法不给身份）
+test('身份池：16 个题材，字段名与剪完的选项', () => {
   expect(Object.keys(IDENTITY_POOLS).sort()).toEqual([
     'business', 'campus', 'criminal-investigation', 'east-city-abilities', 'east-rule-horror',
     'entertainment', 'espionage', 'esports', 'forensics', 'historical-romance',
-    'history-farming', 'online-game', 'post-apocalyptic-rebuilding', 'social-mystery',
+    'online-game', 'post-apocalyptic-rebuilding', 'social-mystery',
     'treasure-expedition', 'wuxia', 'xianxia',
   ]);
   // 仙侠：坊市人家已剪（凡人市井身份，跟修仙剧情接不上）；凡俗入道留着。
   expect(IDENTITY_POOLS.xianxia).toEqual({ field: '出身', options: ['宗门嫡传', '世家旁系', '散修', '凡俗入道'] });
   expect(IDENTITY_POOLS.wuxia).toEqual({ field: '出身', options: ['门派', '世家', '散人', '镖局'] });
   expect(IDENTITY_POOLS['historical-romance']).toEqual({ field: '家户身份', options: ['嫡', '庶', '旁支', '外来'] });
-  expect(IDENTITY_POOLS['history-farming']).toEqual({ field: '出身', options: ['本村', '外来', '逃荒'] });
   expect(IDENTITY_POOLS['post-apocalyptic-rebuilding']).toEqual({ field: '聚落身份', options: ['管理', '工匠', '农户', '外来'] });
   expect(IDENTITY_POOLS['treasure-expedition']).toEqual({ field: '考察身份', options: ['领队', '学者', '向导', '赞助'] });
   expect(IDENTITY_POOLS['online-game']).toEqual({ field: '公会身份', options: ['会长', '保管员', '会员', '散人'] });
@@ -62,15 +62,15 @@ test('身份池：17 个题材，字段名与剪完的选项', () => {
   expect(IDENTITY_POOLS['east-rule-horror']).toEqual({ field: '门禁点名', options: ['值班', '访客', '留宿'] });
 });
 
-// 3. 没有身份字段的 14 个题材不抽身份（v1.3.117 玩法从题材里剥离，无限流/穿越/重生/系统四个题材撤了）
-test('没有身份字段的 14 个题材不抽身份', () => {
+// 3. 没有身份字段的 8 个题材不抽身份（v1.3.117 玩法从题材里剥离，无限流/穿越/重生/系统四个题材撤了）
+test('没有身份字段的 8 个题材不抽身份', () => {
   const noIdentity = Object.values(GENRES).filter((g) => !getIdentityPool(g.id)).map((g) => g.id).sort();
   expect(noIdentity).toEqual([
-    'apocalypse-survival', 'east-folklore', 'east-haunted-tales', 'east-myth', 'history-commerce',
-    'history-court-drama', 'history-court-politics', 'history-household-drama', 'history-imagined-dynasty',
-    'history-military', 'marriage', 'modern-romance', 'psychological-mystery', 'youth-romance',
+    'apocalypse-survival', 'east-haunted-tales',
+    'history-court-drama', 'history-court-politics',
+    'marriage', 'modern-romance', 'psychological-mystery', 'youth-romance',
   ]);
-  expect(noIdentity.length).toBe(14);
+  expect(noIdentity.length).toBe(8);
 });
 
 // 4. fields 里已经没有身份字段（19 个题材），创角请求也不列身份

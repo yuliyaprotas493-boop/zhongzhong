@@ -4,7 +4,7 @@ import { APP_VERSION } from '../src/wanshi/text/versionNotes';
 
 describe('v1.3.128 组件书第五份写回', () => {
   test('版本号是 1.3.128', () => {
-    expect(APP_VERSION).toBe('1.3.132');
+    expect(APP_VERSION).toBe('1.3.133');
   });
   test('四键都在', () => {
     expect(Object.keys(COMPONENTS_BOOK)).toEqual(['导演合同参考手册', '图鉴注册', '输出协议', '界面适配']);

@@ -63,7 +63,7 @@ function parse(content: string, replayTurn?: number) {
 
 // 1. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 // 2. v1.3.125 短版：创角轮完整模板已删，只剩 [定] 一句（合同）与创角一段（手册）

@@ -62,11 +62,11 @@ function harness() {
     onThinkToken() {}, onStatus() {}, onThinking() {}, onClearThinking() {}, onPhase() {}, onNotice() {},
     onError(text) { errors.push(text); },
     onDiscardDraft() { parser.rollbackTx(); parser = new BlockParser(newCtx(candidate)); },
-    onDone(_raw, complete, _index, noteSaved, attempt) {
+    async onDone(_raw, complete, _index, noteSaved, attempt) {
       attempts.push(attempt!);
       if (!complete) return;
       parser.push('', true);
-      const result = saveTurnCandidate(head, state, candidate);
+      const result = await saveTurnCandidate(head, state, candidate);
       if (result === 'saved') { state = candidate; savedSignals++; noteSaved?.(); }
     },
   });

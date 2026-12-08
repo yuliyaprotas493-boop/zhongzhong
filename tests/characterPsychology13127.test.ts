@@ -7,7 +7,7 @@ import { APP_VERSION } from '../src/wanshi/text/versionNotes';
 
 describe('v1.3.127 人物心理八份全改写（绽亲手重写）', () => {
   test('版本号是 1.3.127', () => {
-    expect(APP_VERSION).toBe('1.3.132');
+    expect(APP_VERSION).toBe('1.3.133');
   });
   test('CORE 三条原则：人物不是执行剧情的工具', () => {
     expect(CORE_RULES).toContain('人物不是执行剧情的工具');

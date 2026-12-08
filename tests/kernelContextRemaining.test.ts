@@ -62,5 +62,5 @@ test('注册走现有三字段 + 三档曝光：direct、两阶段、非修仙�
   expect(genreTools.has('get_context_remaining')).toBe(true);
   expect(toolRegistry.view('wuxia').has('get_context_remaining')).toBe(true);
   expect(TOOL_DEFINITIONS.some(def => def.name === 'get_context_remaining')).toBe(true);
-  expect(TOOL_DEFINITIONS.length).toBe(23);
+  expect(TOOL_DEFINITIONS.length).toBe(25);
 });

@@ -9,7 +9,7 @@ import { APP_VERSION } from '../src/wanshi/text/versionNotes';
 
 // 1. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 // 2. 思考块输出要求已取消：合同与手册里没有五行输出要求；“思考块”只剩合同里 1 处否定句、手册里 0 处

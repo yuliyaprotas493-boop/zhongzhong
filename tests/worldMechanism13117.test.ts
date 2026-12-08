@@ -14,15 +14,15 @@ import { APP_VERSION } from '../src/wanshi/text/versionNotes';
 
 // 0. 版本号是 1.3.121
 test('版本号是 1.3.121（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
-test('玩法已从题材里剥离：7 个机制 id 找不到，题材只剩 31 个世界', () => {
+test('玩法已从题材里剥离：7 个机制 id 找不到，题材只剩 24 个世界', () => {
   for (const id of ['infinite', 'transmigration', 'time-loop', 'time-travel', 'rebirth', 'system', 'harem'] as const) {
     expect(findGenre(id)).toBeUndefined();
     expect(Object.hasOwn(GENRES, id)).toBe(false);
   }
-  expect(Object.keys(GENRES)).toHaveLength(31);
+  expect(Object.keys(GENRES)).toHaveLength(24);
   expect(genreGroups('').some(group => group.label === '特殊叙事')).toBe(false);
 });
 
@@ -76,16 +76,16 @@ test('旧存档迁移：旧机制题材拆回世界 + 玩法，旧预设题材�
   migrateState(travel);
   expect(travel.genre).toBe('history-court-drama');
   expect(travel.mechanism).toBe('time-travel');
-  const farm = { ...newGameState(), genre: 'history-farming' } as ReturnType<typeof newGameState>;
+  const farm = { ...newGameState(), genre: 'xianxia' } as ReturnType<typeof newGameState>;
   farm.genre = 'preset-farm-management';
   migrateState(farm);
-  expect(farm.genre).toBe('history-farming');
+  expect(farm.genre).toBe('xianxia');
   expect(farm.mechanism).toBe('system');
-  // 旧后宫题材：后宫是玩法，世界落回架空王朝（有朝堂有宫廷），玩法保留
+  // 旧后宫题材：后宫是玩法，世界落回默认仙侠，玩法保留
   const palace = { ...newGameState(), genre: 'xianxia' } as ReturnType<typeof newGameState>;
   palace.genre = 'palace';
   migrateState(palace);
-  expect(palace.genre).toBe('history-imagined-dynasty');
+  expect(palace.genre).toBe('xianxia');
   expect(palace.mechanism).toBe('harem');
   // 底已删的年代重生不动
   const rebirth = { ...newGameState(), genre: 'xianxia' } as ReturnType<typeof newGameState>;
@@ -95,15 +95,12 @@ test('旧存档迁移：旧机制题材拆回世界 + 玩法，旧预设题材�
   expect(rebirth.mechanism).toBeUndefined();
 });
 
-test('后宫玩法有身份池：入宫身份跟着玩法走，不跟着世界走', () => {
-  // 玩法身份池：只有后宫玩法有（入宫身份），其余玩法没有，身份由世界定。
-  expect(getIdentityPool('xianxia', 'harem')).toEqual({ field: '入宫身份', options: ['嫔', '宫女', '太监', '侍卫'] });
-  expect(getIdentityPool('history-imagined-dynasty', 'harem')).toEqual({ field: '入宫身份', options: ['嫔', '宫女', '太监', '侍卫'] });
-  // 没选后宫玩法，世界自己的池子照旧；后宫题材已不在题材列表里
+test('身份只跟世界走，玩法不给身份', () => {
+  // v1.3.133 铁律：身份只跟世界走，玩法不给身份。后宫玩法只定关系结构，不给入宫身份；
+  // 修仙世界哪怕选了后宫玩法，身份还是出身，不进宫。
   expect(getIdentityPool('xianxia')).toEqual({ field: '出身', options: ['宗门嫡传', '世家旁系', '散修', '凡俗入道'] });
   expect(getIdentityPool('palace')).toBeUndefined();
-  expect(getIdentityPool(undefined, 'harem')).toEqual({ field: '入宫身份', options: ['嫔', '宫女', '太监', '侍卫'] });
-  expect(getIdentityPool(undefined, 'rebirth')).toBeUndefined();
+  expect(getIdentityPool(undefined)).toBeUndefined();
 });
 
 test('每轮上下文：选了玩法就有 mechanism tier，没选就没有', () => {

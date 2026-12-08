@@ -14,7 +14,7 @@ const wuxiaRules = GENRES['wuxia']?.rules ?? '';
 
 // 1. 版本号是 1.3.125
 test('版本号三处一致是 1.3.125（APP_VERSION）', () => {
-  expect(APP_VERSION).toBe('1.3.132');
+  expect(APP_VERSION).toBe('1.3.133');
 });
 
 // 2. 账本五法一节已删：短版里没有“账本五法”这个名

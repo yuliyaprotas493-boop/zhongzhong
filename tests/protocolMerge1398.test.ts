@@ -36,9 +36,9 @@ test('言情在 4 个题材里（本局可塑名场面、不设最低数量 [改
   }
 });
 
-// 3. 奇幻 / 玄幻：2 个题材，规则四问与 [改] 在（v1.3.115 砍东方玄幻，3→2）
-test('奇幻/玄幻在 2 个题材里（规则四问、贯穿本局 [改]）', () => {
-  for (const id of ['east-myth', 'east-city-abilities']) {
+// 3. 奇幻 / 玄幻：1 个题材，规则四问与 [改] 在（v1.3.115 砍东方玄幻，3→2）
+test('奇幻/玄幻在 1 个题材里（规则四问、贯穿本局 [改]）', () => {
+  for (const id of ['east-city-abilities']) {
     expect(rules(id)).toContain('**奇幻 / 玄幻：**规则四问：力量从哪来、天花板在哪、使用代价是什么、谁不能修或为何反噬');
     expect(rules(id)).toContain('设计一个贯穿本局的核心意象或物件，在起承转合各阶段赋予新含义。[改：全书→本局]');
     expect(rules(id)).toContain('禁止照搬西幻精灵矮人巨龙、东方宗门大比退婚流拍卖会捡漏');
@@ -46,9 +46,9 @@ test('奇幻/玄幻在 2 个题材里（规则四问、贯穿本局 [改]）', (
   }
 });
 
-// 4. 历史：9 个题材，考据底线与 [改] 在
-test('历史在 9 个题材里（考据是底线、本局统一语感 [改]）', () => {
-  for (const id of ['history-farming', 'history-imagined-dynasty', 'history-court-politics', 'history-court-drama', 'history-military', 'history-commerce', 'history-household-drama', 'historical-romance']) {
+// 4. 历史：3 个题材，考据底线与 [改] 在
+test('历史在 3 个题材里（考据是底线、本局统一语感 [改]）', () => {
+  for (const id of ['history-court-politics', 'history-court-drama', 'historical-romance']) {
     expect(rules(id)).toContain('**历史：**考据是底线：服饰形制、饮食作物、称谓避讳、货币购买力、官制律法、建筑格局、疫病医疗、交通耗时');
     expect(rules(id)).toContain('本局统一语感。[改：全书→本局]');
     expect(rules(id)).toContain('不篡改定论性史实');
@@ -65,9 +65,9 @@ test('现实/都市在 5 个题材里（小切口、生活账本）', () => {
   }
 });
 
-// 6. 恐怖 / 惊悚：3 个题材
-test('恐怖/惊悚在 3 个题材里（未知比已知可怕、走廊尽头）', () => {
-  for (const id of ['east-rule-horror', 'east-haunted-tales', 'east-folklore']) {
+// 6. 恐怖 / 惊悚：2 个题材
+test('恐怖/惊悚在 2 个题材里（未知比已知可怕、走廊尽头）', () => {
+  for (const id of ['east-rule-horror', 'east-haunted-tales']) {
     expect(rules(id)).toContain('**恐怖 / 惊悚：**心理压迫起势，再推生理寒意');
     expect(rules(id)).toContain('未知永远比已知可怕，前期不许把怪物全貌推到强光下');
     expect(rules(id)).toContain('他明知走廊尽头有东西，却因为不得不去的理由，必须一步步走过去');
@@ -117,7 +117,6 @@ test('通用玩法规矩在玩法里（因果、取舍、按自身逻辑行动�
 // 10. 一个题材对上多个类型时，各类型全文都贴，不许只贴一个（v1.3.115：东方玄幻已删，
 // 东方玄幻曾是唯一同时对上奇幻/玄幻与武侠/仙侠的题材；现仙侠/武侠各只有自己一节）
 test('多类型题材各类型全文都贴（古代言情、现代言情、婚恋家庭；东玄已删）', () => {
-  expect(rules('east-myth')).toContain('**奇幻 / 玄幻：**规则四问');
   expect(rules('xianxia')).toContain('**仙侠：**仙法体系明确来源');
   expect(rules('wuxia')).toContain('**武侠：**武学体系明确来源');
   expect(rules('historical-romance')).toContain('**言情：**先排事件时间轴');
@@ -133,7 +132,6 @@ test('子类型映射行在对应题材里（竞技/职场/种田/宫斗）', ()
   expect(rules('esports')).toContain('子类型映射：竞技 → 武侠 / 都市的“体系 + 对手 + 赛制”变体；核心是训练账、规则漏洞、临场判断；专项手法见 §12.19。');
   expect(rules('esports')).not.toContain('**武侠 / 仙侠：**武学或仙法体系明确来源');
   expect(rules('business')).toContain('子类型映射：职场 → 现实都市；核心是利益链、汇报线、背锅与晋升路径。');
-  expect(rules('history-farming')).toContain('子类型映射：种田 → 末世 / 历史 / 奇幻的“资源积累”变体；核心是账本、时间、天灾与人情。');
   expect(rules('post-apocalyptic-rebuilding')).toContain('子类型映射：种田 → 末世 / 历史 / 奇幻的“资源积累”变体；核心是账本、时间、天灾与人情。');
   // v1.3.117：后宫已从题材里剥离成玩法，“宫斗 → 历史 / 女频”那行跟着题材一起撤了
   // v1.3.117：无限流已从题材里剥离成玩法，“无限流 → 机制型”那行跟着题材一起撤了
@@ -160,11 +158,11 @@ test('通用合同四份文件不含本批题材专属句', () => {
   }
 });
 
-// 14. 31 个题材 id 全在 genres.ts 里；每题材恰好一节，在末尾，旧七节都在
-test('31 个题材全在，类型硬手法每题材恰好一节、在末尾、旧七节未动（仙侠追踪台账改名后台状态锚）', () => {
-  const ids = ['xianxia', 'east-rule-horror', 'history-farming', 'modern-romance', 'historical-romance', 'youth-romance', 'apocalypse-survival', 'criminal-investigation', 'east-city-abilities', 'history-imagined-dynasty', 'east-haunted-tales', 'east-folklore', 'post-apocalyptic-rebuilding', 'history-court-politics', 'entertainment', 'marriage', 'business', 'history-court-drama', 'wuxia', 'east-myth', 'campus', 'espionage', 'social-mystery', 'psychological-mystery', 'history-military', 'history-commerce', 'history-household-drama', 'forensics', 'online-game', 'esports', 'treasure-expedition'];
+// 14. 24 个题材 id 全在 genres.ts 里；每题材恰好一节，在末尾，旧七节都在
+test('24 个题材全在，类型硬手法每题材恰好一节、在末尾、旧七节未动（仙侠追踪台账改名后台状态锚）', () => {
+  const ids = ['xianxia', 'east-rule-horror', 'modern-romance', 'historical-romance', 'youth-romance', 'apocalypse-survival', 'criminal-investigation', 'east-city-abilities', 'east-haunted-tales', 'post-apocalyptic-rebuilding', 'history-court-politics', 'entertainment', 'marriage', 'business', 'history-court-drama', 'wuxia', 'campus', 'espionage', 'social-mystery', 'psychological-mystery', 'forensics', 'online-game', 'esports', 'treasure-expedition'];
   expect(Object.keys(GENRES).sort()).toEqual(ids.sort());
-  expect(Object.keys(GENRES).length).toBe(31);
+  expect(Object.keys(GENRES).length).toBe(24);
   for (const id of ids) {
     const r = rules(id);
     expect(r.split('**类型硬手法：**').length - 1).toBe(1);
