@@ -199,4 +199,4 @@ function record(g: G, kind: string, summary: string, opts: { entities?: string[]
 }
 
 console.log('pulse: ' + pass + ' passed, ' + failCount + ' failed');
-if (failCount > 0) process.exit(1);
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

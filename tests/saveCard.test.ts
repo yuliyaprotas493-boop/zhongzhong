@@ -117,4 +117,4 @@ console.log('== 7. 防御边界（损坏数据不崩溃、不产出 undefined/Na
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

@@ -16,6 +16,7 @@ import { readChapters } from './core/chapters';
 import { readCharacter } from './core/character';
 import { hasNewMajorBreakthrough, isBreakthroughEvent, jumpToMilestone, readMilestones, readStoryMilestones, type StoryMilestone } from './core/milestones';
 import { playSound, soundEnabled, unlockSound } from './core/sound';
+import { setTtsNotifier } from './core/tts';
 import TujianPage from './ui/pages/TujianPage.vue';
 import MorePage from './ui/pages/MorePage.vue';
 import ConfirmDialog from './ui/ConfirmDialog.vue';
@@ -32,6 +33,7 @@ import { auditDirectorTurn } from './core/directorLog';
 import type { PlanSnapshot } from './core/kernel/plan';
 import { modelPlanToPublic } from './core/kernel/plan';
 import { bindVisibilityAutoPause } from './core/kernel/visibilityPause';
+import { loadSuspendedTurn, resumeSuspendedTurnForSlot } from './core/kernel/turnSuspension';
 import { characterCores, peekTujian } from './core/tujian';
 import { registerFamilyFromRelations, registerProtagonist } from './core/characterRegistration';
 import { validateCreationAnswers, type DrawnIdentity } from './core/creationValidation';
@@ -41,12 +43,14 @@ import { writeHistorySummary } from './core/historySummary';
 import { updateOpenItems } from './core/openItems';
 import { carryTurnImages, ensureProtagonistImage, hasPendingTurnImages } from './core/tools';
 import { protagonistEntry, protagonistName } from './core/imageEligibility';
-import { activeApi, saveApiProfile, bootSaves, loadState, saveState, getSaves, activeSlot, newSlot, switchSlot, getWorlds, safeParse, captureTurnHead, turnHeadMatches, saveTurnCandidate, getApis, switchApi, isPresetApiProfile, presetProfileForModel, presetOwnModel, type SaveSlot, type TurnHead } from './core/storage';
+import { activeApi, saveApiProfile, bootSaves, loadState, saveState, getSaves, activeSlot, newSlot, switchSlot, getWorlds, safeParse, captureTurnHead, turnHeadMatches, saveTurnCandidate, getApis, switchApi, isPresetApiProfile, presetProfileForModel, presetOwnModel, isSavesCorrupt, type SaveSlot, type TurnHead } from './core/storage';
 import { KEY } from './text/storageKeys';
 import { createThemeController } from './ui/theme/theme';
 import { defaultBackground, paperScene, readBackground, type Background } from './ui/paperScene';
 
 const state = ref<GameState>(newGameState());
+/** P1-5：存档损坏保护态——boot() 里 bootSaves() 之后置位，整个会话不再变。 */
+const savesCorrupt = ref(false);
 const genre = computed(() => getGenre(state.value.genre));
 const genreSupported = computed(() => !!findGenre(state.value.genre));
 const xianxia = computed(() => isXianxia(genre.value.id));
@@ -110,6 +114,7 @@ watch(aiPhaseLabel, (word) => {
   statusTimer = setTimeout(tick, 60);
 }, { immediate: true });
 const toast = ref('');
+const toastAction = ref<{ label: string; run: () => void } | null>(null);
 const screen = ref<'home' | 'game'>('home');
 const portrait = ref<{ state: GameState; name: string; image: string }>();
 let portraitDeferredHead: GameState | undefined;
@@ -416,7 +421,7 @@ watch(screen, () => {
 });
 
 /* —— 设置抽屉直达指定子页：存档管理各入口统一打开抽屉存档子页 —— */
-const settingsPage = ref<'root' | 'api' | 'model' | 'world' | 'save' | 'theme'>('root');
+const settingsPage = ref<'root' | 'api' | 'model' | 'world' | 'save' | 'theme' | 'external'>('root');
 const apiRevision = ref(0);
 const narrativeApi = computed(() => {
   void apiRevision.value;
@@ -488,16 +493,28 @@ function setBackground(next: Background) {
   }
 }
 
-function notify(text: string) {
+/* P2-5：notify 支持可选动作（toast 上的按钮）；有动作时多留 6 秒，够点一下。 */
+function notify(text: string, action?: { label: string; run: () => void }) {
   toast.value = text;
+  toastAction.value = action ?? null;
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.value = ''; }, 2400);
+  toastTimer = setTimeout(() => { toast.value = ''; toastAction.value = null; }, action ? 6000 : 2400);
 }
 
 function notifyFailure(text: string) {
   notify(text);
   playSound('failure');
 }
+
+/* P2-5：朗读报错接线——TTS 不再 window.alert，改走这里的 toast；缺密钥那条带“去设置”按钮，直达外部能力页。 */
+function openSettingsExternal() {
+  settingsPage.value = 'external';
+  settingsOpen.value = true;
+}
+setTtsNotifier((text, action) => {
+  if (action === 'settings') notify(text, { label: '去设置', run: openSettingsExternal });
+  else notify(text);
+});
 
 function storyVisible() {
   return screen.value === 'game' && activeTab.value === 'story' && !settingsOpen.value;
@@ -1209,11 +1226,18 @@ onBeforeUnmount(() => {
 async function boot() {
   // 142 号：启动先等存档后端定好并载入（IDB 有档用 IDB、旧档自动搬、都没有走 IDB），再进游戏状态。
   await bootSaves();
+  // P1-5：存档损坏保护态——读档失败时界面顶部提示，整个会话停止写入。
+  savesCorrupt.value = isSavesCorrupt();
+  if (savesCorrupt.value) notify('存档读不出来，已停止写入，请先导出/备份。');
   refreshResumeAvailability();
   const loaded = loadState();
   state.value = loaded || newGameState();
   screen.value = state.value.messages.length ? 'game' : 'home';
   rebuildFeed();
+  // P1-1：挂起轮恢复必须在异步 boot 完成、state 与当前槽都就位之后判定。
+  // 旧代码放在 onMounted 里同步判 state.messages.length，此刻 bootSaves 还没回来，恒为 0，恢复永不触发。
+  const slot = activeSlot();
+  if (slot) resumeSuspendedTurnForSlot(engine, state.value, slot.id, loadSuspendedTurn());
 }
 
 function rebuildFeed() {
@@ -1376,10 +1400,6 @@ onMounted(() => {
   // v1.3.95 第 15 项：刷新/关页时挂起正在跑的轮（先落盘再取消，不发终结事件）；
   // 启动时若有被挂起的轮（同一槽、有进度），按同一 turnId 恢复它。
   window.addEventListener('pagehide', onPageHideSuspend);
-  if (state.value.messages.length > 0) {
-    const slot = activeSlot();
-    if (slot) void engine.resumeSuspendedTurn(state.value, slot.id);
-  }
   window.addEventListener('resize', closeCtxMenu);
   window.visualViewport?.addEventListener('resize', closeCtxMenu);
   window.visualViewport?.addEventListener('scroll', closeCtxMenu);
@@ -1414,6 +1434,7 @@ const sendLabel = computed(() => transport.value === 'running' ? '暂停' : tran
     <div class="grain" aria-hidden="true"></div>
 
     <main v-if="screen === 'home'" class="gate-home">
+      <div v-if="savesCorrupt" class="gate-corrupt-notice" role="alert">存档读不出来，已停止写入，请先导出/备份。损坏的原始存档已另存，修好前不要新建存档覆盖。</div>
       <div class="gate-scroll"><div class="gate-menu">
       <div class="gate-heading">
         <h1>种种</h1>
@@ -1627,7 +1648,7 @@ const sendLabel = computed(() => transport.value === 'running' ? '暂停' : tran
       </nav>
     </section>
 
-    <div class="toast" :class="{ show: !!toast }">{{ toast }}</div>
+    <div class="toast" :class="{ show: !!toast, 'has-action': !!toastAction }">{{ toast }}<button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = null">{{ toastAction.label }}</button></div>
     <div ref="ctxMenuEl" class="top-menu ctx-menu" :class="{ open: ctxOpen }" @click.stop>
       <button type="button" @click="copyCtx">复制此段</button>
     </div>

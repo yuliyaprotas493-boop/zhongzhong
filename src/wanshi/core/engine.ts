@@ -10,6 +10,7 @@ import { WorldStateTracker } from './kernel/worldState';
 import { computePreTurnWindow, preserveFreshInput } from './kernel/preTurnCompaction';
 import { getCompactionThreshold } from './compactionSettings';
 import { isMinimalModeEnabled, minimalModeContract } from './minimalMode';
+import { withTransactionRules } from '../text/transactionRules';
 import { COMPACTION_FAILURE_MESSAGES, COMPACTION_RETAIN_MARKER, COMPACTION_SUMMARY_PROMPT, CompactionLedger, compactionHistoryDigest, ManualCompactionError, mapCompactionFailure, measureRetainedPrice, selectCompressibleRange, tryCompactHistory, type CompactionFailureCode, type CompactionTrigger } from './kernel/compaction';
 import { recordPromptTokens, type MeterBreakdown } from './kernel/meter';
 import { beginEventRequest, endEventRequest, markInterruptedEvents } from './eventLog';
@@ -28,7 +29,7 @@ import { activeApi, getApis, getBudgetMode, resolveRequestModel, type ThinkingSt
 import { AttemptLog, describeAttemptEnd, type AttemptEventInput } from './kernel/events';
 import { SessionLog } from './kernel/sessionLog';
 import { kernelEventStore } from './kernel/adapters/browserEventStore';
-import { AttemptBudget, BudgetStopError, BUDGET_REASON_TEXT, CumulativeBudgetGate, WindowRemainingGate, shouldAllowWindowFallback, resolveStepResult, type BudgetConfig, type BudgetReason, type StepResultKind, type UsageDelta } from './kernel/budget';
+import { AttemptBudget, BudgetStopError, BUDGET_REASON_TEXT, CumulativeBudgetGate, WindowRemainingGate, shouldAllowWindowFallback, resolveStepResult, MAX_REASONING_CHARS_PER_STEP, type BudgetConfig, type BudgetReason, type StepResultKind, type UsageDelta } from './kernel/budget';
 import { ReasoningEffortPin } from './kernel/reasoningEffortPin';
 import { setContextRemainingProvider } from './kernel/contextRemaining';
 import { fetchWithRetry, isTransientError, MAX_RETRIES, RETRY_DELAYS_MS, sleepForRetry } from './kernel/retry';
@@ -49,19 +50,35 @@ import type { ChoiceAuthorization, GameState } from '../types';
 installMemoryDiagnosticConsole();
 
 const IMG_NOTE = '请结合本条消息所附图片内容';
+/** P2-4：图片窗口口径（对齐 v59 的 toApiMessages）——最近带图的 MAX_IMAGE_MESSAGES 条消息保留附图，
+ * 其余旧消息的附图提示换成“原图已随对话历史省略”；每条保留的消息最多 MAX_CONTENT_PARTS 个 content part
+ *（1 段文字 + 其余为图），图放不下时末尾加一段文字“其余图片已省略”，不静默丢图。 */
+export const MAX_IMAGE_MESSAGES = 2;
+export const MAX_CONTENT_PARTS = 5;
 export const msgImgs = (m: { images?: string[]; image?: string }): string[] => Array.isArray(m.images) ? m.images : (m.image ? [m.image] : []);
 
 export function toApiMessages(history: { role: string; content: string; images?: string[]; image?: string }[]) {
   const keep = new Set<number>();
   let n = 0;
   for (let i = history.length - 1; i >= 0; i--) {
-    if (msgImgs(history[i]).length) { if (n < 2) keep.add(i); n++; }
+    if (msgImgs(history[i]).length) { if (n < MAX_IMAGE_MESSAGES) keep.add(i); n++; }
   }
   return history.map((m, i) => {
     if (m.role !== 'user') return m;
     const imgs = msgImgs(m);
     if (!imgs.length) return m;
-    if (keep.has(i)) return { role: 'user', content: [{ type: 'text', text: m.content }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))].slice(0, 5) };
+    if (keep.has(i)) {
+      // 1 段文字 + 图；图超了就给末尾的“其余图片已省略”留一个位置，总 part 数不超过上限。
+      const maxImgs = MAX_CONTENT_PARTS - 1;
+      const overflow = imgs.length > maxImgs;
+      const shown = overflow ? imgs.slice(0, maxImgs - 1) : imgs.slice(0, maxImgs);
+      const parts: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] = [
+        { type: 'text', text: m.content },
+        ...shown.map(u => ({ type: 'image_url' as const, image_url: { url: u } })),
+      ];
+      if (overflow) parts.push({ type: 'text', text: '其余图片已省略' });
+      return { role: 'user', content: parts };
+    }
     // 超出最近带图窗口的旧消息：附图提示替换为省略说明（对齐 v59 toApiMessages）
     return { role: 'user', content: String(m.content).replace(IMG_NOTE, '原图已随对话历史省略') };
   });
@@ -111,7 +128,7 @@ function hasFilteredResult(results: unknown): boolean {
   );
 }
 
-type Usage = { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+type Usage = { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; /** v1.3.133 缓存读数：已命中提示词缓存的输入 token（OpenAI 兼容 prompt_tokens_details.cached_tokens / Anthropic 式 cache_read_input_tokens）。 */ cachedInputTokens?: number };
 export type TurnAuditContext = {
   systemPrompt: string;
   contractVersion: string;
@@ -138,6 +155,17 @@ function readUsage(raw: unknown): Usage | undefined {
   for (const field of ['prompt_tokens', 'completion_tokens', 'total_tokens'] as const) {
     const value = values[field];
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) usage[field] = value;
+  }
+  // v1.3.133 缓存读数：OpenAI 兼容的 prompt_tokens_details.cached_tokens，
+  // 兼容 Anthropic 式的顶层 cache_read_input_tokens；没有就不写字段（记账层按 0 算）。
+  const details = values.prompt_tokens_details;
+  if (details && typeof details === 'object') {
+    const cached = (details as Record<string, unknown>).cached_tokens;
+    if (typeof cached === 'number' && Number.isFinite(cached) && cached >= 0) usage.cachedInputTokens = cached;
+  }
+  if (usage.cachedInputTokens === undefined) {
+    const anthropicCached = values.cache_read_input_tokens;
+    if (typeof anthropicCached === 'number' && Number.isFinite(anthropicCached) && anthropicCached >= 0) usage.cachedInputTokens = anthropicCached;
   }
   return Object.keys(usage).length ? usage : undefined;
 }
@@ -674,7 +702,7 @@ export class Engine {
     // [思] 块文本也会被记成 prose 字符）。
     let stepProseLineAt: number | null = null;
     // v1.3.104：单圈思考字数上限是否已触发过（每圈重置；onReasoningDelta 里读不到
-    // 外层 stopReason——内层流变量遮住了这个名字——所以用这个外层 flag 守卫）。
+    // 外层 stopReason，所以用这个外层 flag 守卫。P2-3：内层流变量已改名 streamStopReason，不再遮蔽外层）。
     let stepOpen = false;
     let rulingStepOpen = false;
     let rulingStartMs = 0;
@@ -698,6 +726,14 @@ export class Engine {
       this.sessionLog?.appendKernel({ type: 'step-end', data: { step: stepIndex, result: effectiveResult, outcome, next: decision.action === 'stop' ? 'budget-stop' : next, toolCalls: stepToolCalls, proseChars: stepProseChars, reasoningChars: stepReasoningChars, ms: Math.round(now - stepStartMs) } });
       stepOpen = false;
       if (decision.action === 'stop') budgetStop(decision.reason);
+      // P1-6：单圈思考上限补回（绽 2026-12-05 定，从未撤销；重构时丢了触发点）。
+      // 圈结束时判，不在流式中途硬拦：本圈推理超 10000 字且没写出正文行、没调工具 → 空转，停轮。
+      // 只看“没写正文”：推理超了但写出正文的长思考（实打实干活）不拦；调过工具的圈也不拦
+      //（工具是实打实的进展，留给三圈无进展熔断）。流重试的圈不拦——那是传输失败要重发，不是空转。
+      if (outcome !== 'stream-retry' && stepReasoningChars > MAX_REASONING_CHARS_PER_STEP && stepProseLineAt === null && stepToolCalls === 0) {
+        recordStop('reasoning-cap');
+        throw new Error('reasoning-cap');
+      }
     };
     {
       const apiForLog = activeApi();
@@ -744,6 +780,8 @@ export class Engine {
     let totalTimedOut = false;
     // v1.3.82：流中途断开的重发次数（同一条请求连断连重最多 3 次；读完一圈正常请求后清零）。
     let streamRetries = 0;
+    // v1.3.133 缓存读数：本圈是否已因 stream_options 被 400 打回重发过（每圈只重发一次，发请求前清零）。
+    let streamOptionsRetried = false;
     const wd = setInterval(() => {
       if (!this.paused && !signal.aborted && performance.now() - this.lastProgressAt >= 120000) { recordStop('timeout-120'); timedOut = true; this.stop(); }
       // v1.3.29 总时间上限：一轮总共超过 6 分钟没写完就停下。工具轮每轮都会重置 120 秒无响应计时，
@@ -900,6 +938,22 @@ export class Engine {
       const finishStep = (outcome: StepOutcome, result: StepResultKind): void => {
         const next = loop.finish(outcome);
         endKernelStep(result, outcome, next);
+        // 161：空圈自动清本轮工具输出历史——本圈 0 工具且没写出正文行（resolveStepResult
+        // 判 no-progress 的精确条件）时，把 transient 里攒的工具批次清掉，下一圈从干净的
+        // 开始，模型想用什么事实自己重新调工具现查。只调工具没写正文的圈 stepToolCalls > 0，
+        // 不触发；protocol-downgrade 被 resolveStepResult 排除，也不触发。
+        // 落在 finishStep 而不在 endKernelStep：finishStep 定义在 transient 声明之后，
+        // 直接引用不会触发 TS2448；endKernelStep 抛预算停止时本轮即结束，清不清理无意义。
+        // catch 路径不用清：尝试结束、重试开新尝试时 transient 重新创建。
+        const effectiveResult = resolveStepResult({ result, outcome, toolCalls: stepToolCalls, hasProseLine: stepProseLineAt !== null });
+        if (effectiveResult === 'no-progress' && stepToolCalls === 0 && stepProseLineAt === null && transient.length > 0) {
+          const batches = transient.length;
+          const chars = transient.reduce((sum, batch) => sum + batch.call.content.length
+            + batch.replies.reduce((s, reply) => s + reply.content.length, 0)
+            + (batch.deferred?.reduce((d, m) => d + m.content.length, 0) ?? 0), 0);
+          transient.length = 0;
+          this.sessionLog?.appendKernel({ type: 'transient-purge', data: { step: stepIndex, batches, chars, reason: 'no-progress' } });
+        }
       };
       while (loop.state === 'request') {
         const round = loop.round;
@@ -981,7 +1035,8 @@ export class Engine {
         // 078c：预算满 2 次后 tool_choice 置 none（累计计数走 metrics.toolCalls，本轮已执行
         // 的工具调用总数，与跑批器口径一致；tools 照常带上，只拦再调工具）。
         const limitedToolsExhausted = limitedTools && metrics.toolCalls >= 2;
-        const base = { model: requestModel, stream: true, reasoning_effort: requestThinking, max_tokens: 32768, ...(useTools ? { tools: Object.freeze(turnTools.tools), tool_choice: limitedToolsExhausted ? 'none' : 'auto' } : { temperature: 0.9 }) };
+        // v1.3.133 缓存读数：流式请求带 stream_options.include_usage，让中转站在流尾回 usage（含 cached_tokens）；只加主生成请求，压缩/解释请求不动。
+        const base = { model: requestModel, stream: true, stream_options: { include_usage: true }, reasoning_effort: requestThinking, max_tokens: 32768, ...(useTools ? { tools: Object.freeze(turnTools.tools), tool_choice: limitedToolsExhausted ? 'none' : 'auto' } : { temperature: 0.9 }) };
         // 内核第二步第四批：上下文组装唯一入口——每次发请求前调一次，直接发它返回的 messages 与 tools；
         // 降级时下一圈用降级后的输入重新组装，统计与实际请求对得上。
         // 078b-3 E13：同一份 ablation 同时传给 requestContext（提示词）与结算 gating（保存管线），
@@ -994,7 +1049,9 @@ export class Engine {
         // 首轮没出正文才重试；重试时模型不用再啃一万多字的完整合同，保证正文能出来。
         // 题材规则、卷宗、历史仍由 tiers 按预算带上；只在 isRetry 时换，首轮与无工具降级不动。
         // 回放幂等不受影响：重试的输出仍走同一套 parser 与结算写入，不新增写入路径。
-        if (isRetry) context.required.contract = BARE_RETRY_CONTRACT;
+        // 158：三份合同的 [账] 行已拆出、无信号时不出现；有信号时按 154 同一套口径拼回
+        // （信号是 requestContext 入口算好的同一份，context.txSignalHit，不另算第二套）。
+        if (isRetry) context.required.contract = withTransactionRules(BARE_RETRY_CONTRACT, context.txSignalHit);
         // v1.3.124 开局：第一章首轮也用极简合同（OPENING_CONTRACT）。
         // 第 1 章首轮是整局最重的一轮（创角刚定，立世界、立人物、填适配表、写正文全挤在一起），
         // 模型常在思考里把整章排演一遍、撞上 10000 字上限，一行正文没出（2026-12-06 第 24 轮：10002 字 / 128.7 秒 / 未出正文）。
@@ -1002,10 +1059,11 @@ export class Engine {
         // 只在首轮且非重试、有工具（正常模式）时换：重试仍走 BARE_RETRY_CONTRACT，
         // 无工具降级仍走 FALLBACK_PROMPT（降级提示词里的无工具说明不能丢），后面的轮次仍走完整合同。
         // 回放幂等不受影响：首轮的输出仍走同一套 parser 与结算写入，不新增写入路径。
-        if (!isRetry && useTools && st.phase === 'life' && completedLifeRounds(st) === 0) context.required.contract = OPENING_CONTRACT;
+        if (!isRetry && useTools && st.phase === 'life' && completedLifeRounds(st) === 0) context.required.contract = withTransactionRules(OPENING_CONTRACT, context.txSignalHit);
         // 148 极简模式开关：只在有工具时换；无工具降级仍走 FALLBACK_PROMPT（无工具说明不能丢）。
+        // 158：minimalModeContract 只返回两份极简合同原文（本分支守卫已保证不是 current），结果同样按信号拼回交易记账规则。
         if (isMinimalModeEnabled() && useTools && st.phase === 'life') {
-          context.required.contract = minimalModeContract(context.required.contract, st.phase, isRetry, completedLifeRounds(st), true);
+          context.required.contract = withTransactionRules(minimalModeContract(context.required.contract, st.phase, isRetry, completedLifeRounds(st), true), context.txSignalHit);
         }
         // 078b-3 E13：重试换走的 [报] 协议换回来（E13 系统本身就是极简合同，不需要 BARE）。
         if (e13) context.required.contract = e13Contract;
@@ -1249,7 +1307,9 @@ export class Engine {
         const samplingGuard = this.kernelTurnTiming?.beginSampling(performance.now());
         // v1.3.77 重试退避：429 / 5xx / 网络断开自动重发，最多 3 次（1 秒、2 秒、4 秒），
         // 仍受整轮 6 分钟兜底约束；4xx（除 429）与停用/变更不重发，直接走下面的处理。
-        const { response, retries } = await fetchWithRetry(() => fetch(endpoint(cfg.url), {
+        // v1.3.133 缓存读数：本圈是否已因 stream_options 被 400 打回重发过（每圈只重发一次）。
+        streamOptionsRetried = false;
+        let { response, retries } = await fetchWithRetry(() => fetch(endpoint(cfg.url), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
           body: payloadBody,
@@ -1262,17 +1322,41 @@ export class Engine {
         }
         wanshiCheckAbort(signal);
         if (!response.ok) {
-          samplingGuard?.end(performance.now());
           let detail = ''; try { detail = (await response.text()).slice(0, 500); } catch {}
           wanshiCheckAbort(signal);
-          activeMetrics.httpMs = performance.now() - requestStarted;
-          activeMetrics = undefined;
-          if (useTools && [400, 404, 415, 422].indexOf(response.status) >= 0) { useTools = false; transient = []; this.hooks.onNotice('此接口不支持工具调用，已退回完整提示词模式'); finishStep('protocol-downgrade', 'downgrade'); continue; }
-          throw new Error('接口返回 ' + response.status + (detail ? '：' + detail : ''));
+          // v1.3.133 缓存读数：中转站不认 stream_options 时 400 只重发一次不带它；
+          // 报错没提 stream_options / include_usage 的其他 400 不走这条重试。
+          // 匹配口径只认字段名，不认裸 "usage"——免得带 "usage" 字样的其他 400 被误判。
+          if (response.status === 400 && !streamOptionsRetried && /stream_options|include_usage/i.test(detail)) {
+            streamOptionsRetried = true;
+            const retryResult = await fetchWithRetry(() => fetch(endpoint(cfg.url), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+              body: JSON.stringify({ ...body, stream_options: undefined }),
+              signal,
+            }), { signal, deadlineMs: started + 360000 });
+            response = retryResult.response;
+            if (retryResult.retries > 0) {
+              metrics.retries += retryResult.retries;
+              if (activeMetrics) activeMetrics.retries = (activeMetrics.retries ?? 0) + retryResult.retries;
+              this.kernelTurnTiming?.recordSamplingRetries(retryResult.retries);
+            }
+            if (!response.ok) {
+              detail = ''; try { detail = (await response.text()).slice(0, 500); } catch {}
+              wanshiCheckAbort(signal);
+            }
+          }
+          if (!response.ok) {
+            samplingGuard?.end(performance.now());
+            activeMetrics.httpMs = performance.now() - requestStarted;
+            activeMetrics = undefined;
+            if (useTools && [400, 404, 415, 422].indexOf(response.status) >= 0) { useTools = false; transient = []; this.hooks.onNotice('此接口不支持工具调用，已退回完整提示词模式'); finishStep('protocol-downgrade', 'downgrade'); continue; }
+            throw new Error('接口返回 ' + response.status + (detail ? '：' + detail : ''));
+          }
         }
         if (!response.body) { samplingGuard?.end(performance.now()); throw new Error('此浏览器未提供流式响应能力。'); }
         const reader = response.body.getReader(), decoder = new TextDecoder();
-        let sseBuffer = ''; raw = ''; toolConcludedTurn = false; let stopReason = ''; let eof = false, receivedDone = false, wrote = false;
+        let sseBuffer = ''; raw = ''; toolConcludedTurn = false; let streamStopReason = ''; let eof = false, receivedDone = false, wrote = false;
         let proseTail = '', tailAt = 0, firstAt: number | null = null, lastAt: number | null = null;
         const noteProse = (line: string, at: number) => {
           if (!isProseLine(line)) return;
@@ -1404,7 +1488,7 @@ export class Engine {
         let toolCalls: { index: number; id: string | undefined; name: string; args: string }[] = [];
         try {
         try {
-          while (!eof && !receivedDone && stopReason !== 'length' && stopReason !== 'content_filter') {
+          while (!eof && !receivedDone && streamStopReason !== 'length' && streamStopReason !== 'content_filter') {
             await this.waitIfPaused(signal);
             const receiveStarted = performance.now();
             let chunk: ReadableStreamReadResult<Uint8Array>;
@@ -1434,7 +1518,7 @@ export class Engine {
                 if (activeMetrics.breakdown) recordPromptTokens(activeMetrics.breakdown, usage);
               }
               const choice = packet && packet.choices ? packet.choices[0] : null;
-              const delta = !stopReason ? choice?.delta : null;
+              const delta = !streamStopReason ? choice?.delta : null;
               if (choice?.delta?.refusal || choice?.finish_reason === 'content_filter' || hasFilteredResult(choice?.content_filter_results)
                 || (Array.isArray(packet.prompt_filter_results) && packet.prompt_filter_results.some(
                   (result: { content_filter_results?: unknown } | null) => hasFilteredResult(result?.content_filter_results),
@@ -1450,7 +1534,7 @@ export class Engine {
                   dispatchStream({ kind: 'tool-arg-delta', index: tc.index ?? 0, id: tc.id, name: tc.function?.name, args: tc.function?.arguments });
                 }
               }
-              if (!stopReason && choice?.finish_reason) stopReason = choice.finish_reason;
+              if (!streamStopReason && choice?.finish_reason) streamStopReason = choice.finish_reason;
             }
           }
         } finally {
@@ -1464,13 +1548,13 @@ export class Engine {
         activeMetrics = undefined;
         wanshiCheckAbort(signal);
         toolCalls = streamAcc.completedCalls.map(c => ({ index: c.index, id: c.id, name: c.name, args: c.args }));
-        if (stopReason === 'length') {
+        if (streamStopReason === 'length') {
           // 批 D：max-tokens 粘性——记下本轮撞过长度上限；后续轮次正常完成也不许把结束种类降级（loop 层）。
           loop.noteMaxTokens();
           throw new Error('输出达到长度上限，本轮未保存。');
         }
-        if (stopReason === 'content_filter') throw new Error('输出被接口过滤，本轮未保存。');
-        if (!receivedDone && !stopReason) throw new Error('连接已结束，但未收到结束帧，本轮未保存。');
+        if (streamStopReason === 'content_filter') throw new Error('输出被接口过滤，本轮未保存。');
+        if (!receivedDone && !streamStopReason) throw new Error('连接已结束，但未收到结束帧，本轮未保存。');
         // v1.3.91：响应侧用量记账（Codex rollout_budget.rs:record_usage 的移植）——
         // 有服务端 usage 按 usage 记，没有回退 output 字数（正文 + 思考）×权重。
         // 失败轮（撞长度上限/被过滤/截断）上面已抛，不到这里；流重试后成功读完只记这一次。
@@ -1480,6 +1564,8 @@ export class Engine {
           this.kernelCumulativeBudget?.recordResponseUsage({
             outputTokens: roundUsage?.completion_tokens,
             inputTokens: roundUsage?.prompt_tokens,
+            // v1.3.133 缓存读数：流尾 usage 里的 cached_tokens 进记账口径——P2-10 起按折扣计（默认一折），不再按 0 算。
+            cachedInputTokens: roundUsage?.cachedInputTokens,
             outputChars: raw.length + stepReasoningChars,
           });
         } catch (err) {
@@ -1510,7 +1596,7 @@ export class Engine {
         // 批 G（v1.3.63）：流式收尾——先刷出剩余调用项（tool-call-done），再发 completed 事件；
         // 收尾用双重判定（decideEndTurn），不只信模型说没说完。
         for (const ev of streamAcc.finish()) dispatchStream(ev);
-        dispatchStream({ kind: 'completed', endTurn: stopReason === 'stop', finishReason: stopReason || null });
+        dispatchStream({ kind: 'completed', endTurn: streamStopReason === 'stop', finishReason: streamStopReason || null });
         const endDecision = decideEndTurn({ endTurn: completedSignalBox.current?.endTurn ?? false, hasFinalAnswer: raw.trim() !== '', hasPendingTools: toolCalls.length > 0 });
         if (endDecision === 'run-tools' && useTools) {
           if (raw && this.hooks.onDiscardDraft) this.hooks.onDiscardDraft();
@@ -1522,9 +1608,8 @@ export class Engine {
           const batch: ToolRound = { call: { role: 'assistant', content: raw || '', tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) }, replies: [] };
           transient.push(batch);
           this.hooks.onPhase('read');
-          // Stage 1 内核：超额的工具批在第一个工具执行前停住，执行零次。
-          const reserveDecision = this.kernelBudget?.reserveTools(calls.length, performance.now());
-          if (reserveDecision?.action === 'stop') budgetStop(reserveDecision.reason);
+          // Stage 1 内核：工具调用数只记数（P2-1：不设上限，reserveTools 永不返回 stop）。
+          this.kernelBudget?.reserveTools(calls.length, performance.now());
           // Stage 1 内核：首个工具批出现，把“执行工具”插进清单（保存项之前）。
           if (this.kernelPlan && !this.kernelPlan.insertBefore('tools', 'save', 'in_progress')) {
             this.kernelPlan.mark('tools', 'in_progress');
@@ -1614,7 +1699,7 @@ export class Engine {
         }
         if (endDecision === 'run-tools' && !toolConcludedTurn) throw new Error('接口没有正常结束正文，本轮未保存。');
         if (endDecision === 'error-no-answer') throw new Error('接口未返回正文，本轮未保存。');
-        if (stopReason && stopReason !== 'stop' && !toolConcludedTurn) throw new Error('接口没有正常结束正文，本轮未保存。');
+        if (streamStopReason && streamStopReason !== 'stop' && !toolConcludedTurn) throw new Error('接口没有正常结束正文，本轮未保存。');
         if (!raw.trim()) throw new Error('接口未返回正文，本轮未保存。');
         noteProse(proseTail, tailAt);
         if (st.phase === 'life' && lastAt === null && !/^\s*\[(?:选|输入|议|终)\][^\S\r\n]*\S/m.test(raw)) {
@@ -1673,6 +1758,13 @@ export class Engine {
         this.emitPlan('active');
       }
     } catch (err: any) {
+      // P1-6：单圈思考上限补回——异常结束的圈也判（空转的圈多半在这里结束：无正文抛错时 stepOpen 仍为真）。
+      // 本圈推理超 10000 字且没写出正文行、没调工具 → 空转，置 reasoning-cap，走下面 1743 现有报错。
+      // 只看“没写正文”：推理超了但写出正文的长思考不拦；调过工具的圈不拦。
+      // recordStop 只记首因：已有停因（超时/熔断）时不动，超时与熔断的报错优先。
+      if (stepOpen && stepReasoningChars > MAX_REASONING_CHARS_PER_STEP && stepProseLineAt === null && stepToolCalls === 0) {
+        recordStop('reasoning-cap');
+      }
       // Stage 1 内核：本圈未正常结束，补一步结束记录（配对 step-start）；裁决圈同理。
       if (stepOpen && this.sessionLog) {
         // v1.3.104：抛错路径补记账——流重试耗尽、接口抛错的圈以前不计数，第 9 轮
@@ -1693,6 +1785,8 @@ export class Engine {
       // 界面在中断卡片下折叠展示「他刚才在想什么」。
       const reasoningTail = attemptReasoningText.slice(-1500);
       if (stopReason === 'budget-no-progress') this.hooks.onError('连续多圈没有推进，已停止，本轮未保存。', { reasoningTail });
+      // P2-1：'budget-tool-limit' 没有运行时生产者（reserveTools 只记数、不设上限），
+      // 但这句报错被 showThinking13111.test.ts 钉住（源码断言六处熔断/超时报错都带尾巴），删了会破测试，故保留分支。
       else if (stopReason === 'budget-tool-limit') this.hooks.onError('本圈工具调用过多，已停止，本轮未保存。', { reasoningTail });
       else if (stopReason === 'reasoning-cap') this.hooks.onError('这一圈想得太久了，还没写出正文，已自动停止。本轮未保存，点一下重新发就行。', { reasoningTail });
       else if (err instanceof BudgetStopError) this.hooks.onError(BUDGET_REASON_TEXT[err.reason] + '，已停止，本轮未保存。', { reasoningTail });
@@ -1798,7 +1892,13 @@ export class Engine {
       // 卷宗和最近原文接续，不重写已交付章节。await 住重试，send 的 promise 在
       // 重试跑完后才算完；中途别的轮已开起来（streaming 又被置起）时不抢跑，照常排空。
       // 重试自己的 finally 里会排空收件箱，这里不再另调 drainInbox。
-      if (!wasSuspended && !this.streaming && !complete && !saveConfirmed && !isRetry && endReason !== 'cancelled') {
+      // P1-2：预算熔断（budget-* / reasoning-cap）与整轮 6 分钟超时停轮后不再自动整轮重跑——
+      // 熔断门已关，重跑只会再撞门（双倍计费且与“本轮未保存，点一下重新发”自相矛盾）。
+      // 注意：stopReason 只经 recordStop 闭包赋值，TS 的控制流分析在 finally 里把它收窄成 null，
+      // 直接写 stopReason?.startsWith 会报 never；String(...) 不走收窄，运行时语义不变
+      //（null → 'null'，不命中 'budget-' 前缀；'reasoning-cap' 由前一半单独判）。
+      const budgetStopped = stopReason === 'reasoning-cap' || String(stopReason).startsWith('budget-');
+      if (!wasSuspended && !this.streaming && !complete && !saveConfirmed && !isRetry && endReason !== 'cancelled' && !budgetStopped && !totalTimedOut) {
         this.hooks.onDiscardDraft?.();
         await this.runAttempt(st, text, { ...opts, skipUserMessagePush: true }, true, { injectedContext, claimed: claimedMessages });
       } else if (!wasSuspended) {

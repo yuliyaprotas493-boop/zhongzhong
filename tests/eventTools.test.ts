@@ -24,7 +24,7 @@ const names = () => TOOL_DEFINITIONS.map(tool => tool.name);
 
 console.log('== 1. 工具注册冒烟 ==');
 {
-  check('1a 工具表包含全部原有工具与 tool_search', ['read_story', 'read_components', 'read_plot', 'read_world_logic', 'read_chronicle', 'read_cleanup', 'opening_draw', 'tj_upsert_ladder', 'tj_upsert_entry', 'tj_delete', 'tj_upsert_state', 'ev_query', 'ev_record', 'ev_close', 'ev_revise', 'ev_conflict', 'inspire_list', 'inspire', 'tj_generate_image', 'tool_search', 'read_skill', 'plan_update', 'get_context_remaining'].every(name => names().includes(name)) && names().length === 23, names());
+  check('1a 工具表包含全部原有工具与 tool_search', ['read_story', 'read_components', 'read_plot', 'read_world_logic', 'read_chronicle', 'read_history', 'read_cleanup', 'opening_draw', 'tj_upsert_ladder', 'tj_upsert_entry', 'tj_delete', 'tj_upsert_state', 'ev_query', 'ev_record', 'ev_close', 'ev_revise', 'ev_conflict', 'inspire_list', 'inspire', 'tj_generate_image', 'web_search', 'read_link', 'tool_search', 'read_skill', 'plan_update', 'get_context_remaining'].every(name => names().includes(name)) && names().length === 26, names());
   check('1b 新增 ev_record / ev_query', names().includes('ev_record') && names().includes('ev_query'));
   mem.set('wanshi_image_cfg', JSON.stringify({ url: 'https://img.example.com/v1', key: 'k', model: 'm', size: '800x800' }));
   // v1.3.14 中等档：生图工具改按需，不再常驻；配好接口后 tool_search 可取回
@@ -162,7 +162,9 @@ console.log('== 9. 原有工具回归 ==');
   g.messages = [{ role: 'user', content: 'u' }];
   const state = execTool(g, 'tj_upsert_state', { name: '身体', value: '62' });
   check('9a tj_upsert_state（修行页）回执与写回不变', state === '已登记：身体 = 62（修行页五维已更新）' && g.stats.health === 62, state);
-  const task = execTool(g, 'tj_upsert_state', { name: '护送药材', kind: '任务', state: '完成', relations: [{ target: '赵继安' }] });
+  // P2-9：v1.3.67 起 tj_upsert_state 只认 name/value（kind/state/relations 作废），缺 value 会在参数校验就被拦，
+  // 到不了“只登记修行页上的项”的拒收分支；补 value 才能走到拒收逻辑。
+  const task = execTool(g, 'tj_upsert_state', { name: '护送药材', value: '完成' });
   check('9a2 tj_upsert_state（任务）被拒且不落 quest 事件', task.includes('只登记修行页上的项') && !(g.eventLog?.events.some(e => e.summary === '任务「护送药材」完成')), task);
   const book = execTool(g, 'read_story', { section: '主持总则' });
   const lr = (g as unknown as { loadedRules?: unknown[] }).loadedRules;
@@ -197,4 +199,4 @@ console.log('== 10. 生图双档模型（雷总 11-23 令：主要强、次要�
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

@@ -17,3 +17,6 @@ export const SETTLEMENT_EXPERIMENT_KEY = 'wanshi.settlement-experiment.v1';
 export const COMPACTION_THRESHOLD_KEY = 'wanshi.compaction-threshold.v1';
 // 外部能力预留（2026-12-08，绽令）：联网搜索、读链接的引擎选择（未接入 / DeepSeek / 自研）。
 export const EXTERNAL_PROVIDERS_KEY = 'wanshi.external-providers.v1';
+
+export const TTS_KEY = 'wanshi.tts.key.v1';
+export const TTS_VOICE_KEY = 'wanshi.tts.voice.v1';

@@ -25,7 +25,7 @@ const mem = new Map<string, string>();
 
 test('默认未接入：两项都是 none，工具没开放', () => {
   mem.clear();
-  expect(getExternalProviders()).toEqual({ search: 'none', readLink: 'none' });
+  expect(getExternalProviders()).toEqual({ search: 'none', readLink: 'none', tts: 'none' });
   expect(getExternalProviders()).toEqual(DEFAULT_EXTERNAL_PROVIDERS);
   expect(isSearchReady()).toBe(false);
   expect(isReadLinkReady()).toBe(false);
@@ -41,12 +41,12 @@ test('引擎三档：未接入 / DeepSeek / 自研，名字对得上', () => {
 test('切换只记意向：选了 DeepSeek 还是未接入（没配好），不开放', () => {
   mem.clear();
   const next = setExternalProvider('search', 'deepseek');
-  expect(next).toEqual({ search: 'deepseek', readLink: 'none' });
+  expect(next).toEqual({ search: 'deepseek', readLink: 'none', tts: 'none' });
   expect(getExternalProviders()).toEqual(next);
   expect(isSearchReady()).toBe(false);
   expect(isReadLinkReady()).toBe(false);
   setExternalProvider('readLink', 'own');
-  expect(getExternalProviders()).toEqual({ search: 'deepseek', readLink: 'own' });
+  expect(getExternalProviders()).toEqual({ search: 'deepseek', readLink: 'own', tts: 'none' });
   expect(isReadLinkReady()).toBe(false);
   setExternalProvider('search', 'none');
   expect(getExternalProviders().search).toBe('none');
@@ -57,7 +57,7 @@ test('存坏了就回默认：坏 JSON、坏取值都不炸', () => {
   mem.set('wanshi.external-providers.v1', 'not-json{');
   expect(getExternalProviders()).toEqual(DEFAULT_EXTERNAL_PROVIDERS);
   mem.set('wanshi.external-providers.v1', JSON.stringify({ search: 'nope', readLink: 'deepseek' }));
-  expect(getExternalProviders()).toEqual({ search: 'none', readLink: 'deepseek' });
+  expect(getExternalProviders()).toEqual({ search: 'none', readLink: 'deepseek', tts: 'none' });
 });
 
 test('没接好就明说未接入：搜和读链都不调网络、不花钱', () => {

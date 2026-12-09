@@ -43,7 +43,7 @@ console.log('== 1. loadedRules 多次读取不会重复累积 ==');
   const r2 = execTool(st, 'read_plot', { section: '总责' });
   check('1a 同章节重复读取当轮有效（不写 loadedRules）', r1.includes('当轮有效') && r2.includes('当轮有效'), r1.slice(0, 40));
   const out = buildSystemPrompt(st, []);
-  check('1c 无 loadedRules 时 system prompt 正常构建', out.includes('系统提示词：宪法'));
+  check('1c 无 loadedRules 时 system prompt 正常构建', out.includes('妄想目标'));
   // 注入层防御：手工构造重复 section 的 loadedRules（旧档/导入数据脏数据场景）
   const st2 = newGameState();
   (st2 as unknown as { loadedRules: unknown[] }).loadedRules = [
@@ -79,7 +79,8 @@ console.log('== 2 & 4 & 5. 大量规则加载后预算仍然有效 / 必读优�
   check('5a 排除记录含明确原因（含预算数字与重读指引）', rep.excludedRules.every(r => r.reason.includes('超限') && r.reason.includes('read_')), rep.excludedRules[0]?.reason);
   check('5b 报告分区统计完整（4 个分区组都有）', rep.sections.length === 4, rep.sections.map(s => s.name));
   check('5c 世界设定/卷宗排除记录字段存在（空数组也是合法记录位）', Array.isArray(rep.excludedWorlds) && Array.isArray(rep.excludedChronicle) && Array.isArray(rep.clippedWorlds));
-  check('3a 核心宪法不被截断（全文完整）', out.startsWith(CORE_PROMPT + '\n\n'));
+  // 162：中间 1/3 已换 v3，核心宪法前 1/3 不被截断，不再是全文完整。
+  check('3a 核心宪法前 1/3 不被截断（中间 1/3 已换 v3）', out.startsWith(CORE_PROMPT.slice(0, Math.floor(CORE_PROMPT.length / 3))));
 }
 
 console.log('== 3b. 世界设定预算：单份超限段落级截断（显式标记）/ 整份排除 ==');
@@ -129,7 +130,7 @@ console.log('== 7 & 8 & 9. 旧档加载 / 构建不改 GameState / 多次构建�
   const snapshot = JSON.stringify(legacy);
   const out1 = buildSystemPrompt(legacy, []);
   const out2 = buildSystemPrompt(legacy, []);
-  check('7a 旧档（无 loadedRules 字段）构建正常', out1.includes('系统提示词：宪法') && getLastPromptReport() !== null);
+  check('7a 旧档（无 loadedRules 字段）构建正常', out1.includes('妄想目标') && getLastPromptReport() !== null);
   check('8a 构建不修改原始 GameState（JSON 快照一致）', JSON.stringify(legacy) === snapshot);
   check('9a 多次构建同一上下文结果稳定（字节级一致）', out1 === out2);
   // 大量数据下同样稳定
@@ -183,4 +184,4 @@ console.log('== 10. 大量规则和事件同时存在时的性能 ==');
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

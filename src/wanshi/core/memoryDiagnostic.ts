@@ -115,7 +115,9 @@ export function recordMemoryDiagnostic(input: DiagnosticInput): void {
   const d = input.digest;
   const p = input.promptText;
   const markers: Record<string, boolean> = {
-    core: p.startsWith('# 系统提示词：宪法'),
+    // P2-9：旧标记 '# 系统提示词：宪法' 已随提示词重组消失（现核心合同以“妄想目标”开篇），
+    // 诊断改认现行核心标记；最小合同（重试/首轮极简）不含妄想目标，core 为假属正常。
+    core: p.includes('妄想目标'),
     rules: p.includes('# 已载入规则'),
     world: p.includes('# 世界设定'),
     chronicle: p.includes('# 剧情卷宗'),

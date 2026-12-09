@@ -57,9 +57,11 @@ console.log('== 4. v1.3.67：任务不再走 tj_upsert_state，工具只登修�
 {
   const g = newGameState();
   g.messages = [{ role: 'user', content: 'x' }, { role: 'user', content: 'y' }];
-  const r1 = execTool(g, 'tj_upsert_state', { name: '护送药材', kind: '任务', state: '进行', relations: [{ target: '赵继安', note: '受托人' }] });
+  // P2-9：v1.3.67 起 tj_upsert_state 只认 name/value（kind/state/relations 作废），缺 value 会在参数校验就被拦，
+  // 到不了“只登记修行页上的项”的拒收分支；补 value 才能走到拒收逻辑。
+  const r1 = execTool(g, 'tj_upsert_state', { name: '护送药材', value: '进行' });
   check('4a 任务登记被拒：不写图鉴、不落事件', r1.includes('只登记修行页上的项') && !g.tujian?.tasks?.['护送药材'] && (g.eventLog === undefined || g.eventLog.events.length === 0), r1);
-  const r2 = execTool(g, 'tj_upsert_state', { name: '护送药材', kind: '任务', state: '完成', relations: [{ target: '赵继安' }] });
+  const r2 = execTool(g, 'tj_upsert_state', { name: '护送药材', value: '完成' });
   check('4b 迁入完成也被拒：不落 quest 事件', r2.includes('只登记修行页上的项') && (g.eventLog === undefined || g.eventLog.events.length === 0), r2);
   const r3 = execTool(g, 'tj_upsert_state', { name: '身体', value: '62' });
   check('4c 五维登记写进 stats', r3 === '已登记：身体 = 62（修行页五维已更新）' && g.stats.health === 62, r3);
@@ -170,7 +172,8 @@ console.log('== 8. 原有工具与解析行为回归 ==');
 {
   const r8 = newGameState();
   const ladder = execTool(r8, 'tj_upsert_ladder', { category: '物品', name: '凡品', rank: 1, color: '#a9a59b' });
-  check('8a tj_upsert_ladder 回执不变', ladder === '已立档位：物品·凡品（rank 1）', ladder);
+  // P2-9：回执后半句是现行行为——该类别已有同名档位时一并告知（toolRegistry.ts:578）；新档默认已有 物品·凡品，故带此句。
+  check('8a tj_upsert_ladder 回执不变', ladder === '已立档位：物品·凡品（rank 1）；该类别已有档位：凡品（rank 1）', ladder);
   const entry = execTool(r8, 'tj_upsert_entry', { name: '止血丹', kind: '丹药', grade: '凡品', desc: '疗伤' });
   check('8b tj_upsert_entry 回执不变', entry.startsWith('已注册：止血丹（物品·凡品）'), entry);
   const status = execTool(r8, 'tj_upsert_state', { name: '身体', value: '62' });
@@ -190,4 +193,4 @@ console.log('== 8. 原有工具与解析行为回归 ==');
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

@@ -9,6 +9,8 @@ import { spiritStoneSeed, type SpiritRootSelection } from './spiritRoot';
 import { scanProse, parseProse } from './tujianScan';
 import { registryGrades, entryToTip, findGrade, kindToCategory, type TujianRegistry, type TujianEntry } from '../core/tujian';
 import { splitProse, createStreamSplitter } from '../ui/prose';
+import { ttsReady, speakingId, speakTts, stopTts } from '../core/tts';
+import { onBeforeUnmount, onUpdated } from 'vue';
 import { playSound } from '../core/sound';
 import { registrationNoticesEnabled } from '../ui/registrationNotices';
 
@@ -17,6 +19,18 @@ const isSpiritRoot = computed(() => props.spiritForm?.root === props.block);
 const isSpiritCustom = computed(() => props.spiritForm?.custom === props.block);
 const showCustomInput = computed(() => isSpiritRoot.value && props.spiritForm?.usesCustom && !props.spiritForm.custom);
 const spiritControlId = useId();
+const ttsId = useId();
+onBeforeUnmount(() => { if (speakingId.value.startsWith(ttsId + ':')) stopTts(); });
+
+/* P2-8：流式段落的文字变动是 characterData，zz 观察器已不再监听它；由本组件的 updated 钩子补触发，
+   只扫本块内的段落（传根节点给 scanSoon，由 zz 侧按帧合并、按段收窄），不全量扫 .feed。
+   首次挂载由 DOM 观察器的 childList 覆盖，这里只补更新。 */
+const proseRoot = ref<HTMLElement | null>(null);
+onUpdated(() => {
+  if (props.block.type !== 'prose' || !proseRoot.value) return;
+  const zz = (window as unknown as { __zzStyle?: { scanSoon?: (scope?: unknown) => void } }).__zzStyle;
+  zz?.scanSoon?.(proseRoot.value);
+});
 
 /* —— 图鉴气泡：流式期间纯文本，收束/历史重建后先解析显式标记再过注册词条感应 —— */
 const EMPTY_REG: TujianRegistry = { ladders: {}, entries: {} };
@@ -244,7 +258,7 @@ function stageBack() {
   <!-- 思考：雷总令完全不显示，解析保留、渲染整体移除，主持推演只在后台 -->
 
   <!-- 正文（非流式时按图鉴注册词条切段，命中段包气泡） -->
-  <div v-else-if="block.type === 'prose'" class="prose block"><template v-if="proseParas"><template v-for="(para, pi) in proseParas" :key="pi"><p class="prose-para"><template v-if="para.segs"><template v-for="(seg, i) in para.segs" :key="i"><Tooltip v-if="seg.entry" :content="entryToTip(seg.entry)" :grades="tipGrades">{{ seg.t }}</Tooltip><Tooltip v-else-if="seg.grade" :content="{ name: seg.t, grade: seg.grade }" :grades="tipGrades">{{ seg.t }}</Tooltip><span v-else-if="seg.color" :style="{ color: seg.color }">{{ seg.t }}</span><strong v-else-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></template></template><template v-else>{{ para.text }}</template></p></template></template><template v-else>{{ block.text }}</template></div>
+  <div v-else-if="block.type === 'prose'" class="prose block" ref="proseRoot"><template v-if="proseParas"><template v-for="(para, pi) in proseParas" :key="pi"><p class="prose-para"><template v-if="para.segs"><template v-for="(seg, i) in para.segs" :key="i"><Tooltip v-if="seg.entry" :content="entryToTip(seg.entry)" :grades="tipGrades">{{ seg.t }}</Tooltip><Tooltip v-else-if="seg.grade" :content="{ name: seg.t, grade: seg.grade }" :grades="tipGrades">{{ seg.t }}</Tooltip><span v-else-if="seg.color" :style="{ color: seg.color }">{{ seg.t }}</span><strong v-else-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></template></template><template v-else>{{ para.text }}</template><button v-if="ttsReady" type="button" class="tts-button" @click="speakTts(ttsId + ':' + pi, para.text)">{{ speakingId === ttsId + ':' + pi ? '停止' : '朗读' }}</button></p></template></template><template v-else>{{ block.text }}</template></div>
 
   <!-- 图鉴详情卡（[卡片] 块）：按注册表实时解析，未收录给体面空态 -->
   <div v-else-if="block.type === 'card'" class="tj-card block">

@@ -2,6 +2,7 @@
 import { expect, test } from 'bun:test';
 import { CORE_PROMPT } from '../src/wanshi/text/corePrompt';
 import { CORE_RULES, CORE_RULES_VERSION } from '../src/wanshi/text/coreRules';
+import { TRANSACTION_RULES } from '../src/wanshi/text/transactionRules';
 import { DIRECTOR_MANUAL } from '../src/wanshi/text/directorManual';
 import { COMPONENTS_BOOK } from '../src/wanshi/text/componentsBook';
 import { FALLBACK_PROMPT, fallbackPromptFor } from '../src/wanshi/text/fallbackPrompt';
@@ -15,7 +16,8 @@ test('v1.3.125 短版：合同版本仍 2.2.1，旧逐句写法已删，禁词�
   expect(CORE_RULES_VERSION).toBe('2.2.1');
   // 短版新措辞还在：底牌三条、账目异常只标待核、摘要字段固定、[境] 格式、行动来自欲望、感情、信念、习惯、缺陷、所知与处境。
   expect(CORE_RULES).toContain('底牌不得无意外泄');
-  expect(CORE_RULES).toContain('账目异常只标待核');
+  // 154：“账目异常只标待核”在钱物条里，已随交易记账规则抽到 TRANSACTION_RULES，按需加载。
+  expect(TRANSACTION_RULES).toContain('账目异常只标待核');
   expect(CORE_RULES).toContain('摘要字段固定');
   expect(CORE_RULES).toContain('[境] 阶位·阶段 :: 年岁/状态/突破');
   expect(CORE_RULES).toContain('行动来自其欲望、感情、信念、习惯、缺陷、所知与处境');
@@ -73,8 +75,10 @@ test('第一部分题材适配表在宪法里：开局现填，写进 [卷宗] �
 
 test('v1.3.125 短版：非修仙题材也用统一合同（短版章节名，括注以外无修仙词）', () => {
   const st = newGameState('wuxia');
-  const ctx = requestContext(st, false, 'A', '', '', []);
-  expect(ctx.required.contract).toContain('## 一、优先级与授权边界');
+  // 154：[货币] 声明行在 [账] 格式行里，已随交易记账规则按需加载；focus 带交易信号才出现。
+  const ctx = requestContext(st, false, 'A', '买一把剑', '', []);
+  // 162：中间 1/3 已换 v3，“## 一、优先级与授权边界”被 v3 的“## 08 优先级与授权”替换。
+  expect(ctx.required.contract).toContain('## 08 优先级与授权');
   expect(ctx.required.contract).toContain('## 二、每轮执行');
   expect(ctx.required.contract).toContain('[货币] 名字 :: 汇率与说明');
   const stripped = ctx.required.contract.replace(/（修仙局[^）]*）/g, '');

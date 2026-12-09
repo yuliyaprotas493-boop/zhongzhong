@@ -186,4 +186,4 @@ console.log('== 11. 注入区分六类事实与预算 ==');
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

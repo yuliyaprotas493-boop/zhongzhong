@@ -20,6 +20,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   // 内核诊断事件（events.ts 的 KernelEventType）
   'attempt-start', 'attempt-end', 'step-start', 'step-end',
   'tool-call', 'tool-result', 'budget-stop', 'plan-change', 'save',
+  'transient-purge',
   // DSH 五种产消息事件
   'system/message', 'developer/message', 'user/message', 'assistant/message', 'tool/result',
   // 请求信封

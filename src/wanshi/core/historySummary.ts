@@ -56,6 +56,37 @@ export function isLifeRoundPair(st: GameState, assistantIndex: number): boolean 
   return lifeStageOf(input);
 }
 
+/**
+ * 一轮 = 一条用户消息 + 紧跟的一条非空主持消息。轮次号从 1 开始按消息顺序数，
+ * 创角与人生都算（156 号按需还原的地址；与 isLifeRoundPair 同一对子口径，只是不滤阶段）。
+ * 主持消息为空或前一条不是用户消息时不成轮。
+ */
+export interface RoundPair { round: number; userIndex: number; assistantIndex: number; }
+
+/** 全部轮次（按轮次号升序）。 */
+export function roundPairs(st: GameState): RoundPair[] {
+  const pairs: RoundPair[] = [];
+  for (let i = 1; i < st.messages.length; i++) {
+    const assistant = st.messages[i];
+    const input = st.messages[i - 1];
+    if (!assistant || assistant.role !== 'assistant' || !assistant.content.trim()) continue;
+    if (!input || input.role !== 'user') continue;
+    pairs.push({ round: pairs.length + 1, userIndex: i - 1, assistantIndex: i });
+  }
+  return pairs;
+}
+
+/** 按轮次号取一轮；没有返回 null。 */
+export function roundPairByNumber(st: GameState, round: number): RoundPair | null {
+  if (!Number.isSafeInteger(round) || round < 1) return null;
+  return roundPairs(st).find(p => p.round === round) ?? null;
+}
+
+/** 某条主持消息是第几轮；不成轮返回 null。 */
+export function roundNumberOfAssistant(st: GameState, assistantIndex: number): number | null {
+  return roundPairs(st).find(p => p.assistantIndex === assistantIndex)?.round ?? null;
+}
+
 /** 本轮之后还有几轮完整人生戏。 */
 export function newerLifeRounds(st: GameState, assistantIndex: number): number {
   let count = 0;
@@ -162,18 +193,22 @@ export function coveredAssistantIndices(st: GameState): number[] {
 /**
  * 请求里注入的摘要行：新到旧排，超预算时 addTier 先取新的、舍旧的。
  * 只记选择的旧记录（v1）仍是一行原话；四项记录（v2）按决定/承诺/钩子/变化分行，缺失项不写。
+ * 每轮首行带「第N轮·」前缀（156 号按需还原的地址，模型照这个号调 read_history 点名）。
  */
 export function historySummaryLines(st: GameState): string[] {
   const lines: string[] = [];
+  const roundOf = new Map(roundPairs(st).map(p => [p.assistantIndex, p.round]));
   for (const index of coveredAssistantIndices(st)) {
     const record = (st.historySummaries as Record<number, HistorySummary>)[index];
+    const n = roundOf.get(index);
+    const prefix = n !== undefined ? `第${n}轮·` : '';
     if (record.promise || record.hook || record.change) {
-      lines.push(`决定：${record.line}`);
+      lines.push(`${prefix}决定：${record.line}`);
       if (record.promise) lines.push(`承诺：${record.promise}`);
       if (record.hook) lines.push(`钩子：${record.hook}`);
       if (record.change) lines.push(`变化：${record.change}`);
     } else {
-      lines.push(record.line);
+      lines.push(prefix + record.line);
     }
   }
   return lines;

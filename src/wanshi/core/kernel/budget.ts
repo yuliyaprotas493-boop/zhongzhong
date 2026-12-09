@@ -18,14 +18,11 @@ export type UsageDelta =
   | { kind: 'tool-result'; name: string; args: string; result: string };
 
 export interface BudgetConfig {
-  /** 单圈最多工具调用数，超了整批不执行。默认 10。 */
-  maxToolCallsPerStep?: number;
   /** 连续多少圈无进展就熔断。默认 3。 */
   maxNoProgressSteps?: number;
 }
 
 export const DEFAULT_BUDGET_CONFIG: Required<BudgetConfig> = {
-  maxToolCallsPerStep: Infinity,
   maxNoProgressSteps: 3,
 };
 
@@ -70,6 +67,10 @@ export function resolveStepResult(input: {
 
 export const BUDGET_REASON_TEXT: Record<BudgetReason, string> = {
   'no-progress': '连续多圈没有推进',
+  // P2-1：'tool-limit' 与 'cumulative' 没有运行时生产者（reserveTools 只记数、不设上限；
+  // CumulativeBudgetGate 用自己的 isStopped/checkStart），但文案被测试钉住
+  //（kernelCumulativeBudget.test.ts 断言 cumulative 文案，showThinking13111.test.ts
+  // 断言 engine.ts 里有 tool-limit 报错句），删了会破测试，故保留枚举与文案，只删死配置。
   'tool-limit': '本圈工具调用过多',
   'cumulative': '累计用量超预算',
 };
@@ -134,6 +135,8 @@ export class AttemptBudget {
     return CONTINUE;
   }
 
+  // P2-1：工具调用数只记数、不设上限（maxToolCallsPerStep 是死配置，已删；
+  // kernelEngine.test.ts 验收 7 与 v1.3.70 钉住：即使配了 10，超过 10 个调用仍执行、无圈数上限）。
   reserveTools(count: number, nowMs: number): Decision {
     this.toolCallsTotal += count;
     return CONTINUE;
@@ -210,7 +213,7 @@ export interface CumulativeBudgetConfig {
 // 我们这边：门是字符账，服务端 usage 只有 prompt/completion/total 三个 token 数，
 // 没有 budget-units 字段、也没有 cached 字段，所以三档来源——
 // ① budgetUnits（服务端不透明预算单位，有就直接用）；
-// ② token 回退（completion_tokens × sampling 权重 + 非缓存输入 × prefill 权重）；
+// ② token 回退（completion_tokens × sampling 权重 + 非缓存输入 × prefill 权重 + 缓存输入 × prefill 权重 × 缓存权重，P2-10）；
 // ③ 字数回退（无 usage 时 output 字数 × sampling 权重，任务口径）。
 // 响应侧与提示词侧进同一本账（Codex 也是一个 posted 总和）；hook 费另计，
 // 只进自己的 hookUsed，不进主账、不触发关门。
@@ -231,10 +234,14 @@ export interface ResponseUsageInput {
   hookUnits?: number;
 }
 
-/** 回退加权的两档权重（Codex 默认 sampling 1.0、prefill 1.0）。 */
+/** 回退加权的两档权重（Codex 默认 sampling 1.0、prefill 1.0）。
+ * P2-10：缓存命中 token 不再按 0 算——主流供应商对缓存命中仍按折扣计费（不是免费），
+ * cachedInputTokenWeight 是缓存输入相对非缓存输入的计费比（默认 0.1，即一折，Anthropic/OpenAI/DeepSeek
+ * 的缓存读折扣都是这个口径；供应商不同时由调用方按实际折扣传）。 */
 export interface ResponseUsageWeights {
   samplingTokenWeight?: number;
   prefillTokenWeight?: number;
+  cachedInputTokenWeight?: number;
 }
 
 /** 记账失败（非法用量值或溢出）：Codex UsageAccountingFailed 的移植。
@@ -271,11 +278,11 @@ function resolveResponseWeight(value: number | undefined, field: string): number
   return weight;
 }
 
-/** 提醒文本：一行事实（已用、剩余），不写建议以外的东西。 */
+/** 提醒文本：一行事实（已用、剩余），不写建议以外的东西；单位是相对单位，不是真实货币（P2-10）。 */
 export function cumulativeReminderText(level: CumulativeReminderLevel, usedChars: number, remainingChars: number): string {
   return level === 1
-    ? `用量提醒：本轮累计已用 ${usedChars} 字，剩余额度 ${remainingChars} 字。请精简正文与工具调用，优先写出正文。`
-    : `用量提醒：本轮累计已用 ${usedChars} 字，剩余额度不足两成（${remainingChars} 字）。请尽快收束，优先写出正文。`;
+    ? `用量提醒：本轮累计已用 ${usedChars} 字，剩余额度 ${remainingChars} 字（相对单位，非真实货币）。请精简正文与工具调用，优先写出正文。`
+    : `用量提醒：本轮累计已用 ${usedChars} 字，剩余额度不足两成（${remainingChars} 字，相对单位，非真实货币）。请尽快收束，优先写出正文。`;
 }
 
 export class CumulativeBudgetGate {
@@ -304,6 +311,8 @@ export class CumulativeBudgetGate {
     this.responseWeights = {
       samplingTokenWeight: resolveResponseWeight(config.responseWeights?.samplingTokenWeight, 'samplingTokenWeight'),
       prefillTokenWeight: resolveResponseWeight(config.responseWeights?.prefillTokenWeight, 'prefillTokenWeight'),
+      // P2-10：缓存权重默认 0.1（缓存读按一折计，不是免费）；未传时 resolveResponseWeight 的 1.0 默认值不适用，先给 0.1。
+      cachedInputTokenWeight: resolveResponseWeight(config.responseWeights?.cachedInputTokenWeight ?? 0.1, 'cachedInputTokenWeight'),
     };
   }
 
@@ -327,6 +336,9 @@ export class CumulativeBudgetGate {
     const prefillWeight = weights?.prefillTokenWeight !== undefined
       ? resolveResponseWeight(weights.prefillTokenWeight, 'prefillTokenWeight')
       : this.responseWeights.prefillTokenWeight;
+    const cachedInputWeight = weights?.cachedInputTokenWeight !== undefined
+      ? resolveResponseWeight(weights.cachedInputTokenWeight, 'cachedInputTokenWeight')
+      : this.responseWeights.cachedInputTokenWeight;
     const hookUnits = input.hookUnits ?? 0;
     if (!Number.isFinite(hookUnits) || hookUnits < 0) {
       throw new UsageAccountingError('hook 采样费必须是非负有限数。');
@@ -350,7 +362,10 @@ export class CumulativeBudgetGate {
         throw new UsageAccountingError('input_tokens 与 cached_input_tokens 必须是非负有限数。');
       }
       const nonCachedInput = Math.max(0, inputTokens - cachedInputTokens);
-      providerUnits = Math.max(0, input.outputTokens) * samplingWeight + nonCachedInput * prefillWeight;
+      // P2-10：缓存命中按折扣计（cached × prefill 权重 × 缓存权重，默认一折），不再按 0 算；
+      // 缓存是输入的子集，钳到 inputTokens——上游给的 cached 超过 input 时不按超出的部分多收。
+      const cachedInput = Math.min(Math.max(0, cachedInputTokens), inputTokens);
+      providerUnits = Math.max(0, input.outputTokens) * samplingWeight + nonCachedInput * prefillWeight + cachedInput * prefillWeight * cachedInputWeight;
       source = 'token-fallback';
     } else if (input.outputChars !== undefined) {
       if (!Number.isFinite(input.outputChars) || input.outputChars < 0) {

@@ -44,6 +44,6 @@ function main() {
   check('全部场景通过确定性门槛', failCount === 0);
 
   console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-  if (failCount > 0) process.exitCode = 1;
+  if (failCount > 0) throw new Error(failCount + ' 项断言失败');
 }
 main();

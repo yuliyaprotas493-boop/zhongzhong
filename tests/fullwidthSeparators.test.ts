@@ -90,4 +90,4 @@ console.log('== 3. 其余表单块全角分隔 ==');
 }
 
 console.log(`\n== 结果：${pass} 通过，${failCount} 失败 ==`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

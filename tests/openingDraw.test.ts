@@ -122,4 +122,4 @@ test('创角首个请求就看到底牌；不调工具只抽一次，重抽后�
 });
 
 console.log('pass=' + pass + ' fail=' + failCount);
-if (failCount > 0) process.exit(1);
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

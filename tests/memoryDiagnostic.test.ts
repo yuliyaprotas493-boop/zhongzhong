@@ -160,6 +160,6 @@ async function main() {
   }
 
   console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-  if (failCount > 0) process.exitCode = 1;
+  if (failCount > 0) throw new Error(failCount + ' 项断言失败');
 }
-main().catch(e => { console.error('测试执行异常：', e); process.exitCode = 1; });
+main().catch(e => { console.error('测试执行异常：', e); throw e; });

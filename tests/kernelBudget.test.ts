@@ -106,7 +106,8 @@ test('BudgetStopError 带原因', () => {
 });
 
 test('默认阈值：工具不限次数、3 圈熔断', () => {
-  expect(DEFAULT_BUDGET_CONFIG.maxToolCallsPerStep).toBe(Infinity);
+  // P2-1：maxToolCallsPerStep 是死配置，已删——默认里不再有该字段，即工具不限次数。
+  expect('maxToolCallsPerStep' in DEFAULT_BUDGET_CONFIG).toBe(false);
   expect(DEFAULT_BUDGET_CONFIG.maxNoProgressSteps).toBe(3);
   expect('stepWallMs' in DEFAULT_BUDGET_CONFIG).toBe(false);
 });

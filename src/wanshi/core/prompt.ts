@@ -1,5 +1,6 @@
 // 从 v59 移植：系统提示词组装与用户上下文
 import { CORE_PROMPT } from '../text/corePrompt';
+import { CORE_MIDDLE_V3 } from '../text/coreMiddleV3';
 import { CORE_RULES } from '../text/coreRules';
 import { BARE_RETRY_CONTRACT, FALLBACK_PROMPT, fallbackPromptFor, minimalContractFor, OPENING_CONTRACT } from '../text/fallbackPrompt';
 import { STORY_BOOK } from '../text/storyBook';
@@ -40,6 +41,8 @@ import { powerLines } from './powerTable';
 import { characterCoreRows, peekTujian } from './tujian';
 import { inspirationLines } from './inspiration';
 import { defaultCurrencyFor, ledgerMentionCurrencies, readLedgerAccount } from './ledger';
+import { withTransactionRules } from '../text/transactionRules';
+import { collectTransactionItemNames, detectTransactionSignal, transactionSignalInputFromState } from './transactionGate';
 
 export const COMPONENT_SECTIONS = ['输出协议', '界面适配', '图鉴注册', '导演合同参考手册'];
 export const PLOT_SECTIONS = Object.keys(STORY_PLOT);
@@ -169,6 +172,17 @@ export function buildToolInstructions(
   return lines.join('\n');
 }
 
+/** 162（2026-12-09）：系统提示词 contract 的中间 1/3 换 v3 纯摘录版（绽亲手改好）。
+    中间 1/3 按“无交易信号轮”的 contract（CORE_PROMPT + CORE_RULES + 工作流行）三等分定义，切点固定。
+    有交易信号时交易规则拼在 CORE_RULES 末尾，只 lengthen 尾部，不移动切点——否则切点右移会吞掉
+    紧贴其后的 P0 规则句（沉默守卫句、目标授权句）。baseLength 省略时默认用 contract 自身长度
+    （无交易信号轮与之一致）。v3 文本见 text/coreMiddleV3.ts，一字未改。 */
+export function replaceContractMiddleThird(contract: string, baseLength: number = contract.length): string {
+  const start = Math.floor(baseLength / 3);
+  const end = Math.floor((2 * baseLength) / 3);
+  return contract.slice(0, start) + '\n\n' + CORE_MIDDLE_V3 + '\n\n' + contract.slice(end);
+}
+
 export function requestContext(st: GameState, full: boolean, workflow: Workflow, focus: string, previous: string,
   worlds: { name: string; content: string; enabled: boolean }[], loreInput?: LoreInput, toolNames?: ReadonlySet<string>,
   directScopes?: readonly { name: string; scope: string }[],
@@ -179,9 +193,20 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
   priorityCount: number;
   styleDebug: { sampleIds: string[]; chars: number };
   ablation: AblationConfig;
+  txSignalHit: boolean;
   required: Record<string, string>;
   tiers: { key: string; heading: string; lines: string[]; max?: number }[];
 } {
+  // 154 交易记账规则按需加载（158：信号放函数入口算一次，E13 早返与主路径共用同一口径）：
+  // 本轮输入（玩家输入原文、focus、上轮正文）+ 待核对账目 + 在册物品名，按 105 判定表扫一遍；
+  // 有信号才把交易记账规则拼进合同，无信号的轮次不出现。模型现编出来的交易由 105 门控调用兜底，不归这一刀管。
+  const txSignal = detectTransactionSignal({
+    playerInput: playerInput ?? focus.split('\n')[0] ?? '',
+    contextText: [focus, previous].filter(Boolean).join('\n'),
+    ledgerText: (st.ledger?.pending ?? []).filter(entry => !entry.closedBy)
+      .map(entry => `${entry.reason} ${entry.raw}`).join('\n'),
+    itemNames: collectTransactionItemNames(st),
+  });
   // 078b-3 E13：极简 + 结算时，系统提示词就是 buildMinimalSystem 的 E13 五部分结构
   //（#05 是 E13_PROTOCOL，含 [报]、不含 [账][状][背包][关系][境][角色][卷宗][时] 的格式要求），
   // 不走完整合同组装。生产此前从不发 E13 提示词（ablation.minimal 无人读、引擎也不传 ablation），
@@ -194,6 +219,7 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
       priorityCount: 0,
       styleDebug: { sampleIds: [], chars: 0 },
       ablation,
+      txSignalHit: txSignal.hit,
       required: { contract: buildMinimalSystem(st, priorProse, inputText, ablation) },
       tiers: [],
     };
@@ -258,15 +284,22 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
     ...[fallbackEvents?.related[0] ?? fallbackEvents?.recent[0] ?? fallbackEvents?.archive[0]].filter(Boolean).map(line => '事件证据：' + line),
     ...books.slice(0, 6).map(([name, content]) => `【${name}节选】${content.slice(0, 240)}`),
   ].join('\n') : '';
+  // 162：中间 1/3 的切点按无交易信号轮的 contract 定（固定）；有信号时交易规则拼在 CORE_RULES 末尾，
+  // 只 lengthen 尾部，切点不动，P0 沉默守卫句等不被吞掉。
+  const workflowLine = local
+    ? '【工作流 B】只有「本地预取」实际覆盖当前待确认的事实时，才免重复核对；没有覆盖、命中含糊、资料截断或与卷宗冲突，先补查。普通推进无真实状态变化，不登记。'
+    : '【工作流 A】正文前先核对事实，落笔前登记本轮已确定、有记录价值的事实。';
+  const coreRulesText = coreRulesFor(ablation);
+  const contractBaseLength = CORE_PROMPT.length + 2 + coreRulesText.length + 2 + workflowLine.length;
   return {
     priorityCount: 11,
     // v1.3.132 消融：E0 时 contract 走 129 版选项节（coreRulesFor），full 路径走 fallbackPromptFor 的变体。
     styleDebug: { sampleIds: styleTier.sampleIds, chars: styleTier.chars },
     ablation,
+    txSignalHit: txSignal.hit,
     required: {
-      contract: (full ? fallbackPromptFor(xianxia, ablation) : [CORE_PROMPT, coreRulesFor(ablation),
-        local ? '【工作流 B】只有「本地预取」实际覆盖当前待确认的事实时，才免重复核对；没有覆盖、命中含糊、资料截断或与卷宗冲突，先补查。普通推进无真实状态变化，不登记。'
-          : '【工作流 A】正文前先核对事实，落笔前登记本轮已确定、有记录价值的事实。'].join('\n\n')),
+      // 162：非 full 路径的 contract 中间 1/3 换 v3（动态三分法，切点按无信号轮定）；full 路径走 fallback 短合同，不动。
+      contract: (full ? withTransactionRules(fallbackPromptFor(xianxia, ablation), txSignal.hit) : replaceContractMiddleThird([CORE_PROMPT, withTransactionRules(coreRulesText, txSignal.hit), workflowLine].join('\n\n'), contractBaseLength)),
       // 题材规则单独立段（与 contract 用 '\n\n' 拼回即原合同文本；组装顺序不变）。
       // v1.3.132 消融：E0 时仙侠 rules 首句回 129 版“每章都要有修仙的进展”。
       genreRules: genreRulesFor(genre.rules, ablation),
@@ -369,7 +402,9 @@ export const PROMPT_BUDGETS = {
   corePromptWarn: 3000, worldTotal: 5000, worldItem: 4000,
   rules: 10000, chronicle: 4000, event: 4000, fact: 3000,
 } as const;
-export const PROMPT_TOTAL_BUDGET = 32000; // v2.0（2026-12-02）：统一合同比修仙版长约 3.3K 字，28K 不够用；仍远低于每轮上限（四档 35,000 / 50,000 / 80,000 / 100,000）。
+export const PROMPT_TOTAL_BUDGET = 35000; // v2.0（2026-12-02）：统一合同比修仙版长约 3.3K 字，28K 不够用；仍远低于每轮上限（四档 35,000 / 50,000 / 80,000 / 100,000）。
+// P2-9（2026-12-09）：32K → 35K。底子提示词自 12-02 后长了（R18 v35 + 贴近意识旁白/进行感/情绪体验优先/推进与描写取舍四段），
+// 全量规则轮实测 33,527 字，32K 已装不下；35K 仍是最低一档每轮上限，不是放宽上限本身。想降回去得先缩提示词，别只改数字。
 export function estimateChars(s: string): number { return s.length; }
 const HIGH_PRIORITY_RULE_SECTIONS = ['主持总则', '行动选择', '总责', '卷宗心法', '叙事调度', '输出协议'];
 function clipByParagraph(text: string, max: number): { text: string; clipped: boolean } {
@@ -594,10 +629,22 @@ export function buildSystemPrompt(st: GameState, worlds: { name: string; content
     return [...Object.values(context.required), ...context.tiers.filter(tier => tier.lines.length).map(tier => [tier.heading, ...tier.lines].join('\n'))].filter(Boolean).join('\n\n');
   }
   const { worldParts, rulesHeader, keptRules, report } = budgetPromptPrelude(st, worlds);
-  let sc = CORE_PROMPT;
+  // 154 交易记账规则按需加载（与 requestContext 同一口径；本函数是旧组装入口，测试与兼容用，
+  // 生产由 engine.ts 经 requestContext 组装）。
+  // 162：contract 只指 CORE_PROMPT + CORE_RULES 核心（与 requestContext 的 contract 同一口径；
+  // 世界设定与已载入规则在 requestContext 里是独立 tiers，不在 contract 内，这里同样不进替换范围）。
+  // 切点按无交易信号轮的 core 定（固定），交易规则拼在 CORE_RULES 末尾只 lengthen 尾部，不移动切点。
+  // 替换后世界/规则段接在 v3 与后 1/3 之间（原 CORE_PROMPT/CORE_RULES 交界处），内容与顺序不变。
+  const txRulesText = withTransactionRules(CORE_RULES, detectTransactionSignal(transactionSignalInputFromState(st)).hit);
+  const baseCoreLength = CORE_PROMPT.length + 2 + CORE_RULES.length;
+  const fullCore = CORE_PROMPT + '\n\n' + txRulesText;
+  const replacedCore = replaceContractMiddleThird(fullCore, baseCoreLength);
+  const coreStart = Math.floor(baseCoreLength / 3);
+  const v3End = coreStart + 2 + CORE_MIDDLE_V3.length; // v3 块末尾（后 1/3 之前）
+  let sc = replacedCore.slice(0, v3End);
   if (worldParts.length) sc += '\n\n# 世界设定（玩家自定义；与本宪法冲突时，以启用的设定为准）\n' + worldParts.join('\n\n');
   if (keptRules.length) sc += '\n\n' + rulesHeader + '\n' + keptRules.join('\n\n');
-  sc += '\n\n' + CORE_RULES;
+  sc += replacedCore.slice(v3End);
   if (st.phase === 'character') sc += '\n\n' + CREATION_RULES;
   const chapter = chapterContext(st);
   if (chapter) sc += '\n\n' + chapter;

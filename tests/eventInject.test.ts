@@ -90,7 +90,7 @@ console.log('== 4. 普通事件数量限制 ==');
 console.log('== 5. 事件为空时的兼容 ==');
 {
   const empty = buildSystemPrompt(newGameState(), []);
-  check('5a 无 eventLog 字段（旧档/新档）→ 无事件区且不崩', !empty.includes('# 剧情事件') && empty.includes('系统提示词'));
+  check('5a 无 eventLog 字段（旧档/新档）→ 无事件区且不崩', !empty.includes('# 剧情事件') && empty.includes('妄想目标'));
   const blank = newGameState();
   blank.eventLog = { events: [] };
   check('5b 空事件表 → 无事件区', !eventSection(buildSystemPrompt(blank, [])).section);
@@ -183,4 +183,4 @@ console.log('== 10. 队列整体回归：记录→存档→下一轮注入 ==');
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

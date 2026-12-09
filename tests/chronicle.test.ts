@@ -130,4 +130,4 @@ console.log('== 6. 索引条数上限 ==');
 }
 
 console.log('\n结果：' + pass + ' 通过，' + failCount + ' 失败');
-if (failCount) process.exit(1);
+if (failCount) throw new Error(failCount + ' 项断言失败');

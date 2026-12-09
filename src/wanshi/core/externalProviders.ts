@@ -5,7 +5,7 @@
 // 联网取数要走画图接口那种“先回执、异步再跑”的路子，到时再接，不在这里硬塞 fetch。
 import { EXTERNAL_PROVIDERS_KEY } from '../text/storageKeys';
 
-export type ExternalCapability = 'search' | 'readLink';
+export type ExternalCapability = 'search' | 'readLink' | 'tts';
 export type ExternalProviderId = 'none' | 'deepseek' | 'own';
 
 export const EXTERNAL_PROVIDERS: ReadonlyArray<{ id: ExternalProviderId; label: string }> = [
@@ -14,9 +14,9 @@ export const EXTERNAL_PROVIDERS: ReadonlyArray<{ id: ExternalProviderId; label: 
   { id: 'own', label: '自研' },
 ];
 
-export interface ExternalProviderChoice { search: ExternalProviderId; readLink: ExternalProviderId; }
+export interface ExternalProviderChoice { search: ExternalProviderId; readLink: ExternalProviderId; tts: ExternalProviderId; }
 
-export const DEFAULT_EXTERNAL_PROVIDERS: ExternalProviderChoice = { search: 'none', readLink: 'none' };
+export const DEFAULT_EXTERNAL_PROVIDERS: ExternalProviderChoice = { search: 'none', readLink: 'none', tts: 'none' };
 
 export function externalProviderLabel(id: ExternalProviderId): string {
   return EXTERNAL_PROVIDERS.find((p) => p.id === id)?.label ?? '未接入';
@@ -34,6 +34,7 @@ export function getExternalProviders(): ExternalProviderChoice {
     return {
       search: isProviderId(parsed.search) ? parsed.search : 'none',
       readLink: isProviderId(parsed.readLink) ? parsed.readLink : 'none',
+      tts: isProviderId(parsed.tts) ? parsed.tts : 'none',
     };
   } catch { return { ...DEFAULT_EXTERNAL_PROVIDERS }; }
 }

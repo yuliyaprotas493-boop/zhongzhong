@@ -47,8 +47,9 @@ test('关闭或非人生阶段保留传入合同', () => {
 
 test('引擎在现有自动切换之后、E13 恢复之前应用开关', async () => {
   const source = await Bun.file('src/wanshi/core/engine.ts').text();
-  const retry = source.indexOf('if (isRetry) context.required.contract = BARE_RETRY_CONTRACT;');
-  const opening = source.indexOf("if (!isRetry && useTools && st.phase === 'life' && completedLifeRounds(st) === 0) context.required.contract = OPENING_CONTRACT;");
+  // 158：三处换合同都按信号拼回交易记账规则，顺序断言跟新写法。
+  const retry = source.indexOf('if (isRetry) context.required.contract = withTransactionRules(BARE_RETRY_CONTRACT, context.txSignalHit);');
+  const opening = source.indexOf("if (!isRetry && useTools && st.phase === 'life' && completedLifeRounds(st) === 0) context.required.contract = withTransactionRules(OPENING_CONTRACT, context.txSignalHit);");
   const setting = source.indexOf("if (isMinimalModeEnabled() && useTools && st.phase === 'life')");
   const e13 = source.indexOf('if (e13) context.required.contract = e13Contract;');
   expect(retry).toBeGreaterThan(-1);

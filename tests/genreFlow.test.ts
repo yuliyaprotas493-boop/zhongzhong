@@ -29,7 +29,8 @@ for (const genre of Object.values(GENRES).filter(genre => !selectedIds || select
       state.openingDraws = [opening.name];
       const responses = [new Response(null, { status: 400 }), sse('先留下姓名。\n[输入] 姓名 :: 你的名字\n[定] 落笔定命'),
         sse('[章] 1 :: 一封书\n局中人将信推到案边。\n[角色] 姓名 :: 苏青\n[选] 询问 :: 先问清来路'),
-        sse('苏青只问来路。来人把抄件收回袖中，答是昨晚送到的。\n[卷宗] 大事记 :: 苏青已问清信件送达时间。')];
+        sse('苏青只问来路。来人把抄件收回袖中，答是昨晚送到的。\n[卷宗] 大事记 :: 苏青已问清信件送达时间。'),
+        sse('苏青付了五十灵石，买下那把剑。\n[选] 离开 :: 先离开坊市')];
       const requests: { tools?: { function: { name: string } }[]; messages: { content: string }[] }[] = [];
       mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
         requests.push(JSON.parse(String(init.body)));
@@ -60,13 +61,33 @@ for (const genre of Object.values(GENRES).filter(genre => !selectedIds || select
       assert.ok((await turn('姓名：苏青')).some(block => block.type === 'choices'));
       await turn('询问', true);
       assert.equal(readChapters(state).chapters[0].title, '一封书');
+      // 154：再走一轮交易（“买一把剑”带交易信号），[账] 格式行只在这一轮出现。
+      await turn('买一把剑');
       assert.equal(requests[1].tools, undefined);
       for (const request of requests) assert.ok(request.messages[0].content.includes(genre.rules));
       assert.ok(requests[1].messages[0].content.includes(opening.text));
       if (genre.id !== 'xianxia') {
         // 统一合同里的修仙专属写法只留在“（修仙局：……）”括注里，括注以外不许出现修仙词
         for (const request of requests) assert.doesNotMatch(request.messages[0].content.replace(/（修仙局[^）]*）/g, ''), /自由修仙导演合同|起始灵石|境界战力|测灵台/);
-        for (const request of requests) assert.match(request.messages[0].content, /\[货币\] 名字 :: 汇率与说明/);
+        // 154：[货币] 声明行在 [账] 格式行里，随交易记账规则按需加载。
+        // 走完整门控合同的轮次：无交易信号的不出现（index 0 创角首试、index 3 选择轮），
+        // 有交易信号的出现（最后一轮交易轮）。
+        // 158：三份合同的 [账] 行已拆出按需加载，无信号的轮次不再带 [账] 行——
+        // index 1（创角 400 后的无工具降级轮，走 FALLBACK_PROMPT）不再带 [货币] 行，
+        // 因为 FALLBACK 里 [货币] 的两处出处都在被删的 [账] 行里；
+        // index 2（人生首轮，走 OPENING_CONTRACT）仍带 [货币] 行，
+        // 那是独立的货币声明行（不是账行，openingContract13124 锁着它），与 [账] 按需加载无关。
+        assert.doesNotMatch(requests[0].messages[0].content, /\[货币\] 名字 :: 汇率与说明/);
+        assert.doesNotMatch(requests[1].messages[0].content, /\[货币\] 名字 :: 汇率与说明/);
+        assert.ok(requests[1].messages[0].content.includes('# 本轮无工具'));
+        assert.match(requests[2].messages[0].content, /\[货币\] 名字 :: 汇率与说明/);
+        assert.ok(requests[2].messages[0].content.includes('写本局第 1 章正文'));
+        assert.doesNotMatch(requests[3].messages[0].content, /\[货币\] 名字 :: 汇率与说明/);
+        assert.match(requests[requests.length - 1].messages[0].content, /\[货币\] 名字 :: 汇率与说明/);
+        // 158：无信号的降级/首轮不带 [账] 格式行，有交易信号的交易轮带完整的 154 [账] 行。
+        assert.doesNotMatch(requests[1].messages[0].content, /\[账\] @操作号/);
+        assert.doesNotMatch(requests[2].messages[0].content, /\[账\] @操作号/);
+        assert.match(requests[requests.length - 1].messages[0].content, /\[账\] @操作号 类型 金额 币种 :: 依据/);
         assert.ok(creationRequest(genre.id).includes(genre.fields.join('、')));
         if (genre.id === 'wuxia' || genre.id === 'palace') assert.doesNotMatch(creationRequest(genre.id), /灵根|灵石|宗门/);
         if (genre.id === 'wuxia' || genre.id === 'palace') assert.doesNotMatch(CORE_RULES, /灵石/);

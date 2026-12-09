@@ -232,3 +232,24 @@ export function resumeTurnOptions(record: SuspendedTurn): {
     unclaimedInputs: [...record.unclaimedInputs],
   };
 }
+
+/**
+ * P1-1：启动时按“当前槽有没有挂起记录”决定要不要接回挂起轮。
+ * 这段判定必须在异步 boot 完成、state 与当前槽都就位之后调用；
+ * 旧接线在 onMounted 里同步读 state.messages，bootSaves 还没回来，恒判 false。
+ * 返回是否真的发起了恢复，供启动流程与测试断言（同一槽只接一次）。
+ */
+export interface SuspendedTurnResumer<TState> {
+  resumeSuspendedTurn(state: TState, slotId: string): unknown;
+}
+
+export function resumeSuspendedTurnForSlot<TState>(
+  engine: SuspendedTurnResumer<TState>,
+  state: TState,
+  slotId: string | undefined,
+  record: SuspendedTurn | null = loadSuspendedTurn(),
+): boolean {
+  if (!slotId || !record || record.slotId !== slotId) return false;
+  void engine.resumeSuspendedTurn(state, slotId);
+  return true;
+}

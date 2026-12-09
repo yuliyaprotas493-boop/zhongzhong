@@ -77,9 +77,9 @@ console.log('== 2. 两种模式共用导演合同 ==');
 {
   const st = seed();
   const system = buildSystemPrompt(st, []);
-  check('2a 旧规则仍在，导演合同优先', system.includes('## 主持总则内容') && system.includes('优先级（冲突时按序裁）'));
-  check('2b 两种系统提示都有导演合同，工具模式节已随 v2.1 删掉', system.includes('导演合同正文')
-    && FALLBACK_PROMPT.includes('导演合同正文') && !system.includes('# 本轮工具模式') && !FALLBACK_PROMPT.includes('# 本轮工具模式'));
+  check('2a 旧规则仍在，导演合同优先', system.includes('## 主持总则内容') && system.includes('冲突裁决'));
+  check('2b 两种系统提示都有导演合同，工具模式节已随 v2.1 删掉', system.includes('妄想目标')
+    && FALLBACK_PROMPT.includes('妄想目标') && !system.includes('# 本轮工具模式') && !FALLBACK_PROMPT.includes('# 本轮工具模式'));
 }
 
 async function main() {
@@ -91,7 +91,8 @@ console.log('== 3. engine.send 正常模式：卷宗/事件/规则/工具 ==');
   await engine.send(st, '继续');
   check('3a 1 次 HTTP 调用且带 tools', calls.length === 1 && Array.isArray(calls[0].body.tools), calls.length);
   const sys = calls[0].body.messages[0].content;
-  check('3b system 以宪法开头', sys.startsWith(CORE_PROMPT));
+  // 162：中间 1/3 已换 v3，system 以宪法前 1/3 开头，不再是全文。
+  check('3b system 以宪法前 1/3 开头（中间 1/3 已换 v3）', sys.startsWith(CORE_PROMPT.slice(0, Math.floor(CORE_PROMPT.length / 3))));
   check('3c 注入卷宗', sys.includes('# 剧情卷宗') && sys.includes('赵继安：剑修'));
   check('3d 注入事件', sys.includes('# 剧情事件') && sys.includes('与赵继安约定护送药材'));
   check('3e 注入已载入规则', sys.includes('# 已载入规则'));
@@ -108,8 +109,9 @@ console.log('== 4. engine.send fallback 模式（首轮 400 → 无工具重试�
   check('4a 400 后无工具重试（共 2 次 HTTP）', httpCalls === 2 && calls.length === 2, httpCalls);
   check('4b 首轮带 tools、次轮不带（不伪装工具能力）', Array.isArray(calls[0].body.tools) && calls[1].body.tools === undefined);
   const sys = calls[1].body.messages[0].content;
-  // FALLBACK_PROMPT 内嵌宪法全文（开头与 CORE_PROMPT 相同）——验证「用的是 fallback 全文手册路径」应比对整体构成，而非字符前缀
-  check('4c system = FALLBACK_PROMPT + 记忆上下文（而非 buildSystemPrompt 路径）', sys.startsWith(FALLBACK_PROMPT) && sys !== buildSystemPrompt(st, []));
+  // P2-9：生产降级合同是 fallbackPromptFor(FALLBACK_PROMPT)（中段有替换）+ 交易规则，整体不等于 FALLBACK_PROMPT，
+  // 字符前缀比对已失效；改按构成比对——降级系统含无工具合同首行，且与正常组装路径不同。
+  check('4c system = FALLBACK_PROMPT + 记忆上下文（而非 buildSystemPrompt 路径）', sys.includes('# 本轮无工具') && sys !== buildSystemPrompt(st, []));
   check('4d fallback 注入卷宗', sys.includes('# 剧情卷宗') && sys.includes('赵继安：剑修'));
   check('4e fallback 注入事件', sys.includes('# 剧情事件') && sys.includes('与赵继安约定护送药材'));
   check('4f fallback 不注入已载入规则（内嵌手册，避免重复）', !sys.includes('# 已载入规则'));
@@ -193,7 +195,7 @@ console.log('== 7. 两种模式记忆区一致性 ==');
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');
 }
 
-main().catch(e => { console.error('测试执行异常：', e); process.exitCode = 1; });
+main().catch(e => { console.error('测试执行异常：', e); throw e; });

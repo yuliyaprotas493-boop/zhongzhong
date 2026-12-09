@@ -2,14 +2,20 @@
 // 运行：npx esbuild tests/saveIo.test.ts --bundle --platform=node --format=cjs --outfile=<临时文件> && node <临时文件>
 import { parseImportText, importToNewSlot } from '../src/wanshi/core/saveIo';
 import { loadSaves, getSaves } from '../src/wanshi/core/storage';
+import { settleTurn } from '../src/wanshi/core/settlement';
+import { BlockParser, newCtx } from '../src/wanshi/protocol/parser';
+import type { GameState } from '../src/wanshi/types';
 
 /* —— localStorage 内存 mock（须在任何存储调用前就位） —— */
 const mem = new Map<string, string>();
 let failWrites = false;
+/* P2-6：记存档键的写盘次数，导入成功应只写一次。 */
+let savesWrites = 0;
 (globalThis as unknown as Record<string, unknown>).localStorage = {
   getItem: (k: string) => (mem.has(k) ? (mem.get(k) as string) : null),
   setItem: (k: string, v: string) => {
     if (failWrites) throw new Error('QuotaExceeded');
+    if (k === 'wanshi.saves.v1') savesWrites++;
     mem.set(String(k), String(v));
   },
   removeItem: (k: string) => { mem.delete(String(k)); },
@@ -162,6 +168,31 @@ console.log('== 10. 旧字段缺失时的兼容处理 ==');
   check('10c tujian 由迁移补齐为对象', !!(st?.tujian as Record<string, unknown>)?.ladders);
   check('10d A02 字段缺省不伪造', st?.cultivation === undefined && st?.ledger?.entries?.length === 0, { cul: st?.cultivation, ledger: st?.ledger });
   check('10e 缺 step 补 0 并告警', (st?.step === 0) && r.warnings.some(w => w.includes('step')), r.warnings);
+  // P0-1 回归：旧档缺 chronicle 必须迁移成空对象而不是 null 哨兵，
+  // 否则首个 [卷宗]/[报] 行会直接抛 TypeError，整档永久卡死。
+  check('10f 缺 chronicle 迁移为空对象而非 null', !!st?.chronicle && typeof st.chronicle === 'object' && !Array.isArray(st.chronicle), st?.chronicle);
+  {
+    const gs = st as unknown as GameState;
+    let parseErr = '';
+    try { new BlockParser(newCtx(gs)).push('[卷宗] 大事记 :: 旧档卷宗可写\n', true); }
+    catch (e) { parseErr = String(e); }
+    check('10g 缺 chronicle 的旧档解析 [卷宗] 不抛且写入空对象', !parseErr && gs.chronicle['大事记'] === '旧档卷宗可写', parseErr || gs.chronicle);
+    let settleErr = '';
+    let settled = false;
+    try { settled = settleTurn(gs, '[报]\n决定|前往山门', { turn: 1 }).candidate.chronicle['大事记']?.includes('决定') === true; }
+    catch (e) { settleErr = String(e); }
+    check('10h 缺 chronicle 的旧档结算 [报] 不抛且写入大事记', !settleErr && settled, settleErr);
+  }
+}
+
+console.log('== 11. P2-6：导入成功只写盘一次（空槽不先落盘） ==');
+{
+  const r = parseImportText(JSON.stringify(envelope(validState())));
+  const before = savesWrites;
+  const a = await importToNewSlot(r, 'P2-6写盘计数');
+  check('11a 导入成功', a.ok && !!a.slot, a.error);
+  check('11b 存档键只写一次（原为 3 次：空槽 + 填好 + 回滚）', savesWrites - before === 1, { before, after: savesWrites });
+  check('11c 写盘内容就是带状态的新槽、不是 state:null 空槽', (JSON.parse(mem.get('wanshi.saves.v1') || '{}').slots as { state: unknown }[]).some(s => s.state !== null));
 }
 
 console.log('== 附：v59 全量档 settings/worlds 识别 ==');
@@ -178,5 +209,5 @@ console.log('== 附：v59 全量档 settings/worlds 识别 ==');
 main().then(() => {
   console.log(`
 结果：通过 ${pass}，失败 ${failCount}`);
-  if (failCount > 0) process.exitCode = 1;
+  if (failCount > 0) throw new Error(failCount + ' 项断言失败');
 });

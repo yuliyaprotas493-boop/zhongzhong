@@ -11,6 +11,7 @@ import SavesPage from './pages/SavesPage.vue';
 import { soundEnabled, toggleSound } from '../core/sound';
 import { getCompactionThreshold, setCompactionThreshold, type CompactionThreshold } from '../core/compactionSettings';
 import { EXTERNAL_PROVIDERS, externalProviderLabel, getExternalProviders, setExternalProvider, type ExternalCapability, type ExternalProviderId } from '../core/externalProviders';
+import { ttsKey, ttsVoice, ttsReady, setTtsKey, setTtsVoice, refreshTtsReady } from '../core/tts';
 import { isSuspendResumeEnabled, setSuspendResumeEnabled } from '../core/kernel/turnSuspension';
 import { isMinimalModeEnabled, setMinimalModeEnabled } from '../core/minimalMode';
 import { isSettlementExperimentEnabled, setSettlementExperimentEnabled } from '../core/ablation';
@@ -25,11 +26,12 @@ import {
   isPresetApiProfile, presetOwnModel, presetOwnModelId,
   KNOWN_MODEL_CONTEXT_WINDOWS,
   loadWorlds, getWorlds, addWorld, removeWorld, toggleWorld, type ApiProfile, type ApiModel, type ThinkingStrength,
+  isSavesCorrupt, getSavesCorruptBackup, CORRUPT_SAVES_KEY,
 } from '../core/storage';
 import { requestTextLimit, type BudgetMode } from '../core/requestBudget';
 import { endpoint, modelsEndpoint } from '../core/prompt';
 
-const props = defineProps<{ open: boolean; startPage?: 'root' | 'api' | 'model' | 'world' | 'save' | 'theme' | 'about'; streaming: boolean; state: GameState; theme: Theme; background: Background; backgroundBlur: number }>();
+const props = defineProps<{ open: boolean; startPage?: 'root' | 'api' | 'model' | 'world' | 'save' | 'theme' | 'about' | 'external'; streaming: boolean; state: GameState; theme: Theme; background: Background; backgroundBlur: number }>();
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'notice', text: string): void;
@@ -49,6 +51,18 @@ const viewport = ref<HTMLElement | null>(null);
 const track = ref<HTMLElement | null>(null);
 const apis = shallowRef({ ...getApis() });
 const imageApis = shallowRef(getApis(true));
+/** P1-5：存档损坏保护态——启动时读档失败即为真，整个会话不再变；备份在 CORRUPT_SAVES_KEY 下。 */
+const savesCorrupt = isSavesCorrupt();
+function downloadCorruptBackup() {
+  const raw = getSavesCorruptBackup();
+  if (!raw) { emit('notice', '没有损坏存档备份可下载。'); return; }
+  const blob = new Blob([raw], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'wanshi-saves-corrupt-backup.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 const worlds = shallowRef({ ...getWorlds() });
 const compactionThreshold = ref(getCompactionThreshold());
 const compactionFocusDraft = ref('');
@@ -87,10 +101,12 @@ const externalValue = computed(() => {
     const provider = externalProviders.value[key];
     return provider === 'none' ? null : `${label}：${externalProviderLabel(provider)}（未配置）`;
   }).filter((part): part is string => part !== null);
+  if (externalProviders.value.tts !== 'none') parts.push(`朗读：${externalProviderLabel(externalProviders.value.tts)}${ttsReady.value ? '' : '（未配置）'}`);
   return parts.length ? parts.join(' · ') : '未接入';
 });
 function chooseExternalProvider(capability: ExternalCapability, provider: ExternalProviderId) {
   externalProviders.value = setExternalProvider(capability, provider);
+  if (capability === 'tts') refreshTtsReady();
 }
 const auditMode = ref(readDirectorAuditMode());
 const auditSummary = computed(() => auditMode.value === 'observe' ? '观察中' : '已关闭');
@@ -915,6 +931,9 @@ async function addFiles(input: HTMLInputElement) {
             </header>
             <div class="settings-body">
               <template v-if="page === 'root'">
+                <div v-if="savesCorrupt" class="sd-corrupt-notice" role="alert">存档读不出来，已停止写入，请先导出/备份。损坏的原始存档已另存为 {{ CORRUPT_SAVES_KEY }}，别删它，修好前不要新建存档覆盖。
+                  <button type="button" @click="downloadCorruptBackup">下载损坏存档备份</button>
+                </div>
                 <div class="sd-group">
                   <div class="sd-group-title">接口与界面</div>
                   <button v-for="row in rootRows" :key="row.page" type="button" class="sd-row" @click="push(row.page)">
@@ -1016,6 +1035,17 @@ async function addFiles(input: HTMLInputElement) {
                   <button v-for="provider in EXTERNAL_PROVIDERS" :key="provider.id" type="button" class="sd-row" :aria-pressed="externalProviders.readLink === provider.id" @click="chooseExternalProvider('readLink', provider.id)">
                     <span class="sd-name">{{ provider.label }}</span><span v-if="provider.id !== 'none'" class="sd-value">未配置</span><Check v-if="externalProviders.readLink === provider.id" class="sd-arrow" aria-hidden="true" />
                   </button>
+                </div>
+                <div class="sd-group">
+                  <div class="sd-group-title">朗读</div>
+                  <button v-for="provider in EXTERNAL_PROVIDERS" :key="provider.id" type="button" class="sd-row" :aria-pressed="externalProviders.tts === provider.id" @click="chooseExternalProvider('tts', provider.id)">
+                    <span class="sd-name">{{ provider.label }}</span><span v-if="provider.id === 'own' || (provider.id === 'deepseek' && !ttsReady)" class="sd-value">未配置</span><Check v-if="externalProviders.tts === provider.id" class="sd-arrow" aria-hidden="true" />
+                  </button>
+                  <label v-if="externalProviders.tts === 'deepseek'" class="sd-row"><span class="sd-name">DeepSeek API Key</span><input type="password" autocomplete="off" :value="ttsKey" @input="setTtsKey(($event.target as HTMLInputElement).value)" /></label>
+                </div>
+                <div v-if="ttsReady" class="sd-group">
+                  <div class="sd-group-title">朗读音色</div>
+                  <button v-for="voice in (['stella', 'tide'] as const)" :key="voice" type="button" class="sd-row" :aria-pressed="ttsVoice === voice" @click="setTtsVoice(voice)"><span class="sd-name">{{ voice }}（{{ voice === 'stella' ? '女声' : '男声' }}）</span><Check v-if="ttsVoice === voice" class="sd-arrow" aria-hidden="true" /></button>
                 </div>
               </template>
 

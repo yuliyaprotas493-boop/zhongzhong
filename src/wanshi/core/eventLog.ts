@@ -128,7 +128,6 @@ export function normalizeEvent(raw: unknown): GameEvent | null {
     source,
     ...(activeRequest ? { reqId: activeRequest } : {}),
     ...(typeof o.revises === 'string' && o.revises.trim() ? { revises: o.revises.trim() } : {}),
-    ...(o.at !== undefined && typeof o.at === 'number' ? { at: o.at } : {}),
   };
 }
 

@@ -63,7 +63,9 @@ async function main() {
   }
 
   /* ============ 二、旧单档迁移的已知缺陷取证（Q6：persist 失败仍删旧键） ============ */
-  console.log('== 二、迁移缺陷取证（readonly 模式，不修复，固化证据） ==');
+  // P2-9（2026-12-09）：Q6 缺陷已不存在——loadSaves 只在 persist 成功后才删旧键（storage.ts:126），
+  // readonly 下旧键保留、重载不丢旧档；本节改断言为“缺陷已修”的验证，不再固化缺陷证据。
+  console.log('== 二、迁移缺陷已修验证（readonly 模式，persist 失败不删旧键） ==');
   {
     resetBacking();
     backing.set(KEY.save, JSON.stringify(fullState()));
@@ -72,8 +74,8 @@ async function main() {
     const legacyStillThere = backing.has(KEY.save);
     const memHasSlot = getSaves().slots.length === 1;
     mode = 'ok';
-    check('2a 【缺陷证据】persist 失败时内存态迁移成功', memHasSlot);
-    check('2b 【缺陷证据】旧键已被删除（半失效环境下重载即丢旧档）', !legacyStillThere, { legacyStillThere });
+    check('2a persist 失败时内存态迁移成功', memHasSlot);
+    check('2b 旧键保留（persist 失败时不删旧键，重载不丢旧档）', legacyStillThere, { legacyStillThere });
     resetBacking();
   }
 
@@ -158,7 +160,7 @@ async function main() {
   }
 
   console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-  if (failCount > 0) process.exitCode = 1;
+  if (failCount > 0) throw new Error(failCount + ' 项断言失败');
 }
 
-main().catch(e => { console.error('测试执行异常：', e); process.exitCode = 1; });
+main().catch(e => { console.error('测试执行异常：', e); throw e; });

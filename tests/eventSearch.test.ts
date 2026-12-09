@@ -200,4 +200,4 @@ console.log('== 8. 无匹配与大量事件（500 上限） ==');
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

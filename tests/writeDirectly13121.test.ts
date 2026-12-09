@@ -80,5 +80,6 @@ test('重试极简合同：只给输出格式 + 一句指令，远小于完整�
 test('引擎在重试时换极简合同（engine.ts 引用 BARE_RETRY_CONTRACT）', async () => {
   const engineText = await Bun.file('src/wanshi/core/engine.ts').text();
   expect(engineText).toContain('BARE_RETRY_CONTRACT');
-  expect(engineText).toContain('if (isRetry) context.required.contract = BARE_RETRY_CONTRACT');
+  // 158：换合同的同时按信号拼回交易记账规则（无信号时不拼，[账] 行不出现）。
+  expect(engineText).toContain('if (isRetry) context.required.contract = withTransactionRules(BARE_RETRY_CONTRACT, context.txSignalHit)');
 });

@@ -68,7 +68,8 @@ test('E0 完整合同：选项节、题材规则、开局模块、三层加载�
 // —— 默认：与 v1.3.131 行为一致（130 四项全开） ——
 test('默认（不传 ablation）：130 四项全开，与 v1.3.131 行为一致', () => {
   const { st, focus } = lifeState('张飞的心事一直放不下');
-  const context = requestContext(st, false, 'A', focus, '', []);
+  // 154：上轮正文里有“三块灵石”，交易信号来自它；[账] 格式行只在有信号时加载，故把上轮正文当 previous 传进去。
+  const context = requestContext(st, false, 'A', focus, st.messages[1].content, []);
   expect(context.required.contract).toContain('只在剧情抵达需要玩家决定的真实分岔点时');
   expect(context.required.genreRules).toContain('不预设角色必以修炼或治理为主线');
   expect(context.required.openingModule).toContain('可答之事按人物所知');
@@ -129,8 +130,11 @@ test('极简合同 E0：首行、L0 句、[选]格式行全部回 129 版', () =
     expect(text).toContain('[选] 标题 :: 后果简述 :: tone（5–7 个，tone 取 bold / steady / warm / risky）');
     expect(text).not.toContain('真实分岔点');
     expect(text).not.toContain(LITERARY_CORE_SENTENCES);
-    // 132 P0 [账]结算短句不进 E0：还原 129 的（动了钱才写）
-    expect(text).toContain('（动了钱才写）');
+    // 158：三份极简合同里的 [账] 行已拆出、按需加载，合同原文里不再有 [账] 行；
+    // 132 P0 的“[账]结算短句随 factAnchor”随之作废——E0 与默认都不再含（动了钱才写）/（仅有真实交易时）。
+    expect(text).not.toContain('（动了钱才写）');
+    expect(text).not.toContain('（仅有真实交易时）');
+    expect(text).not.toMatch(/^\s*\[账\]/m);
     expect(text).not.toContain('交易写清买方卖方');
   }
 });

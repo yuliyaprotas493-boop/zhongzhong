@@ -55,6 +55,6 @@ function main() {
   check('9 现有机制对全部 36 样本不篡改事件/消息/决策', safe);
   console.log('  样本分类：' + Object.entries(stt.byCategory).map(([k, v]) => (CATEGORY_LABELS[k as keyof typeof CATEGORY_LABELS] || k) + ' ' + v.total).join(' / '));
   console.log(`\n结果：通过 ${pass}，失败 ${fail}`);
-  if (fail > 0) process.exitCode = 1;
+  if (fail > 0) throw new Error(fail + ' 项断言失败');
 }
 main();

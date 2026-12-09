@@ -87,7 +87,8 @@ test('覆盖规则：满 4 个更新轮才覆盖，最近 4 轮永远不覆盖',
   // 第 1、2 轮（下标 3、5）有 4+ 更新轮 → 覆盖；第 3 轮起不足 4 个 → 不覆盖
   expect(coveredAssistantIndices(st)).toEqual([5, 3]);
   const lines = historySummaryLines(st);
-  expect(lines).toEqual(['二', '一']);
+  // 156 号：每轮首行带「第N轮·」前缀（创角轮是第 1 轮，人生轮从第 2 轮起数）
+  expect(lines).toEqual(['第3轮·二', '第2轮·一']);
 });
 
 test('旧档没有 historySummaries 字段：不报错，按空处理', () => {
@@ -120,8 +121,9 @@ test('四项记录注入时按决定/承诺/钩子/变化分行，旧 v1 记录�
   const st = lifeState(['去山门问价', '跟张飞结拜', '三', '四', '五', '六']);
   st.messages[3] = assistantMsg('正文：去山门问价之后发生的事。\n[摘要] 决定 :: 去山门问价 | 承诺 :: 三日后还药 | 钩子 :: E12 铜片未兑现 | 变化 :: 张飞好感上升');
   for (let i = 3; i < st.messages.length; i += 2) writeHistorySummary(st, i);
+  // 156 号：每轮首行带「第N轮·」前缀（创角轮是第 1 轮，人生轮从第 2 轮起数）
   expect(historySummaryLines(st)).toEqual([
-    '跟张飞结拜', '决定：去山门问价', '承诺：三日后还药', '钩子：E12 铜片未兑现', '变化：张飞好感上升',
+    '第3轮·跟张飞结拜', '第2轮·决定：去山门问价', '承诺：三日后还药', '钩子：E12 铜片未兑现', '变化：张飞好感上升',
   ]);
   // 旧 v1 记录（只记选择）照常有效，不强制重写
   const old = lifeState(['去山门问价']);
@@ -140,7 +142,8 @@ test('requestContext：historySummary 档在 chronicle 后、pulse 前，上限 
   expect(summaryIdx).toBeLessThan(keys.indexOf('pulse'));
   const tier = ctx.tiers[summaryIdx];
   expect(tier.max).toBe(HISTORY_SUMMARY_MAX_BLOCK);
-  expect(tier.lines).toEqual(['三', '二', '一']);
+  // 156 号：每轮首行带「第N轮·」前缀（创角轮是第 1 轮，人生轮从第 2 轮起数；七轮人生戏里被覆盖的是第 2–4 轮）
+  expect(tier.lines).toEqual(['第4轮·三', '第3轮·二', '第2轮·一']);
   // 预算层：摘要整段注入不超过 1600 字
   const history = st.messages.map(m => ({ role: m.role, content: m.content }));
   const { injected } = budgetRequest(

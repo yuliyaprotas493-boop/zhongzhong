@@ -399,7 +399,7 @@ function tweakStyle(k,v){
 /* ---- 对白 / 心声识别：CSS Custom Highlight API，只登记文字范围，不改 DOM、不改存档文本 ----
    为什么不包 span：段落里的文字节点归 Vue 管，流式出字时 Vue 直接改这些节点的内容；
    外部把节点拆开包起来，Vue 之后的更新会写到被拆下的旧节点上（丢字、重复）。高亮范围不占位，所以也不会让版面抖动。 */
-var HL=!!(W.CSS&&CSS.highlights&&W.Highlight), hlDl=null, hlIn=null, paraCache=new Map(), scanMo=null, themeMo=null, scanRaf=0, hlStyleEl=null;
+var HL=!!(W.CSS&&CSS.highlights&&W.Highlight), hlDl=null, hlIn=null, paraCache=new Map(), scanActive=false, domMo=null, themeMo=null, scanRaf=0, hlStyleEl=null;
 var OPEN={'“':'”','「':'」'};
 var INNER_RE=/(心想|心道|暗想|暗道|暗忖|心说|默念|默想|自忖|思忖|寻思|心里想|心中想|心中道|心里道)\s*[：:，,]?\s*$/;
 var SEP_RE=/^\s*(?:(?:[*＊]\s*){3,}|[-－─━]{3,}|—{3,}|(?:[◇◆○●·•※✦❖]\s*){1,5}|[~～]{3,}|[=＝]{3,})\s*$/;
@@ -437,12 +437,21 @@ function mkRanges(ts,sp){
   return rs;
 }
 function dropCache(p,c){c.dl.forEach(function(r){hlDl.delete(r)});c.inn.forEach(function(r){hlIn.delete(r)});paraCache.delete(p)}
-function scanNow(){
+/* P2-8 短期收窄：scanNow 只处理给定的段落，不再每次全量扫 .feed。
+   scope 缺省 = 全量（首扫、样式切换）；Element = 取其内 .prose-para；Set/Array = 直接用这些段落。
+   未变的段落仍靠 key 跳过（原有逻辑）。已离场（isConnected 假）的段落只清缓存、不处理。 */
+function scanNow(scope){
   scanRaf=0;if(!styleOn())return;
   var e=eff(),voice=HL&&e.voice!=='off',withTip=false; /* 图鉴名词不纳入高亮：Chrome 会用高亮色重画它的下划线，细线会变成实线 */
-  var ps=D.querySelectorAll('.feed .prose-para'),seen=new Set();
+  var ps,scoped=!!scope;
+  if(!scope)ps=D.querySelectorAll('.feed .prose-para');
+  else if(scope.nodeType===1){ps=[];if(scope.matches&&scope.matches('.prose-para'))ps.push(scope);var qs=scope.querySelectorAll?scope.querySelectorAll('.prose-para'):[];for(var q=0;q<qs.length;q++)ps.push(qs[q])}
+  else{ps=[];scope.forEach(function(p){if(p&&p.nodeType===1)ps.push(p)})}
+  var seen=new Set();
   for(var i=0;i<ps.length;i++){
-    var p=ps[i];seen.add(p);
+    var p=ps[i];
+    if(!p.isConnected){if(paraCache.has(p))dropCache(p,paraCache.get(p));continue}
+    seen.add(p);
     var ts=textSegs(p,withTip),key=ts.s+'|'+ts.segs.length+'|'+e.voice+'|'+voice;
     var c=paraCache.get(p);
     if(c&&c.key===key&&c.ns.length===ts.segs.length&&c.ns.every(function(x,j){return x===ts.segs[j].n}))continue;
@@ -453,10 +462,25 @@ function scanNow(){
     if(voice)spans(ts.s).forEach(function(sp){if(sp.k==='dl'&&e.voice!=='tint')return;var rs=mkRanges(ts,sp);rs.forEach(function(r){(sp.k==='in'?hlIn:hlDl).add(r)});if(sp.k==='in')c.inn=c.inn.concat(rs);else c.dl=c.dl.concat(rs)});
     paraCache.set(p,c);
   }
-  paraCache.forEach(function(c,p){if(!seen.has(p))dropCache(p,c)});
+  if(!scoped)paraCache.forEach(function(c,p){if(!seen.has(p))dropCache(p,c)});
   hlColors();
 }
-function schedScan(){if(!scanRaf)scanRaf=requestAnimationFrame(scanNow)}
+/* P2-8：schedScan 按帧合并——同帧多次触发只扫一次；全量请求优先于分段请求（全量盖住一切）。 */
+var pendingFull=false,pendingParas=new Set();
+function schedScan(scope){
+  if(!scope)pendingFull=true;
+  else if(!pendingFull){
+    if(scope.nodeType===1){
+      if(scope.matches&&scope.matches('.prose-para'))pendingParas.add(scope);
+      var qs=scope.querySelectorAll?scope.querySelectorAll('.prose-para'):[];for(var q=0;q<qs.length;q++)pendingParas.add(qs[q]);
+    }else scope.forEach(function(p){pendingParas.add(p)});
+  }
+  if(!scanRaf)scanRaf=requestAnimationFrame(function(){
+    scanRaf=0;
+    if(pendingFull){pendingFull=false;pendingParas=new Set();scanNow()}
+    else{var s=pendingParas;pendingParas=new Set();scanNow(s)}
+  });
+}
 function parseRGB(c){var k=/color\(srgb\s+([\d.e-]+)\s+([\d.e-]+)\s+([\d.e-]+)(?:\s*\/\s*([\d.e-]+%?))?\)/.exec(c||'');if(k){var al=k[4]==null?1:/%$/.test(k[4])?parseFloat(k[4])/100:parseFloat(k[4]);return [Math.round(k[1]*255),Math.round(k[2]*255),Math.round(k[3]*255),al]}var m=/rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?/.exec(c||'');if(!m)return null;var a=m[4]==null?1:/%$/.test(m[4])?parseFloat(m[4])/100:parseFloat(m[4]);return [+m[1],+m[2],+m[3],a]}
 var lastHlCss='';
 function hlColors(){
@@ -476,25 +500,23 @@ function startScan(){
   if(HL&&!hlDl){hlDl=new Highlight();hlIn=new Highlight();CSS.highlights.set('zz-dl',hlDl);CSS.highlights.set('zz-in',hlIn)}
   if(HL&&!hlStyleEl&&D.head){hlStyleEl=D.createElement('style');hlStyleEl.id='zz-hl-style';D.head.appendChild(hlStyleEl)}
   paraCache.forEach(function(c,p){dropCache(p,c)});
-  if(!scanMo){
-    scanMo=new MutationObserver(function(ms){
-      for(var i=0;i<ms.length;i++){var t=ms[i].target,el=t.nodeType===1?t:t.parentElement;if(el&&el.closest&&(el.closest('.feed')||el.querySelector&&el.querySelector('.feed'))){schedScan();return}}
-    });
-    whenReady(function(){if(scanMo)scanMo.observe(D.getElementById('app')||D.body,{childList:true,subtree:true,characterData:true})});
-  }
+  /* P2-8：扫描只由一个 DOM 观察器（domMo，见挂载入口，与注入共用）驱动，这里只开开关；
+     不再另建 scanMo，也不再监听 characterData——流式段落的文字变动由 BlockRenderer 的 updated 钩子补触发。 */
+  scanActive=true;
   if(!themeMo){themeMo=new MutationObserver(function(){lastHlCss='';setTimeout(hlColors,30)});themeMo.observe(H,{attributes:true,attributeFilter:['class']})}
   lastHlCss='';whenReady(schedScan);
 }
 function stopScan(){
-  if(scanMo){scanMo.disconnect();scanMo=null}
+  scanActive=false;
   if(themeMo){themeMo.disconnect();themeMo=null}
   if(scanRaf){cancelAnimationFrame(scanRaf);scanRaf=0}
+  pendingFull=false;pendingParas=new Set();
   if(hlDl){hlDl.clear();hlIn.clear()}
   paraCache.clear();
   if(hlStyleEl){hlStyleEl.textContent='';lastHlCss=''}
   var sp=D.querySelectorAll('[data-zz-sep]');for(var i=0;i<sp.length;i++)sp[i].removeAttribute('data-zz-sep');
 }
-W.__zzStyle={get:function(){return JSON.parse(JSON.stringify(ST))},choose:chooseStyle,set:tweakStyle,styles:STYLES,dims:DIMS,eff:eff,hl:HL,scan:scanNow,
+W.__zzStyle={get:function(){return JSON.parse(JSON.stringify(ST))},choose:chooseStyle,set:tweakStyle,styles:STYLES,dims:DIMS,eff:eff,hl:HL,scan:scanNow,scanSoon:schedScan,
   ranges:function(){return {dl:hlDl?[...hlDl].map(String):[],inn:hlIn?[...hlIn].map(String):[]}}};
 applyStyle();
 
@@ -717,14 +739,35 @@ function fillStore(box){
     box.innerHTML=lines.join('<br>');
   });
 }
-var mo=null,raf=0;
+var raf=0;
 function schedule(){if(raf)return;raf=requestAnimationFrame(function(){raf=0;inject()})}
 whenReady(function(){
   inject();
-  mo=new MutationObserver(function(ms){
-    for(var i=0;i<ms.length;i++){var m=ms[i];if(m.addedNodes.length){for(var j=0;j<m.addedNodes.length;j++){if(m.addedNodes[j].nodeType===1){schedule();return}}}}
+  /* P2-8：两处 #app 观察器（扫描 scanMo + 注入 mo）合并成一个 domMo，只监听 childList + subtree，
+     不再监听 characterData——流式段落的文字变动由 BlockRenderer 的 updated 钩子补触发（见该文件）。
+     回调一次做两件事：收集变动涉及的 .prose-para（新增/删除/段内节点变动）交给 schedScan；
+     有新增元素节点时排期 inject()。stopScan 只关 scanActive 开关，不停 domMo（注入要一直跑）。 */
+  domMo=new MutationObserver(function(ms){
+    var paras=new Set(),needInject=false;
+    for(var i=0;i<ms.length;i++){
+      var m=ms[i],j,k,n,qs;
+      for(j=0;j<m.addedNodes.length;j++){
+        n=m.addedNodes[j];if(n.nodeType!==1)continue;needInject=true;
+        if(n.matches&&n.matches('.prose-para'))paras.add(n);
+        else if(n.querySelectorAll){qs=n.querySelectorAll('.prose-para');for(k=0;k<qs.length;k++)paras.add(qs[k])}
+      }
+      for(j=0;j<m.removedNodes.length;j++){
+        n=m.removedNodes[j];if(n.nodeType!==1)continue;
+        if(n.matches&&n.matches('.prose-para'))paras.add(n);
+        else if(n.querySelectorAll){qs=n.querySelectorAll('.prose-para');for(k=0;k<qs.length;k++)paras.add(qs[k])}
+      }
+      var t=m.target,el=t.nodeType===1?t:t.parentElement;
+      if(el&&el.closest){var pp=el.closest('.prose-para');if(pp)paras.add(pp)}
+    }
+    if(needInject)schedule();
+    if(scanActive&&paras.size)schedScan(paras);
   });
-  mo.observe(D.getElementById('app')||D.body,{childList:true,subtree:true});
+  domMo.observe(D.getElementById('app')||D.body,{childList:true,subtree:true});
   /* 背景页内容在上传/删除后刷新占用 */
   W.addEventListener('zz-bg-changed',function(){var b=D.querySelectorAll('.zz-store');for(var i=0;i<b.length;i++)fillStore(b[i])});
 });

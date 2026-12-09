@@ -9,7 +9,8 @@ import type { PublicPlanItem } from './plan';
 export type KernelEventType =
   | 'attempt-start' | 'attempt-end'
   | 'step-start' | 'step-end'
-  | 'tool-call' | 'tool-result' | 'budget-stop' | 'plan-change' | 'save';
+  | 'tool-call' | 'tool-result' | 'budget-stop' | 'plan-change' | 'save'
+  | 'transient-purge';
 
 export interface KernelEvent {
   slotId: string;
@@ -36,6 +37,9 @@ export type AttemptEventInput =
   // 调用在恢复后跳过重调，记一条“已执行过、不再重调”的回执。两者都不产生新结算。
   | { type: 'tool-result'; data: { step: number; name: string; denied: boolean; invalidOutput: boolean; ms: number; callId?: string; interrupted?: boolean; resumedSkipped?: boolean } }
   | { type: 'budget-stop'; data: { reason: string; step: number; detail: string } }
+  // 161：空圈自动清本轮工具输出历史（0 工具 + 没正文的圈）——清掉几批、多少字、哪一圈触发，
+  // 只进诊断日志，不弹界面、不进存档。
+  | { type: 'transient-purge'; data: { step: number; batches: number; chars: number; reason: string } }
   | { type: 'plan-change'; data: { items: readonly PublicPlanItem[] } }
   | { type: 'save'; data: { confirmed: boolean; ms: number | null } };
 

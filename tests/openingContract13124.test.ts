@@ -60,11 +60,13 @@ describe('v1.3.124 开局第一章极简合同', () => {
   test('engine.ts 在首轮开局换极简合同（非重试、有工具、人生阶段、未完成过人生轮次）', () => {
     expect(engineSrc).toContain('OPENING_CONTRACT');
     expect(engineSrc).toContain("!isRetry && useTools && st.phase === 'life' && completedLifeRounds(st) === 0");
-    expect(engineSrc).toContain('context.required.contract = OPENING_CONTRACT');
+    // 158：换合同的同时按信号拼回交易记账规则（无信号时不拼，[账] 行不出现）。
+    expect(engineSrc).toContain('context.required.contract = withTransactionRules(OPENING_CONTRACT, context.txSignalHit)');
   });
 
   test('重试仍走 BARE_RETRY_CONTRACT，不被开局分支覆盖', () => {
-    expect(engineSrc).toContain('if (isRetry) context.required.contract = BARE_RETRY_CONTRACT;');
+    // 158：换合同的同时按信号拼回交易记账规则（无信号时不拼，[账] 行不出现）。
+    expect(engineSrc).toContain('if (isRetry) context.required.contract = withTransactionRules(BARE_RETRY_CONTRACT, context.txSignalHit);');
     expect(fallbackSrc).toContain('export const BARE_RETRY_CONTRACT');
     expect(fallbackSrc).toContain('export const OPENING_CONTRACT');
   });

@@ -168,7 +168,7 @@ function validateAndNormalize(raw: Record<string, unknown>, warnings: string[]):
   }
 
   if (raw.chronicle !== undefined && raw.chronicle !== null) {
-    if (!isPlainObject(raw.chronicle)) { raw.chronicle = null; warnings.push('字段「chronicle」类型异常，已重置'); }
+    if (!isPlainObject(raw.chronicle)) { raw.chronicle = {}; warnings.push('字段「chronicle」类型异常，已重置'); }
     else {
       const ch = raw.chronicle;
       let bad = 0;
@@ -303,17 +303,19 @@ export async function importToNewSlot(res: ImportResult, slotName: string): Prom
   if (!res.ok || !res.state) return { ok: false, error: '存档未通过校验，未做任何改动' };
   const saves = getSaves();
   const prevActiveId = saves.activeId;
-  const slot = newSlot(uniqueSlotName(sanitizeSlotName(slotName)));
+  // P2-6：建槽时先不写盘，状态填好后只写一次（原来是空槽写一次、填好再写一次，共 3 次含回滚）。
+  const slot = newSlot(uniqueSlotName(sanitizeSlotName(slotName)), { persist: false });
   slot.state = res.state;
   if (res.state.updatedAt) slot.savedAt = res.state.updatedAt;
   // 写盘落袋才算成功：IDB 后端 persistSaves 只排队，flush 等它真正写进去。
   const scheduled = persistSaves();
   if (!scheduled || !(await flushSaves())) {
-    // 回滚：从内存摘除新槽并恢复原 activeId；写入失败时持久化层本就未变更
+    // 回滚：从内存摘除新槽并恢复原 activeId；写入失败时持久化层本就未变更。
+    // 回滚写入本身也要等落袋——落不下去就写进报错里，别让用户以为已经安全了。
     saves.slots = saves.slots.filter(s => s.id !== slot.id);
     saves.activeId = prevActiveId && saves.slots.some(s => s.id === prevActiveId) ? prevActiveId : (saves.slots[0]?.id ?? null);
-    persistSaves();
-    return { ok: false, error: '新槽位创建失败：本机存储写入未成功，本次导入已回滚，当前存档未受影响' };
+    const rollbackOk = persistSaves() && (await flushSaves());
+    return { ok: false, error: '新槽位创建失败：本机存储写入未成功，本次导入已回滚，当前存档未受影响' + (rollbackOk ? '' : '；但回滚写入也未成功，请刷新页面后检查存档是否完好') };
   }
   return { ok: true, slot };
 }

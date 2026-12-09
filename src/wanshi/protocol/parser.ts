@@ -48,9 +48,11 @@ export interface ParseTx {
 }
 
 // 回放幂等：重试先回滚流式事务快照；回放只解析存档文本，不重跑结算器。
+// P1-3：快照必须含 pledges——抵押登记在结算器里写（settlement.ts:265），
+// 中止/重试后若不回滚，会留下“押了一件从未到手（或已退款）的货”的错账。
 const TX_FIELDS = [
   'stats', 'lastDeltas', 'decisions', 'dash', 'chronicle', 'chronicleTurns',
-  'ended', 'phase', 'cultivation', 'character', 'ledger', 'eventLog', 'gameTime', 'tujian',
+  'ended', 'phase', 'cultivation', 'character', 'ledger', 'pledges', 'eventLog', 'gameTime', 'tujian',
 ] as const;
 
 function snapshotState(st: GameState): Record<string, unknown> {

@@ -306,7 +306,9 @@ test('078b-3 挂接：开关关时 0 调用结算器——[报] 行不入账，�
   expect(r.errors).toEqual([]);
   expect(r.doneCalls).toBe(1);
   expect(requestSystems[0]).not.toContain('[报]');
-  expect(requestSystems[0]).toContain('[账]');
+  // 158：旧合同（首轮 OPENING_CONTRACT）的 [账] 行已按需加载，本轮输入“继续”无交易信号所以不含 [账]；
+  // “是旧合同”改凭首轮合同自己的标志句断言，不再拿 [账] 当旧合同的代用标记。
+  expect(requestSystems[0]).toContain('写本局第 1 章正文');
   // settleTurn 一次没调：ledger 根本没被建出来（newGameState 默认无 ledger）
   expect(st.ledger?.entries.length ?? 0).toBe(0);
   expect(st.ledger?.pending?.length ?? 0).toBe(0);

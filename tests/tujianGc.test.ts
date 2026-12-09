@@ -130,4 +130,4 @@ console.log('== 7. expandEntityTerm 跳过归档条目 ==');
 }
 
 console.log('\n共 ' + (pass + failCount) + ' 项，通过 ' + pass + '，失败 ' + failCount);
-if (failCount > 0) process.exit(1);
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

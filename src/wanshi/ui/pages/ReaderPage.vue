@@ -6,6 +6,7 @@ import { READER_KEY } from '../../text/storageKeys';
 import { readReaderPreferences, readerBrightness, readerEdition, readerFonts, readerSpacings, saveReaderPreferences, type ReaderPreferences } from '../reader';
 import { chapterRangeLabel, type ReaderChapter } from '../../core/chapters';
 import type { Milestone } from '../../core/milestones';
+import { ttsReady, speakingId, speakTts, stopTts } from '../../core/tts';
 import { playSound } from '../../core/sound';
 import { entryToTip } from '../../core/tujian';
 import Tooltip from '../Tooltip.vue';
@@ -30,6 +31,9 @@ function closeMilestonesOutside(event: PointerEvent) {
   milestonesOpen.value = false;
 }
 
+const ttsId = useId();
+onBeforeUnmount(() => { if (speakingId.value.startsWith(ttsId + ':')) stopTts(); });
+watch(() => props.active, active => { if (!active && speakingId.value.startsWith(ttsId + ':')) stopTts(); });
 const milestonesId = useId();
 const scroll = ref<HTMLElement>();
 const chapterText = ref<HTMLElement>();
@@ -330,7 +334,7 @@ onBeforeUnmount(() => {
               <i class="rd-leaf-line" aria-hidden="true"></i>
             </header>
             <div ref="chapterText">
-              <p v-for="(paragraph, index) in chapter.paragraphs" :key="index">{{ paragraph }}</p>
+              <p v-for="(paragraph, index) in chapter.paragraphs" :key="index">{{ paragraph }}<button v-if="ttsReady" type="button" class="tts-button" @click.stop="speakTts(ttsId + ':' + chapter.number + ':' + index, paragraph)">{{ speakingId === ttsId + ':' + chapter.number + ':' + index ? '停止' : '朗读' }}</button></p>
             </div>
             <footer class="rd-leaf-foot">
               <i class="rd-leaf-line" aria-hidden="true"></i>

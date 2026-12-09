@@ -54,7 +54,17 @@ export interface SavesData { slots: SaveSlot[]; activeId: string | null }
 
 let saves: SavesData = { slots: [], activeId: null };
 
+/** 存档损坏保护态（P1-5）：存档 JSON 不可解析时不静默丢档——保留原串、停止写入、由界面提示用户先导出/备份。 */
+export const CORRUPT_SAVES_KEY = 'wanshi.saves.corrupt.v1';
+let savesCorrupt = false;
+/** 存档是否处于损坏保护态（读不出来、已停止写入）。 */
+export function isSavesCorrupt(): boolean { return savesCorrupt; }
+/** 损坏存档的原始串备份（存在 CORRUPT_SAVES_KEY 下，供导出/诊断）。 */
+export function getSavesCorruptBackup(): string | null { return store.get(CORRUPT_SAVES_KEY); }
+
 export function persistSaves(): boolean {
+  // P1-5：损坏保护态下不写盘——原串已备份，写盘只会把空槽盖上去。
+  if (savesCorrupt) return false;
   const json = JSON.stringify(saves);
   if (savesBackend === 'idb') {
     // IDB 写盘是异步的：先排队、立即返回“已排队”，落袋与否由 flushSaves() 或 saveTurnCandidate 确认。
@@ -74,13 +84,27 @@ export function activeSlot(): SaveSlot | null {
 export function getSaves(): SavesData { return saves; }
 
 /** 把一份存档 JSON 读进内存（纯同步；json 为 null 时走旧单档迁移或建空槽）。
-    返回旧单档是否被迁入、以及那次落盘调用是否成功；旧单档键 KEY.save 由调用方在确认落袋后删。 */
-function applySavesJson(json: string | null): { legacy: boolean; persisted: boolean } {
+    返回旧单档是否被迁入、以及那次落盘调用是否成功；旧单档键 KEY.save 由调用方在确认落袋后删。
+    P1-5：区分三态——null（真没有）、可解析（正常）、不可解析的字符串（损坏，进保护态）。 */
+function applySavesJson(json: string | null): { legacy: boolean; persisted: boolean; corrupt?: boolean } {
   const s = safeParse<SavesData>(json, null);
   if (s && Array.isArray(s.slots) && s.slots.length) {
     saves.slots = s.slots;
     saves.activeId = s.slots.find(slot => slot.id === s.activeId)?.id ?? s.slots[0].id;
     return { legacy: false, persisted: true };
+  }
+  // P1-5：json 是字符串但解析失败/结构不对 = 存档损坏（不是“本来就没有”）——
+  // 保留原串备份、进只读保护，不写盘、不覆盖；内存里只放一个空槽让界面能跑。
+  if (json !== null) {
+    savesCorrupt = true;
+    store.set(CORRUPT_SAVES_KEY, json);
+    saves.slots = [{
+      id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      name: '存档一', state: null,
+      savedAt: new Date().toISOString(),
+    }];
+    saves.activeId = saves.slots[0].id;
+    return { legacy: false, persisted: false, corrupt: true };
   }
   const legacy = safeParse<GameState>(store.get(KEY.save), null);
   const ok = !!(legacy && (legacy as GameState).stats && Array.isArray((legacy as GameState).messages));
@@ -113,8 +137,10 @@ export async function bootSaves(): Promise<void> {
     const idbJson = await readSavesJson();
     if (idbJson) {
       savesBackend = 'idb';
-      applySavesJson(idbJson);
-      lastPersistedJson = idbJson;
+      // P1-5：先 safeParse 一次——解析失败走保护态（applySavesJson 内区分三态），
+      // 而不是把损坏串当成空槽写盘覆盖；损坏时不把 lastPersistedJson 记成损坏串。
+      const r = applySavesJson(idbJson);
+      if (!r.corrupt) lastPersistedJson = idbJson;
       return;
     }
     const localJson = store.get(KEY.saves);
@@ -131,6 +157,11 @@ export async function bootSaves(): Promise<void> {
           return;
         }
         await deleteSavesJson().catch(() => {});
+      } else {
+        // P1-5：localStorage 里的旧档也损坏了——同样进保护态，不静默丢档。
+        savesBackend = 'idb';
+        applySavesJson(localJson);
+        return;
       }
     }
     savesBackend = 'idb';
@@ -168,7 +199,9 @@ export function migrateState(s: GameState): GameState {
   if (!Array.isArray(s.dash.people)) s.dash.people = [];
   if (!Array.isArray(s.decisions)) s.decisions = [];
   if (!s.character || typeof s.character !== 'object') s.character = {};
-  if (s.chronicle !== null && (typeof s.chronicle !== 'object' || Array.isArray(s.chronicle))) s.chronicle = null as unknown as Record<string, string>;
+  // 缺字段 / null / 非对象 / 数组一律兜底成空对象：旧档与裁剪版导入档都不能留 null 哨兵，
+  // 否则解析器 st.chronicle[book] = txt 与结算器 candidate.chronicle['大事记'] 会直接抛 TypeError（P0）
+  if (!s.chronicle || typeof s.chronicle !== 'object' || Array.isArray(s.chronicle)) s.chronicle = {};
   if (typeof s.chronicleTurns !== 'number') s.chronicleTurns = 0;
   /* —— 修行系统字段（A02）：缺省兜底 + 损坏安全降级；只清不合法数据，不无故重置已有内容 —— */
   if (!s.ledger || typeof s.ledger !== 'object' || Array.isArray(s.ledger) || !Array.isArray(s.ledger.entries)) {
@@ -305,11 +338,13 @@ export async function saveTurnCandidate(head: TurnHead, current: GameState, cand
   return 'saved';
 }
 
-export function newSlot(name: string): SaveSlot {
+/* P2-6：默认仍立即写盘；导入路径传 { persist: false }，先在内存里把状态填好、只写一次，
+   不让一个 state:null 的空槽先落盘（旧行为是 newSlot 写一次、填好再写一次、回滚又写一次）。 */
+export function newSlot(name: string, opts?: { persist?: boolean }): SaveSlot {
   const slot: SaveSlot = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, state: null, savedAt: new Date().toISOString() };
   saves.slots.push(slot);
   saves.activeId = slot.id;
-  persistSaves();
+  if (opts?.persist !== false) persistSaves();
   return slot;
 }
 

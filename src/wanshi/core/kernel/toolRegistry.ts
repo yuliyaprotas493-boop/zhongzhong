@@ -16,7 +16,7 @@
 // Hidden 不给模型看、但在 dispatch 表里，按名查 runtime，与曝光无关。Code Mode 两档
 // 本游戏没有，不搬。
 // ── 本文件管什么 ──
-// 23 个工具的定义（spec + 曝光 + 阶段 + 处理函数）与准入（作用域、阶段、已加载、
+// 26 个工具的定义（spec + 曝光 + 阶段 + 处理函数）与准入（作用域、阶段、已加载、
 // isAvailable、when），以及发给模型的 schema 投影与 tool_search 的匹配。
 // 不管什么：执行守卫（TOOL_GUARDS / guardTool）在 tools.ts；分发（execTool）与
 // 写前草稿（stageWrite）在 tools.ts；守卫只否决、不许可（项目 house rule：执行层拦才算拦）。
@@ -34,6 +34,7 @@
 import { detectConflicts, detectAnomalies, renderPendingConflict} from '../factCheck';
 import { searchEvents, renderSearchLine} from '../eventSearch';
 import { booksFor, COMPONENT_SECTIONS, PLOT_SECTIONS, STORY_SECTIONS, WORLD_LOGIC_SECTIONS, chronicleLines} from '../prompt';
+import { browseUnits } from '../sectionSplitter';
 import { readDirectorHandoff} from '../directorHandoff';
 import { ensureTujian, upsertLadder, parseGrade, kindToCategory, TUJIAN_CATEGORIES, TUJIAN_MAX_ENTRIES, archiveEntry, deleteStatus, deleteTask, type TujianGrade, type TujianEntry} from '../tujian';
 import { CHARACTER_CORE_LABELS, mergeCharacterCore} from '../tujian';
@@ -51,6 +52,7 @@ import { BASE_STATS } from '../../text/statsMeta';
 import { getIdentityPool } from '../../text/identityPools';
 import { getSkill, skillNames, renderSkillBody } from './skills';
 import { getContextRemainingText } from './contextRemaining';
+import { playerInputOf, roundPairs } from '../historySummary';
 import { isReadLinkReady, isSearchReady, runReadLink, runWebSearch } from '../externalProviders';
 import { MAX_MODEL_PLAN_ITEMS, type ModelPlanItem, type ModelPlanStatus } from './plan';
 import type { GameState} from '../../types';
@@ -153,7 +155,7 @@ export const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set(['run_code']);
 read_plot、opening_draw、tj_generate_image——是非修仙局不提供的。 */
 export const TOOL_SEARCH_NAME = 'tool_search';
 
-export const genreTools = new Set(['read_world_logic', 'read_chronicle', 'read_cleanup', 'ev_query', 'ev_conflict', 'ev_record', 'ev_close', 'ev_revise', 'tj_upsert_ladder', 'tj_upsert_entry', 'tj_upsert_state', 'tj_delete', 'inspire_list', 'inspire', 'read_components', 'read_skill', 'plan_update', 'get_context_remaining', 'web_search', 'read_link', TOOL_SEARCH_NAME]);
+export const genreTools = new Set(['read_world_logic', 'read_chronicle', 'read_history', 'read_cleanup', 'ev_query', 'ev_conflict', 'ev_record', 'ev_close', 'ev_revise', 'tj_upsert_ladder', 'tj_upsert_entry', 'tj_upsert_state', 'tj_delete', 'inspire_list', 'inspire', 'read_components', 'read_skill', 'plan_update', 'get_context_remaining', 'web_search', 'read_link', TOOL_SEARCH_NAME]);
 
 
 function applyRestrictions(map: Map<string, ToolRegistration>, restrictions: readonly ToolRestriction[]): Map<string, ToolRegistration> {
@@ -352,7 +354,7 @@ export class ToolRegistry {
           ...worldLogic,
           spec: {
             description: '查阅本局题材的世界规则、人物所知和时间代价。',
-            parameters: { type: 'object', properties: { section: { type: 'string', enum: Object.keys(booksFor(genre).read_world_logic)}}, required: ['section']},
+            parameters: { type: 'object', properties: { section: { type: 'string', enum: Object.keys(booksFor(genre).read_world_logic)}, category: { type: 'string', description: '类名；只对“术语表”章有效，填了给该类下的词条名列表'}, term: { type: 'string', description: '词条名；只对“术语表”章有效，填了给该条全文，填了找不到也给整章并注明'}}, required: ['section']},
         },
       }, scope);
   }
@@ -785,6 +787,11 @@ function inspire(st: GameState, args: Record<string, unknown>): WriteResult {
 
 /* —— 卷宗按册读取：上下文只注入索引，详情按需取（雷总 11-23 令）—— */
 
+// 157 号：单次最多 100 行。超了不返回正文行，只回指引请分段取——
+// 否则长局卷宗一次能造出超 35,000 字的回执，截断取开头 4,000 字，
+// 砍掉的恰恰是范围末尾最新、最有用的行。
+const READ_CHRONICLE_MAX_LINES = 100;
+
 function readChronicle(st: GameState, args: Record<string, unknown>): string {
   const book = typeof args.book === 'string'? args.book.trim(): '';
   const chronicle = (st.phase === 'life'? readDirectorHandoff(st).chronicle: st.chronicle)?? {};
@@ -797,6 +804,10 @@ function readChronicle(st: GameState, args: Record<string, unknown>): string {
   if (typeof from!== 'number' || typeof to!== 'number' ||!Number.isSafeInteger(from) ||!Number.isSafeInteger(to)
     || from < 1 || to < from || to > lines.length) {
     return `【${book}】共 ${lines.length} 行。请用 line_from 和 line_to 指定有效行范围（含首尾）。`;
+  }
+  const count = to - from + 1;
+  if (count > READ_CHRONICLE_MAX_LINES) {
+    return `【${book}】共 ${lines.length} 行，本次要读第 ${from}–${to} 行、共 ${count} 行，超过单次最多 100 行。请分段取：把范围缩小到 100 行以内再调一次。`;
   }
   return `【${book}】第 ${from}–${to} 行\n` + lines.slice(from - 1, to).join('\n');
 }
@@ -811,6 +822,59 @@ function readCleanup(st: GameState, args: Record<string, unknown>): string {
   return page > pages? `超出页数，共 ${pages} 页。`: `${heading}（${page}/${pages} 页）\n` + lines.slice((page - 1) * 12, page * 12).join('\n');
 }
 
+/* —— 旧轮原文按需还原（156 号）：原文就在存档 st.messages 里，压缩只动请求历史、
+// 不动存档正文，所以恢复是纯读——不写存档、不改检查点、不改历史摘要、不改台账；
+// 还原段走工具回执，当轮有效，不进存档、不带到下一轮（跟 read_chronicle 同口径）。
+// 地址只用轮次号（一轮 = 一条用户消息 + 紧跟的一条主持消息，从 1 开始按消息顺序数，
+// 创角与人生都算；轮次号见较早轮次摘要里的「第N轮」）。单次上限 2000 字，超了分页。 */
+const READ_HISTORY_MAX_CHARS = 2000;
+
+/** 按 JS 字符串长度安全截取，不拆散 emoji 等代理对。 */
+function sliceSafeChars(text: string, start: number, end: number): string {
+  let s = text.slice(start, end);
+  if (/[\uD800-\uDBFF]$/.test(s)) s = s.slice(0, -1);
+  return s;
+}
+
+function readHistory(st: GameState, args: Record<string, unknown>): string {
+  const pairs = roundPairs(st);
+  const total = pairs.length;
+  const round = typeof args.round === 'number' ? args.round : undefined;
+  const from = typeof args.round_from === 'number' ? args.round_from : undefined;
+  const to = typeof args.round_to === 'number' ? args.round_to : undefined;
+  const page = typeof args.page === 'number' && Number.isSafeInteger(args.page) && args.page > 0 ? args.page : 1;
+  if (round === undefined && from === undefined && to === undefined) {
+    return total
+      ? `请填 round（单轮）或 round_from/round_to（起止轮次）。轮次号见较早轮次摘要里的「第N轮」。本局共 ${total} 轮（第 1–${total} 轮）。`
+      : '本局还没有轮次。';
+  }
+  const start = round !== undefined ? round : from!;
+  const end = round !== undefined ? round : (to ?? from!);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) {
+    return `轮次号无效：round/round_from/round_to 须是 ≥1 的整数，且 round_to ≥ round_from。本局共 ${total} 轮（第 1–${total} 轮）。`;
+  }
+  if (start > total) {
+    return `没有第 ${start} 轮。本局共 ${total} 轮（第 1–${total} 轮）。`;
+  }
+  const clampedEnd = Math.min(end, total);
+  const clampedNote = end > total ? `（只要到第 ${total} 轮，本局只有 ${total} 轮）` : '';
+  const parts: string[] = [];
+  for (let n = start; n <= clampedEnd; n++) {
+    const pair = pairs[n - 1];
+    const input = playerInputOf(st.messages[pair.userIndex]) ?? '';
+    const prose = st.messages[pair.assistantIndex].content;
+    const head = input ? `【第${n}轮】玩家决定：${input}\n` : `【第${n}轮】\n`;
+    parts.push(head + prose);
+  }
+  const full = parts.join('\n\n');
+  const pages = Math.max(1, Math.ceil(full.length / READ_HISTORY_MAX_CHARS));
+  if (page > pages) return `超出页数，共 ${pages} 页。`;
+  const text = sliceSafeChars(full, (page - 1) * READ_HISTORY_MAX_CHARS, page * READ_HISTORY_MAX_CHARS);
+  const range = start === clampedEnd ? `第 ${start} 轮` : `第 ${start}–${clampedEnd} 轮`;
+  const pageNote = pages > 1 ? `（第 ${page}/${pages} 页）` : '';
+  return `【旧轮原文·${range}】${clampedNote}${pageNote}\n${text}\n\n（本段只在当轮有效；每轮必守的核心规矩已常驻上下文，无需为记住而重读。）`;
+}
+
 /** 读手册类工具（read_story / read_plot / read_components / read_world_logic）共用一个处理函数，
 靠 ctx.name 查册。读到的章节当轮有效（工具回执本身就在当轮），不再写入 loadedRules 永久常驻；
 每轮必守的核心规矩已由 CORE_RULES 常驻注入，手册降级为按需检索库。 */
@@ -820,7 +884,31 @@ function readBookSection(st: GameState, args: Record<string, unknown>, ctx: Tool
   if (!book) return '未知工具：' + ctx.name;
   const section = typeof args.section === 'string'? args.section: '';
   if (!section ||!Object.hasOwn(book, section)) return '章节不存在，可用章节：' + Object.keys(book).join('、');
-  return book[section] + '\n\n（本章节当轮有效；每轮必守的核心规矩已常驻上下文，无需为记住而重读。）';
+  const chapter = book[section];
+  const footnote = '\n\n（本章节当轮有效；每轮必守的核心规矩已常驻上下文，无需为记住而重读。）';
+  // 术语表分层浏览（通用拆分法的第一个应用）：模型事先不知道词条名，不靠猜，逐层往下点——
+  // 不填参数先看分类（节名），填 category 点进一类看该类下的词条名，填 term 点进词条看具体内容；
+  // 点名要不到回退整章并注明，绝不让模型读不到。
+  if (ctx.name === 'read_world_logic' && section === '术语表') {
+    const term = typeof args.term === 'string' ? args.term.trim() : '';
+    const category = typeof args.category === 'string' ? args.category.trim() : '';
+    const browsed = browseUnits(chapter, { category, term }, 3, 4);
+    if (browsed.kind === 'categories') {
+      const preamble = browsed.text ? browsed.text + '\n\n' : '';
+      return preamble + '【术语表】分类：\n' + (browsed.names ?? []).join('\n')
+        + '\n\n要看某一类，调本工具并填 category=类名（如“灵根”）；要看某一条，填 term=词条名（如“筑基丹”）。' + footnote;
+    }
+    if (browsed.kind === 'entries') {
+      return '【术语表·' + (browsed.sectionName ?? '') + '】词条：\n' + (browsed.names ?? []).join('\n')
+        + '\n\n要看某一条，调本工具并填 term=词条名（如“' + (browsed.names?.[0] ?? '') + '”）。' + footnote;
+    }
+    if (browsed.kind === 'content') {
+      return (browsed.text ?? '') + footnote;
+    }
+    const wanted = term || category;
+    return chapter + '\n\n（没找到“' + wanted + '”，已给整章；先调本工具不填参数看分类，再填 category 点进一类、填 term 点进一条。）' + footnote;
+  }
+  return chapter + footnote;
 }
 
 /* —— 开局底牌抽奖机（雷总 11-23 令）：创角幕抽签定开局大来头，不合用可重抽，本局至多 3 抽；
@@ -1155,7 +1243,7 @@ function planUpdateHandler(st: GameState, args: Record<string, unknown>): WriteR
   return { receipt: '已更新打算：' + items.length + ' 项（待办 ' + count('待办') + ' 项，进行中 ' + count('进行中') + ' 项，已完成 ' + count('已完成') + ' 项）。' };
 }
 
-/* ═══════════ 23 个工具注册（原 TOOL_CATALOG 的定义，原样搬进注册表） ═══════════ */
+/* ═══════════ 26 个工具注册（原 TOOL_CATALOG 的定义，原样搬进注册表） ═══════════ */
 
 // 每轮工具次序（雷总 11-23 令，注意力优化版）：每轮必守核心已常驻上下文，手册降级为按需检索库——
 // 必调工具只剩 ev_query（构思）与 ev_record（落笔）；read_* 按需查阅，读到的章节当轮有效，不永久常驻。
@@ -1178,12 +1266,18 @@ export const GAME_TOOL_REGISTRATIONS: readonly ToolRegistration[] = [
   { name: 'read_story', spec: { description: '【按需查阅】读取剧情规则书章节。每轮必守核心已常驻，写到哪类剧情、哪条规矩拿不准时才读本工具，结果随本次正文生成的工具回执提供。', parameters: { type: 'object', properties: { section: { type: 'string', enum: STORY_SECTIONS, description: '章节名'}}, required: ['section']}}, exposure: 'direct', scope: '只读，查剧情规则书，按需', handler: readBookSection, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   { name: 'read_plot', spec: { description: '【按需查阅】读取剧情推动手册章节。每轮必守核心已常驻，写到哪类剧情、哪条规矩拿不准时才读本工具，结果随本次正文生成的工具回执提供。', parameters: { type: 'object', properties: { section: { type: 'string', enum: PLOT_SECTIONS, description: '章节名'}}, required: ['section']}}, exposure: 'direct', scope: '只读，查剧情推动手册，按需', handler: readBookSection, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   { name: 'read_components', spec: { description: '【按需查阅】读取交互组件手册章节（交互块协议、界面说明与《导演合同参考手册》）。冷门交互块格式、图鉴注册或导演合同拿不准时查阅，结果随本次正文生成的工具回执提供。', parameters: { type: 'object', properties: { section: { type: 'string', enum: COMPONENT_SECTIONS, description: '章节名'}}, required: ['section']}}, exposure: 'direct', scope: '只读，查交互组件手册，按需', handler: readBookSection, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
-  { name: 'read_world_logic', spec: { description: '【按需查阅】读取《修仙世界逻辑·影响因素》章节。本轮相关的因素拿不准时才读，结果随本次正文生成的工具回执提供，当轮有效。', parameters: { type: 'object', properties: { section: { type: 'string', enum: WORLD_LOGIC_SECTIONS, description: '章节名'}}, required: ['section']}}, exposure: 'direct', scope: '只读，查世界逻辑，按需', handler: readBookSection, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
-  { name: 'read_chronicle', spec: { description: '【每轮按需】按卷宗索引的册名和行范围读取细节。只给册名时仅返回总行数。', parameters: { type: 'object', properties: {
+  { name: 'read_world_logic', spec: { description: '【按需查阅】读取《修仙世界逻辑·影响因素》章节。本轮相关的因素拿不准时才读，结果随本次正文生成的工具回执提供，当轮有效。术语表章分层浏览：不填参数先看分类（节名），填 category 点进一类看该类下的词条名，填 term 点进词条看具体内容；点名要不到给整章。', parameters: { type: 'object', properties: { section: { type: 'string', enum: WORLD_LOGIC_SECTIONS, description: '章节名'}, category: { type: 'string', description: '类名（如“灵根”）；只对“术语表”章有效，填了给该类下的词条名列表'}, term: { type: 'string', description: '词条名（如“筑基丹”）；只对“术语表”章有效，填了给该条全文，填了找不到也给整章并注明'}}, required: ['section']}}, exposure: 'direct', scope: '只读，查世界逻辑，按需', handler: readBookSection, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
+  { name: 'read_chronicle', spec: { description: '【每轮按需】按卷宗索引的册名和行范围读取细节。只给册名时仅返回总行数。单次最多 100 行，超了请分段取。', parameters: { type: 'object', properties: {
           book: { type: 'string', description: '卷宗索引中的册名'},
           line_from: { type: 'integer', minimum: 1, description: '起始行号（含）'},
           line_to: { type: 'integer', minimum: 1, description: '结束行号（含）；读单行时与起始行相同'},
         }, required: ['book']}}, exposure: 'deferred', handler: readChronicle, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
+  { name: 'read_history', spec: { description: '【按需查阅】按轮次号读取旧轮原文。旧轮原文被压缩或摘要覆盖、想看原文时才调；结果只在当轮有效。轮次号见较早轮次摘要里的「第N轮」；单次最多 2000 字，超了填 page 翻页。', parameters: { type: 'object', properties: {
+          round: { type: 'integer', minimum: 1, description: '单轮轮次号；与 round_from 二选一'},
+          round_from: { type: 'integer', minimum: 1, description: '起始轮次号（含）'},
+          round_to: { type: 'integer', minimum: 1, description: '结束轮次号（含）；不填默认等于起始轮次'},
+          page: { type: 'integer', minimum: 1, description: '页码，每页 2000 字，缺省 1'},
+        }, required: []}}, exposure: 'deferred', scope: '只读，按轮次号读旧轮原文，当轮有效', handler: readHistory, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   { name: 'read_cleanup', spec: { description: '仅在当轮需要核对清账事项时，分页读取对应类别，不必读完所有类别。', parameters: { type: 'object', properties: { category: { type: 'string', enum: ['账实核对', '死卡候选', '待清任务', '未入册名字', '归档唤醒']}, page: { type: 'integer', minimum: 1}}, required: ['category']}}, exposure: 'deferred', handler: readCleanup, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   // —— 构思集合 ——
   { name: 'ev_query', spec: { description: '查证本轮相关历史；已知事件引用用 event_id 精确查，人物/物品查找可补本地预取缺口。', parameters: { type: 'object', properties: {

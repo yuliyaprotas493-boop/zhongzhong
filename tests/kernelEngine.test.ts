@@ -179,22 +179,17 @@ test('验收 8：连续 3 圈被守卫打回，熔断；每尝试只收尾一次
   responder = () => sseToolCalls([{ name: 'no_such_tool', args: {} }]);
   const st = newGameState();
   const r = await runTurn(st, '继续', { slotId: 'kernel-noprogress', budget: LOOSE, callNoteSaved: false, phase: 'life' });
-  // v1.3.110：首轮 3 圈熔断后自动重试一次；重试是无工具模式，模型仍只回工具调用、没有正文可交，1 圈就停下。
-  expect(fetchCalls).toBe(4); // 首轮 3 圈 + 自动重试 1 圈
+  // P1-2：预算熔断停轮后不再自动整轮重跑（旧行为会再跑 1 圈，双倍计费且与“本轮未保存”自相矛盾）。
+  expect(fetchCalls).toBe(3); // 首轮 3 圈熔断，不再自动重试
   expect(r.errors).toContain('连续多圈没有推进，已停止，本轮未保存。');
-  expect(r.doneCalls).toBe(2);
-  expect(r.attemptIds.length).toBe(2);
+  expect(r.doneCalls).toBe(1);
+  expect(r.attemptIds.length).toBe(1);
   const firstEvents = await kernelEventStore.read('kernel-noprogress', r.attemptIds[0]);
   const firstStepEnds = firstEvents.filter(e => e.type === 'step-end');
   expect(firstStepEnds.map(e => (e.data as { result?: string }).result)).toEqual(['no-progress', 'no-progress', 'no-progress']);
   const firstEnd = firstEvents.find(e => e.type === 'attempt-end');
   expect((firstEnd?.data as { reason?: string }).reason).toBe('budget-no-progress');
   expect(firstEvents.filter(e => e.type === 'attempt-end').length).toBe(1);
-  // 重试那次：无工具模式，1 圈没正文可交就停下
-  const retryEvents = await kernelEventStore.read('kernel-noprogress', r.attemptIds[1]);
-  expect(retryEvents.filter(e => e.type === 'step-end').map(e => (e.data as { result?: string }).result)).toEqual(['no-progress']);
-  const retryEnd = retryEvents.find(e => e.type === 'attempt-end');
-  expect((retryEnd?.data as { reason?: string }).reason).toBe('failed');
 });
 
 test('验收 11：进了 onDone 但 noteSaved 没调，保存项不勾、attempt-end 记 saved=false', async () => {
@@ -236,6 +231,25 @@ test('v1.3.70：无圈数上限，模型第 16 圈及以后仍能继续、直到
   expect((end?.data as { saved?: boolean }).saved).toBe(true);
 }, 30000);
 
+test('P1-6：单圈推理超 10000 字、没正文、没工具 → 停在 reasoning-cap', async () => {
+  // 绽 2026-12-05 定的上限补回（圈结束时判，不在流式中途硬拦）。
+  // 只看“没写正文”：10500 字推理 + 正文的长思考照常过（见“思考超过 10000 字后仍可交出正文”），这里一字正文没出才是空转。
+  responder = () => sseReasoningOnlyChars(10500);
+  const st = newGameState();
+  const r = await runTurn(st, '继续', { slotId: 'kernel-reasoning-cap-empty', budget: LOOSE, callNoteSaved: true, phase: 'life' });
+  expect(r.errors).toEqual(['这一圈想得太久了，还没写出正文，已自动停止。本轮未保存，点一下重新发就行。']);
+  expect(r.errorDetails[0]?.reasoningTail?.length).toBe(1500);
+  expect(st.messages.length).toBe(1); // 只剩用户消息，本轮没保存
+  expect(r.doneCalls).toBe(1);
+  expect(fetchCalls).toBe(1); // P1-2：reasoning-cap 停轮后不再自动整轮重跑
+  expect(r.attemptIds.length).toBe(1);
+  const events = await kernelEventStore.read('kernel-reasoning-cap-empty', r.attemptId);
+  const end = events.find(e => e.type === 'attempt-end');
+  expect((end?.data as { reason?: string }).reason).toBe('reasoning-cap');
+  expect((end?.data as { saved?: boolean }).saved).toBe(false);
+  expect(events.filter(e => e.type === 'attempt-end').length).toBe(1);
+}, 30000);
+
 /** v1.3.104：只有思考、没有正文的流（单条 reasoning delta 指定字数）。 */
 function sseReasoningOnly(chars: number): unknown {
   const payload = frame({ delta: { reasoning_content: '想'.repeat(chars) }, index: 0 })
@@ -248,6 +262,14 @@ function sseReasoningOnly(chars: number): unknown {
 function sseReasoningThenProseChars(chars: number): unknown {
   const payload = frame({ delta: { reasoning_content: '想'.repeat(chars) }, index: 0 })
     + frame({ delta: { content: PROSE }, index: 0 })
+    + frame({ delta: {}, finish_reason: 'stop' })
+    + 'data: [DONE]\n\n';
+  return { ok: true, status: 200, body: streamOf(payload), text: async () => '' };
+}
+
+/** P1-6：只想不写——推理超长后直接结束，没正文、没工具（第 9 轮 12005 字空转的形状）。 */
+function sseReasoningOnlyChars(chars: number): unknown {
+  const payload = frame({ delta: { reasoning_content: '想'.repeat(chars) }, index: 0 })
     + frame({ delta: {}, finish_reason: 'stop' })
     + 'data: [DONE]\n\n';
   return { ok: true, status: 200, body: streamOf(payload), text: async () => '' };
@@ -267,9 +289,9 @@ test('v1.3.104：流重试的圈也过回退判定——连续 3 圈读流断开
   responder = () => sseThrowingStream();
   const st = newGameState();
   const r = await runTurn(st, '继续', { slotId: 'kernel-retry-noprogress', budget: LOOSE, callNoteSaved: false, phase: 'life' });
-  expect(fetchCalls).toBe(6); // v1.3.110：首轮 3 圈熔断 + 自动重试又 3 圈熔断
+  expect(fetchCalls).toBe(3); // P1-2：首轮 3 圈熔断，不再自动重试（旧行为会再跑 3 圈，双倍计费）
   expect(r.errors).toContain('连续多圈没有推进，已停止，本轮未保存。');
-  expect(r.doneCalls).toBe(2);
+  expect(r.doneCalls).toBe(1);
   // v1.3.111：这轮没留下思考（流一读就断），熔断报错带的尾巴是空串，界面显示「这轮没留下思考记录」。
   const noProgressAt = r.errors.indexOf('连续多圈没有推进，已停止，本轮未保存。');
   expect(noProgressAt).toBeGreaterThanOrEqual(0);

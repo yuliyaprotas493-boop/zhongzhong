@@ -219,4 +219,4 @@ console.log('== 专项：Fallback / Abort / 重复调用 / 旧档 / 导入导出
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${failCount}`);
-if (failCount > 0) process.exitCode = 1;
+if (failCount > 0) throw new Error(failCount + ' 项断言失败');

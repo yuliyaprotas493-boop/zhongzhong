@@ -21,7 +21,7 @@ saveApiProfile({ name: '测试接口', url: 'https://api.test', key: 'k', model:
 saveApiProfile({ name: '图接口', url: 'https://api.siliconflow.cn/v1', key: 'k', model: 'm', size: '800x800' }, null, true);
 
 const READ_TOOLS = [
-  'read_story', 'read_plot', 'read_components', 'read_world_logic', 'read_chronicle', 'read_cleanup',
+  'read_story', 'read_plot', 'read_components', 'read_world_logic', 'read_chronicle', 'read_history', 'read_cleanup',
   'ev_query', 'opening_draw', 'inspire_list', 'ev_conflict', 'tj_generate_image', 'web_search', 'read_link', 'tool_search', 'read_skill',
   'get_context_remaining',
 ] as const;
@@ -32,6 +32,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   read_components: { section: COMPONENT_SECTIONS[0] },
   read_world_logic: { section: WORLD_LOGIC_SECTIONS[0] },
   read_chronicle: { book: '不存在的册' },
+  read_history: { round: 1 },
   read_cleanup: { category: '账实核对' },
   ev_query: {},
   opening_draw: {},
