@@ -22,7 +22,7 @@ const AMOUNT_CURRENCY = new RegExp(
   NUMERAL + String.raw`\s*(?:灵石|碎银|块灵石|金(?![丹光色刚])|银(?![针光色])|两(?=[银金钱子碎黄，。！？；、\s]|$|买|卖|付|给|交|花|借|还|欠|赊))`,
   'u',
 );
-const VERB_MULTI = /(?:抵押|典当|成交|结账)/u;
+const VERB_MULTI = /(?:抵押|典当|成交|结账|偿还|归还)/u;
 const VERB_SINGLE = new RegExp(
   [
     '买',
@@ -30,7 +30,8 @@ const VERB_SINGLE = new RegExp(
     '付(?![诸托])',
     '花(?![开朵瓣香草园丛枝叶木前月海瓶篮圃])',
     '借(?![口助此机])',
-    '还(?![是好原没未不在想要得需请记])',
+    // “还剩”“还有”问存量，本身不是还款。偿还、归还及同句的其他交易信号仍单独命中。
+    '还(?![是好原没未不在想要得需请记剩有])',
     '欠',
     '赊',
   ].join('|'),
@@ -97,8 +98,8 @@ function extractPlayerInput(content: string): string {
 /** 从 GameState 拼检测输入：本轮玩家输入（优先显式传入）、上轮正文、未关闭的待核对账目、在册物品名。 */
 export function transactionSignalInputFromState(st: GameState, playerInput?: string): TransactionSignalInput {
   const messages = st.messages ?? [];
-  const lastUser = [...messages].reverse().find(message => message.role === 'user');
-  const lastAssistant = [...messages].reverse().find(message => message.role === 'assistant');
+  const lastUser = [...messages].reverse().find(message => message.role === 'user' && message.turnKind !== 'meta');
+  const lastAssistant = [...messages].reverse().find(message => message.role === 'assistant' && message.turnKind !== 'meta');
   const pending = (st.ledger?.pending ?? [])
     .filter(entry => !entry.closedBy)
     .map(entry => `${entry.reason} ${entry.raw}`)

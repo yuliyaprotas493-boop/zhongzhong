@@ -1,5 +1,6 @@
 import type { readNarrativeBlocks } from '../protocol/parser';
 import type { GameBlock } from '../types';
+import { cappedExcerpt, windowExcerpt } from './mind/omittedNote';
 import { CHARACTER_CORE_LABELS, characterCoreFacts, type CharacterCore } from './tujian';
 
 export interface DirectorComplianceInput {
@@ -67,7 +68,7 @@ const characterConsistency: Check = {
               });
               if (conflict) return {
                 status: 'failed', reason: `「${name}」这句言行与内核${CHARACTER_CORE_LABELS[field]}「${conflict}」冲突`,
-                evidence: evidence.trim().slice(0, 82).replace(/[\uD800-\uDBFF]$/u, ''),
+                evidence: cappedExcerpt(evidence.trim(), 82),
               };
             }
           }
@@ -122,7 +123,7 @@ const settlementCounting: Check = {
         const text = original.trim();
         const decisionIndex = text.lastIndexOf(rupture[0]);
         const start = decisionIndex >= 60 ? decisionIndex - 24 : 0;
-        const evidence = text.slice(start, start + 82).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/gu, '');
+        const evidence = windowExcerpt(text, start, start + 82);
         const parties = people.join('、') || /^([\p{Script=Han}]{1,4})[和与同跟]([\p{Script=Han}]{1,4}?)(?:就此|从此|正式|已经)?$/u
           .exec(visible.slice(0, rupture.index).trim())?.slice(1).join('、') || '该句中的人物';
         return { status: 'failed', reason: `「${evidence}」写明${parties}决裂，拍板前未数具体往事`, evidence };
@@ -133,22 +134,9 @@ const settlementCounting: Check = {
   },
 };
 
+// 选项数/选项重复两项已退役：固定数量 policing 与模型自由冲突，组件路径本就不查，旧 [选] 不再计数。
 const enabledRules: readonly Check[] = [
   parseCheck,
-  {
-    id: 'options', name: '选项数',
-    run: ({ blocks, expectations, roundKind }) => {
-      // v1.3.130 决定01：取消每轮固定提供选项的要求——0 个方向不再是失败（本轮没有需要玩家决定的真实分岔点）；
-      // 给了方向时至多 7 个，合理方向不足允许少于 5 个（不得为满足数量编造选项）。
-      if (roundKind === 'creation') return { status: 'passed', reason: '创角轮按模板给字段选项，不套用行动轮的方向数要求' };
-      if (roundKind === 'opening') return { status: 'passed', reason: '开场铺陈轮尚未挂方向选项，不套用行动轮的方向数要求' };
-      const { max } = expectations?.expect_options ?? { min: 5, max: 7 };
-      const count = blocks.reduce((total, block) => total + (block.type === 'choices'
-        ? block.items.filter(item => !item.opens).length : 0), 0);
-      if (count === 0) return { status: 'passed', reason: '本轮没有需要玩家决定的真实分岔点，未给方向选项' };
-      return { status: count <= max ? 'passed' : 'failed', reason: `解析到 ${count} 个方向，要求至多 ${max} 个（不含自由输入）` };
-    },
-  },
   {
     id: 'prose-forbidden', name: '正文禁词',
     run: ({ narrative, properNames = [], expectations }) => {
@@ -163,23 +151,6 @@ const enabledRules: readonly Check[] = [
       }));
       return found ? { status: 'failed', reason: `正文出现禁词「${found}」` }
         : { status: 'passed', reason: '正文未出现专名之外的禁词' };
-    },
-  },
-  {
-    id: 'option-repeat', name: '选项重复',
-    run: ({ blocks, previousChoices = [] }) => {
-      const previousTitles = previousChoices.map(normalizeChoice).filter(Boolean);
-      for (const block of blocks) {
-        if (block.type !== 'choices') continue;
-        for (const item of block.items) {
-          if (item.opens) continue;
-          const title = normalizeChoice(item.title);
-          if (title && previousTitles.some(previous => title.includes(previous) || previous.includes(title))) {
-            return { status: 'failed', reason: `重复出现已选方向「${item.title}」`, evidence: item.title };
-          }
-        }
-      }
-      return { status: 'passed', reason: '未重复刚选过的方向' };
     },
   },
 ];
@@ -204,7 +175,7 @@ function firstProseEvidence(narrative: DirectorComplianceInput['narrative']) {
     sentence = firstLine.slice(0, match.index + match[0].length);
     break;
   }
-  return sentence.slice(0, 82).replace(/[\uD800-\uDBFF]$/u, '');
+  return cappedExcerpt(sentence, 82);
 }
 
 export function checkDirectorCompliance(input: DirectorComplianceInput): Conclusion[] {

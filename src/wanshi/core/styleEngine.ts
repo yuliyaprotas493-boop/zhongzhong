@@ -6,6 +6,7 @@
 // 不作为已经发生的历史对话发送，不污染剧情记忆；不进存档、剧情摘要、图鉴及长期记忆，不作为正文输出。
 // 首轮、普通轮、重试轮走同一入口（requestContext）；重试时 focus 不变，匹配结果不变，范例沿用。
 import { STYLE_BOOK, type StyleSample } from '../text/styleBook';
+import { cappedLines } from './mind/omittedNote';
 
 export type StyleMode = 'auto' | 'off' | 'single' | 'double';
 
@@ -45,10 +46,20 @@ export function selectStyleSamples(context: string, mode: StyleMode = 'auto', bo
   return matched.length ? matched.map(item => item.sample) : book.slice(0, 1);
 }
 
-/** 注入用：范例文本按段拆行（预算裁剪时逐段取舍，不至于整段被丢）+ 调试信息（范例 ID、注入字符数；正文不进日志）。 */
-export function buildStyleTier(context: string, mode: StyleMode = 'auto', book: readonly StyleSample[] = STYLE_BOOK): { lines: string[]; sampleIds: string[]; chars: number } {
+/** 注入用：范例文本按段拆行（预算裁剪时逐段取舍，不至于整段被丢）+ 调试信息（范例 ID、注入字符数；正文不进日志）。
+ * REPORT-230：裸 lines 进 tier 时总预算/块帽裁段静默，模型易当节选完整；
+ * 接 cappedLines 尾行预留+拒段重算未列段数（隔离头 4 行不计数），
+ * 装得下无尾行逐字不变，关时空 tier 零字段。 */
+export function buildStyleTier(context: string, mode: StyleMode = 'auto', book: readonly StyleSample[] = STYLE_BOOK): {
+  lines: string[]; sampleIds: string[]; chars: number;
+  reserveTail: number; reserveExtra: number;
+  tailRecount: (rejected: string[]) => string[];
+} {
   const selected = selectStyleSamples(context, mode, book);
-  if (!selected.length) return { lines: [], sampleIds: [], chars: 0 };
+  if (!selected.length) return { lines: [], sampleIds: [], chars: 0, reserveTail: 0, reserveExtra: 0, tailRecount: () => [] };
   const text = formatStyleSamples(selected);
-  return { lines: text.split('\n\n'), sampleIds: selected.map(sample => sample.id), chars: text.length };
+  return {
+    ...cappedLines(text.split('\n\n'), Number.POSITIVE_INFINITY, 0, 4),
+    sampleIds: selected.map(sample => sample.id), chars: text.length,
+  };
 }

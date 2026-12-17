@@ -9,10 +9,11 @@
 // 性能边界：每次查询对事件数组单遍扫描（MAX_EVENTS=500 上限内为线性成本）；别名倒排表每次查询构建一次
 //           （O(注册条目数)，避免逐词全表扫描）。不做跨查询缓存——事件对象会被生命周期/幂等合并原地修改，
 //           缓存失效复杂度高于收益（500 条上限下单次扫描成本可忽略）。不引入外部服务与向量库。
-import { buildFocusEntities, EV_KIND_LABELS } from './eventLog';
+import { buildFocusEntities, EV_KIND_LABELS, eventEntitiesText, trimmedEventCount } from './eventLog';
 import { readHookSummary } from './hookWorklist';
 import { ensureTujian, kindToCategory } from './tujian';
 import type { EventKind, GameEvent, GameState } from '../types';
+import { truncExcerpt } from './mind/omittedNote';
 
 export type EntityMode = 'any' | 'all';
 export type SortMode = 'relevance' | 'turn';
@@ -68,6 +69,8 @@ export interface SearchResult {
   truncated: boolean;
   /** 被 limit 挤出的长期重要（importance=3）事件条数 */
   longHidden: number;
+  /** REPORT-251：超容量裁剪累计丢弃条数（不在册、不可检索，只明说） */
+  trimmed: number;
 }
 
 /* ---------- 别名倒排索引（每次查询构建一次） ---------- */
@@ -234,7 +237,7 @@ export function searchEvents(st: GameState, q: SearchQuery): SearchResult {
     hidden = matched.filter(i => !picked.has(i.event.id));
   }
   const longHidden = hidden.filter(i => i.event.importance === 3).length;
-  return { total: matched.length, items, truncated: matched.length > items.length, longHidden };
+  return { total: matched.length, items, truncated: matched.length > items.length, longHidden, trimmed: trimmedEventCount(st) };
 }
 
 /** 检索结果行（结构化，含全部关键字段与匹配原因；与注入行 renderEventLine 分离——注入有 4000 字预算，检索按需返回） */
@@ -244,8 +247,8 @@ export function renderSearchLine(it: SearchItem, limit = 80): string {
   const label = EV_KIND_LABELS[e.kind] || e.kind;
   const statusText = e.status === 'void' ? '已作废' : e.status === 'closed' ? '已了结' : '有效';
   const base = e.id + ' 消息下标 ' + e.turn + ' [' + label + '] '
-    + (fact.length > limit ? fact.slice(0, limit) + '…' : fact)
-    + (e.entities?.length ? '（关联 ' + e.entities.join('、') + '）' : '')
+    + truncExcerpt(fact, limit) // REPORT-222：报未列字数
+    + eventEntitiesText(e)
     + (e.importance === 3 ? '〔长期〕' : '')
     + (e.status === 'closed' ? '〔已了结〕' : '')
     + (e.revises ? '（修订自 ' + e.revises + '）' : '')

@@ -1,9 +1,11 @@
-import { isXianxia } from '../text/genres';
+import { isXianxia } from '../text/genreMeta';
 import type { GameState } from '../types';
 import { normalizeMention } from './entityMention';
+import { truncExcerpt } from './mind/omittedNote';
 
 const clean = (value: unknown) => typeof value === 'string' ? value.replace(/[\s｜|]+/gu, ' ').trim() : '';
-const shorten = (text: string, max: number) => text.length <= max ? text : text.slice(0, max - 1) + '…';
+// REPORT-222：字符截断报未列字数，不只加省略号。
+const shorten = (text: string, max: number) => truncExcerpt(text, max);
 
 export function stateAnchor(st: GameState, confirmedGoals: readonly string[] = []) {
   const name = clean(st.character?.姓名);

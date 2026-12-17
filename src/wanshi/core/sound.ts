@@ -1,7 +1,26 @@
 import { readonly, ref } from 'vue';
 import { SOUND_KEY } from '../text/storageKeys';
+import { eventRng } from './random/draw';
+import type { Pcg32 } from './random';
 
 type Sound = 'select' | 'page' | 'breakthrough' | 'ending' | 'failure';
+
+let paperAttempt = 0;
+
+/**
+ * Cosmetic paper-noise samples from the independent cosmetic stream.
+ * A missing root seed yields silence, never a Math.random/time fallback,
+ * and this stream can never consume a gameplay stream.
+ */
+export function paperNoiseSamples(length: number, attemptId = String(paperAttempt++)): Float32Array {
+  const samples = new Float32Array(length);
+  let rng: Pcg32 | null = null;
+  try {
+    rng = eventRng({ streamId: 'cosmetic', eventId: 'sound:paper', attemptId, conditionKey: 'noise' });
+  } catch { /* no root seed: stay silent */ }
+  for (let index = 0; index < length; index++) samples[index] = rng ? (rng.nextUint32() / 0x100000000) * 2 - 1 : 0;
+  return samples;
+}
 
 function readEnabled() {
   try { return localStorage.getItem(SOUND_KEY) === '1'; } catch { return false; }
@@ -95,7 +114,7 @@ function playVoice(audio: AudioContext, sound: Sound) {
     function paper(duration: number, peak: number, from: number, to: number, delay = 0) {
       const buffer = audio!.createBuffer(1, Math.ceil(audio!.sampleRate * duration), audio!.sampleRate);
       const samples = buffer.getChannelData(0);
-      for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1;
+      samples.set(paperNoiseSamples(samples.length));
       const source = audio!.createBufferSource();
       source.buffer = buffer;
       const filter = audio!.createBiquadFilter();

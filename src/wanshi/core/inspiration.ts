@@ -2,6 +2,7 @@
 // 每轮自己看、自己新建、自己取用；不限题材；存在前端，随存档走。
 // 种子是绽给的两条，原样种下；旧档进 ensure 时自动补。
 import type { GameState} from '../types';
+import { omittedNote } from './mind/omittedNote';
 
 /* ---------- 类型 ---------- */
 
@@ -124,13 +125,17 @@ return entry;
 export function inspirationLines(state: GameState): string[] {
 const entries = Object.values(peekInspirations(state).entries);
 const unused = entries.filter(entry => entry.status!== '已用');
-const used = entries.filter(entry => entry.status === '已用')
-.sort((a, b) => (b.usedTurn?? 0) - (a.usedTurn?? 0)).slice(0, 5);
+const usedAll = entries.filter(entry => entry.status === '已用')
+.sort((a, b) => (b.usedTurn?? 0) - (a.usedTurn?? 0));
+const used = usedAll.slice(0, 5);
 const lines = unused.map(entry =>
 `${entry.name}：${entry.text}${entry.usableAt? `（可用在：${entry.usableAt}）`: ''}`);
 for (const entry of used) {
 lines.push(`${entry.name}：${entry.text}${entry.usedAt? `（用在：${entry.usedAt}）`: ''}`);
 }
+// REPORT-214：已用超 5 静默会让防重复用落空，尾行明说。
+if (usedAll.length > used.length)
+lines.push(omittedNote(usedAll.length - used.length));
 if (!lines.length) return ['灵感库是空的，想到好点子就调 inspire（action=新增）记下来。'];
 return lines;
 }

@@ -24,10 +24,11 @@ export function getLastFactDiagnostic(): FactDiagnosticReport | null { return la
 let lastDigestReport: DigestDiagnosticReport | null = null;
 /** 人物摘要旁路报告（纯记录，不改摘要语义） */
 export function getLastDigestDiagnostic(): DigestDiagnosticReport | null { return lastDigestReport; }
-import { buildFocusEntities, EV_KIND_LABELS, expandEntityTerm, renderEventLine as renderEventFact, EVENT_INJECT_MAX_CHARS, EVENT_INJECT_MAX_IMPORTANT, EVENT_INJECT_RECENT, EVENT_INJECT_RELATED } from './eventLog';
-import { readHookSummary } from './hookWorklist';
+import { buildFocusEntities, cachedEventFact, EV_KIND_LABELS, expandEntityTerm, getEventIndex, renderEventLine as renderEventFact, EVENT_INJECT_MAX_CHARS, EVENT_INJECT_MAX_IMPORTANT, EVENT_INJECT_RECENT, EVENT_INJECT_RELATED, trimmedEventCount } from './eventLog';
+import { omittedNote, omittedReserve, truncExcerpt } from './mind/omittedNote';
 
-const storyFact = (event: GameEvent) => readHookSummary(event.summary).fact;
+/** 事件简述的事实句（第 37 模块 Q1：按事件对象缓存解析，不再每投影每轮重算）。 */
+const storyFact = (event: GameEvent) => cachedEventFact(event);
 
 function renderEventLine(e: GameEvent): string {
   return e.id + ' ' + renderEventFact(e);
@@ -77,10 +78,8 @@ export interface FactProjection {
   hints: string[];
 }
 
-/** 按维度×主题分组投影全部 active 状态事件（不含 void；单事件组也投影为「单一事实」） */
-export function projectFacts(st: GameState): FactProjection[] {
-  const events = st.eventLog && Array.isArray(st.eventLog.events) ? st.eventLog.events : [];
-  const reg = peekTujian(st);
+/** 按维度×主题分组（全量扫描；增量版与之一一对照）。 */
+function groupFactEvents(events: GameEvent[]): Map<string, { dimension: string; subject: string; events: GameEvent[] }> {
   const groups = new Map<string, { dimension: string; subject: string; events: GameEvent[] }>();
   for (const e of events) {
     const dim = STATE_KINDS[e.kind];
@@ -106,49 +105,125 @@ export function projectFacts(st: GameState): FactProjection[] {
       groups.set(key, g);
     }
   }
+  return groups;
+}
 
+/** 单组解析（A/B/C）；输入须已按 (turn, at) 排好序，不改输入数组。 */
+function resolveFactGroup(dimension: string, subject: string, sorted: GameEvent[]): FactProjection {
+  const p: FactProjection = { dimension, subject, history: [], pending: [], hints: [] };
+  if (sorted.length === 1) {
+    p.current = sorted[0];
+  } else {
+    const latest = sorted[sorted.length - 1]!;
+    const sameTurn = sorted.every(e => e.turn === latest.turn);
+    const leader = sorted.reduce((best, e) =>
+      (authorityOf(e) > authorityOf(best) || (authorityOf(e) === authorityOf(best) && e.turn >= best.turn)) ? e : best, sorted[0]!);
+    if (sameTurn) {
+      // B：同幕多角度——各自保留为历史多面记录，仅权威最高者为当前状态
+      p.current = leader;
+      p.currentNote = '同幕多条记录，按权威取当前状态';
+      p.history = sorted.filter(e => e !== leader);
+    } else if (leader === latest) {
+      // A：明确时间链 → 最新且权威不低者为当前状态
+      p.current = latest;
+      p.history = sorted.slice(0, -1);
+    } else {
+      // C：最新叙述为低置信（AI 叙述且重要性 1，或生成中断）而权威不足时——
+      // 不得自动覆盖更早的已确认事实，保留冲突待确认；
+      // 正常重要性的后续事件（物品转移链、关系演变等状态转换）视为合法演进，走 A 链式投影。
+      const latestLowConfidence = latest.source === 'ai' && (latest.importance === 1 || latest.interrupted === true);
+      if (latestLowConfidence) {
+        p.current = leader;
+        p.currentNote = '已确认事实，未被更高权威更新';
+        p.history = sorted.filter(e => e !== leader && e !== latest);
+        p.pending = [latest];
+      } else {
+        p.current = latest;
+        p.history = sorted.filter(e => e !== latest);
+      }
+    }
+  }
+  return p;
+}
+
+/** 按维度×主题分组投影全部 active 状态事件（不含 void；单事件组也投影为「单一事实」）（全量版，验证基准） */
+export function projectFactsFullScan(st: GameState): FactProjection[] {
+  const events = st.eventLog && Array.isArray(st.eventLog.events) ? st.eventLog.events : [];
+  const groups = groupFactEvents(events);
   const projections: FactProjection[] = [];
   for (const g of groups.values()) {
     const sorted = g.events.slice().sort((a, b) => a.turn - b.turn || a.at - b.at);
-    const p: FactProjection = { dimension: g.dimension, subject: g.subject, history: [], pending: [], hints: [] };
-    if (sorted.length === 1) {
-      p.current = sorted[0];
-    } else {
-      const latest = sorted[sorted.length - 1];
-      const sameTurn = sorted.every(e => e.turn === latest.turn);
-      const leader = sorted.reduce((best, e) =>
-        (authorityOf(e) > authorityOf(best) || (authorityOf(e) === authorityOf(best) && e.turn >= best.turn)) ? e : best, sorted[0]);
-      if (sameTurn) {
-        // B：同幕多角度——各自保留为历史多面记录，仅权威最高者为当前状态
-        p.current = leader;
-        p.currentNote = '同幕多条记录，按权威取当前状态';
-        p.history = sorted.filter(e => e !== leader);
-      } else if (leader === latest) {
-        // A：明确时间链 → 最新且权威不低者为当前状态
-        p.current = latest;
-        p.history = sorted.slice(0, -1);
-      } else {
-        // C：最新叙述为低置信（AI 叙述且重要性 1，或生成中断）而权威不足时——
-        // 不得自动覆盖更早的已确认事实，保留冲突待确认；
-        // 正常重要性的后续事件（物品转移链、关系演变等状态转换）视为合法演进，走 A 链式投影。
-        const latestLowConfidence = latest.source === 'ai' && (latest.importance === 1 || latest.interrupted === true);
-        if (latestLowConfidence) {
-          p.current = leader;
-          p.currentNote = '已确认事实，未被更高权威更新';
-          p.history = sorted.filter(e => e !== leader && e !== latest);
-          p.pending = [latest];
-        } else {
-          p.current = latest;
-          p.history = sorted.filter(e => e !== latest);
-        }
-      }
-    }
-    projections.push(p);
+    projections.push(resolveFactGroup(g.dimension, g.subject, sorted));
   }
-
   applyLedgerAuthority(st, projections);
   applyRevival(st, projections);
   applyRevealHints(st, projections);
+  return projections;
+}
+
+/* —— 第 37 模块 Q1：事实分组缓存 ——
+ * 分组（维度×主题）与复活/揭晓实体索引只依赖事件数组；事件索引版本一变（追加/改写/
+ * 重建）即重建，版本不变则复用。分组内事件按 (turn, at) 排好序（稳定排序，保追加顺序），
+ * 解析时不再逐组 slice+sort。账本对账（applyLedgerAuthority）依赖账本与任务账，每调用
+ * 仍现场跑——它只遍历投影，不扫事件。
+ */
+interface FactGrouping {
+  index: import('./eventLog').EventIndex;
+  version: number;
+  groups: Map<string, { dimension: string; subject: string; events: GameEvent[] }>;
+  /** active、非 death、含复活语义的事件，按实体分组（数组顺序）。 */
+  revivalByEntity: Map<string, GameEvent[]>;
+  /** active、含揭晓语义的事件，按实体分组（数组顺序）。 */
+  revealByEntity: Map<string, GameEvent[]>;
+}
+
+const factGroupings = new WeakMap<GameEvent[], FactGrouping>();
+
+function getFactGrouping(st: GameState): FactGrouping {
+  const events = st.eventLog && Array.isArray(st.eventLog.events) ? st.eventLog.events : [];
+  const index = getEventIndex(events);
+  const cached = factGroupings.get(events);
+  if (cached && cached.index === index && cached.version === index.version) return cached;
+  const groups = groupFactEvents(events);
+  for (const g of groups.values()) {
+    g.events.sort((a, b) => a.turn - b.turn || a.at - b.at);
+  }
+  const revivalByEntity = new Map<string, GameEvent[]>();
+  const revealByEntity = new Map<string, GameEvent[]>();
+  for (const e of index.nonVoid) {
+    if ((e.status || 'active') !== 'active') continue;
+    const fact = storyFact(e);
+    const revival = e.kind !== 'death' && REVIVAL_RE.test(fact);
+    const reveal = REVEAL_RE.test(fact);
+    if (!revival && !reveal) continue;
+    for (const name of e.entities || []) {
+      if (revival) {
+        const list = revivalByEntity.get(name);
+        if (list) list.push(e);
+        else revivalByEntity.set(name, [e]);
+      }
+      if (reveal) {
+        const list = revealByEntity.get(name);
+        if (list) list.push(e);
+        else revealByEntity.set(name, [e]);
+      }
+    }
+  }
+  const fresh: FactGrouping = { index, version: index.version, groups, revivalByEntity, revealByEntity };
+  factGroupings.set(events, fresh);
+  return fresh;
+}
+
+/** 按维度×主题分组投影全部 active 状态事件（不含 void；单事件组也投影为「单一事实」）（增量版） */
+export function projectFacts(st: GameState): FactProjection[] {
+  const grouping = getFactGrouping(st);
+  const projections: FactProjection[] = [];
+  for (const g of grouping.groups.values()) {
+    projections.push(resolveFactGroup(g.dimension, g.subject, g.events));
+  }
+  applyLedgerAuthority(st, projections);
+  applyRevivalIndexed(grouping.revivalByEntity, projections);
+  applyRevealHintsIndexed(grouping.revealByEntity, projections);
   return projections;
 }
 
@@ -201,30 +276,76 @@ function applyRevealHints(st: GameState, projections: FactProjection[]): void {
   }
 }
 
-function clip(s: string, n = 60): string {
-  return s.length > n ? s.slice(0, n) + '…' : s;
+/** 生死：复活查找走实体索引（增量版）。列表已预滤 active/非 death/含复活语义且按数组顺序，
+    首个 turn 大于死亡幕的即全量 find 的结果，语义与之一致。 */
+function applyRevivalIndexed(revivalByEntity: Map<string, GameEvent[]>, projections: FactProjection[]): void {
+  for (const p of projections) {
+    if (p.dimension !== '生死' || !p.current || p.current.kind !== 'death') continue;
+    const revival = (revivalByEntity.get(p.subject) || []).find(e => e.turn > p.current!.turn);
+    if (revival) {
+      p.history.push(p.current);
+      p.current = revival;
+      p.currentNote = '第' + revival.turn + '幕事件提及复活/归来（' + revival.id + '），死亡事实转为历史';
+    }
+  }
 }
 
-/** 渲染单条事实投影（当前状态一行 + 历史合并行 + 待确认行）；返回 {lines, pendingLines} */
+/** 伏笔：揭晓查找走实体索引（增量版）。列表已预滤 active/含揭晓语义且按数组顺序，语义与全量 find 一致。 */
+function applyRevealHintsIndexed(revealByEntity: Map<string, GameEvent[]>, projections: FactProjection[]): void {
+  for (const p of projections) {
+    if (p.dimension !== '伏笔' || !p.current || p.current.status === 'closed') continue;
+    const reveal = (revealByEntity.get(p.subject) || []).find(e => e.turn > p.current!.turn);
+    if (reveal) p.hints.push('伏笔「' + p.subject + '」可能已揭晓（第' + reveal.turn + '幕事件提及），如已揭晓可用 ev_close 收束');
+  }
+}
+
+/** REPORT-241：历史选取单源。超帽起源 1 + importance=3 至多 2
+ * （按原序最早两条）+ 最近补满 cap，展示按原序，未列守恒；
+ * 装得下全列逐字不变。事实投影（239/240）与人物摘要共用，
+ * 两面不得各选一套。 */
+function pickHistory<T extends { importance?: number }>(all: T[], cap = 6): T[] {
+  if (all.length <= cap) return all;
+  const picked = new Set<number>([0]);
+  for (let i = 1; i < all.length && picked.size < 3; i++) {
+    if (all[i]!.importance === 3) picked.add(i);
+  }
+  for (let i = all.length - 1; picked.size < cap; i--) picked.add(i);
+  return [...picked].sort((a, b) => a - b).map(i => all[i]!);
+}
+
+function clip(s: string, n = 60): string {
+  // REPORT-222：字符截断报未列字数，不只加省略号。
+  return truncExcerpt(s, n);
+}
+
+/** 渲染单条事实投影（当前状态一行 + 历史合并行 + 待确认行）；返回 {lines, pendingLines}
+    REPORT-238：单主题行封顶——历史条数/主题名/currentNote 此前无界，
+    一行超 3000 预算时整主题被丢弃、当前状态跟着消失。历史只列最近
+    6 条（与人物摘要同帽）+未列明说，主题名截 64 字报未列字数
+    （新写入实体单名 ≤30、关系双名 ≤61 不受影响，截的只是旧档
+    存量长名），currentNote 截 200 字；装得下时逐字不变。 */
 function renderProjection(p: FactProjection): { line: string; pending?: string } {
-  const head = '[' + p.dimension + '] ' + p.subject + '：';
+  const head = '[' + p.dimension + '] ' + truncExcerpt(p.subject, 64) + '：';
   let line = head;
   if (p.current) {
     line += '当前=第' + p.current.turn + '幕 ' + clip(storyFact(p.current)) + ' [' + p.current.id + ']'
       + (p.current.status === 'closed' ? '〔已了结〕' : '')
       + (p.current.importance === 3 ? '〔长期〕' : '');
   } else if (p.currentNote) {
-    line += '当前=' + p.currentNote;
+    line += '当前=' + truncExcerpt(p.currentNote, 200);
   } else {
     line += '（无有效状态）';
   }
-  if (p.currentNote && p.current) line += '（' + p.currentNote + '）';
+  if (p.currentNote && p.current) line += '（' + truncExcerpt(p.currentNote, 200) + '）';
   if (p.history.length) {
-    line += '｜历史：' + p.history.map(e => '第' + e.turn + '幕 ' + clip(storyFact(e), 24)).join('；');
+    // REPORT-239/240/241：起源+重要+最近，pickHistory 单源。
+    const shown = pickHistory(p.history);
+    line += '｜历史：' + shown.map(e => '第' + e.turn + '幕 ' + clip(storyFact(e), 24)).join('；')
+      + (p.history.length > shown.length ? omittedNote(p.history.length - shown.length) : '');
   }
   const pending = p.pending.length
     ? head.slice(0, -1) + '：待确认——第' + p.pending[0]!.turn + '幕「' + clip(storyFact(p.pending[0]!)) + '」[' + p.pending[0]!.id
-      + ']（叙述权威不足，未覆盖已确认事实；核实后有误用 ev_revise（action=作废）、属实用 ev_revise（action=修订）/ev_close 处理）'
+      + ']（叙述权威不足，未覆盖已确认事实；核实后有误用 ev_revise（action=作废）、属实用 ev_revise（action=修订）/ev_close 处理）' + (p.pending.length > 1 ? omittedNote(p.pending.length - 1) : '')
     : undefined;
   return { line, pending };
 }
@@ -233,11 +354,47 @@ function renderProjection(p: FactProjection): { line: string; pending?: string }
     MEMORY-06：承诺/任务维度加相关性闸门（主题命中当前语境 或 最近 12 幕内活跃才注入，避免每轮塞满未完成事项）；
     异常检测结果（MEMORY-06）以「异常」区呈现——检测只提示，不修改任何游戏状态。
     无可投影内容返回 ''（旧档/无状态类事件时对上下文零改动）。预算超限从最旧主题开始丢弃。 */
+const FACT_HEADER = '# 事实投影（当前有效状态与历史事实的区分；〔待确认〕＝冲突未判定，勿当作事实使用）';
+
+/** REPORT-234：异常区单源。投影早退（无投影/全被闸门滤掉/
+ * 预算无一装下）此前整段吞异常且诊断报 0；异常独立送达，
+ * 超 6 明说未列数（213 口径），无异常空串逐字不变。 */
+function anomalySection(st: GameState): { text: string; count: number } {
+  const anomalies = detectAnomalies(st);
+  if (!anomalies.length) return { text: '', count: 0 };
+  const text = '异常（检测结果仅提示，不改状态；高可信请优先核实纠错）：\n'
+    + anomalies.slice(0, 6).map(a => '- [' + truncExcerpt(a.subject, 40) + '] ' + a.detail
+      + '（' + (a.confidence === 'high' ? '高可信' : '低可信') + '；'
+      + a.suggestion + '）').join('\n')
+    + (anomalies.length > 6 ? '\n' + omittedNote(anomalies.length - 6) : '');
+  return { text, count: anomalies.length };
+}
+
+/** REPORT-236：部分装下时闸门滤掉主题此前不进未列尾行、
+ * 诊断 topics/budgetDropped 少报；未列按全量守恒 shown+未列=全量。
+ * REPORT-235：待确认冲突/提示随闸门与预算丢弃此前静默消失，
+ * 诊断只报已注入数。未列只报计数独立回响（不报名不泄漏内容），
+ * 诊断 pendingConflicts/hints 改报全量真数；全列时空串逐字不变。 */
+function unshownEcho(unshown: FactProjection[]): string {
+  const pending = unshown.reduce((n, p) => n + p.pending.length, 0);
+  const hints = unshown.reduce((n, p) => n + p.hints.length, 0);
+  const lines: string[] = [];
+  if (pending) lines.push('待确认冲突另有' + pending + '条未列（勿当不存在；相关主题出现时核实处理）');
+  if (hints) lines.push('提示另有' + hints + '条未列（勿当不存在）');
+  return lines.join('\n');
+}
+function factTotals(raw: FactProjection[]): { pending: number; hints: number } {
+  return { pending: raw.reduce((n, p) => n + p.pending.length, 0),
+    hints: raw.reduce((n, p) => n + p.hints.length, 0) };
+}
+
 export function buildFactContext(st: GameState): string {
   const projectionsRaw = projectFacts(st);
   if (!projectionsRaw.length) {
-    lastFactReport = { topics: 0, injected: 0, budgetDropped: 0, pendingConflicts: 0, hints: 0, anomalies: 0, chars: 0 };
-    return '';
+    const anomaly = anomalySection(st);
+    const out = anomaly.text ? FACT_HEADER + '\n' + anomaly.text : '';
+    lastFactReport = { topics: 0, injected: 0, budgetDropped: 0, pendingConflicts: 0, hints: 0, anomalies: anomaly.count, chars: out.length };
+    return out;
   }
   const terms = [...extractDialogueTerms(st), ...buildFocusEntities(st, peekTujian(st))];
   const curTurn = st.messages.length;
@@ -249,45 +406,70 @@ export function buildFactContext(st: GameState): string {
     return curTurn - lastTurn <= 12;
   });
   if (!projections.length) {
-    lastFactReport = { topics: projectionsRaw.length, injected: 0, budgetDropped: projectionsRaw.length, pendingConflicts: 0, hints: 0, anomalies: 0, chars: 0 };
-    return '';
+    const anomaly = anomalySection(st);
+    const echo = unshownEcho(projectionsRaw);
+    const body = [echo, anomaly.text].filter(Boolean).join('\n');
+    const out = body ? FACT_HEADER + '\n' + body : '';
+    const totals = factTotals(projectionsRaw);
+    lastFactReport = { topics: projectionsRaw.length, injected: 0, budgetDropped: projectionsRaw.length, pendingConflicts: totals.pending, hints: totals.hints, anomalies: anomaly.count, chars: out.length };
+    return out;
   }
-  const header = '# 事实投影（当前有效状态与历史事实的区分；〔待确认〕＝冲突未判定，勿当作事实使用）';
-  const currentLines: string[] = [];
-  const pendingLines: string[] = [];
-  const hintLines: string[] = [];
+  const header = FACT_HEADER;
   // 新→旧排序（主题首事件幕序），预算裁剪时丢最旧主题
   const ordered = projections.slice().sort((a, b) => {
     const ta = (a.current || a.history[0] || a.pending[0])?.turn ?? 0;
     const tb = (b.current || b.history[0] || b.pending[0])?.turn ?? 0;
     return tb - ta;
   });
+  const totals = factTotals(projectionsRaw);
+  const anomaly = anomalySection(st);
+  // REPORT-237：预算闭合——逐主题原子计价（主题行+待确认+
+  // 提示），异常区与回响/尾行/小节标题预留在帽内，整块恒
+  // 不超 FACT_INJECT_MAX_CHARS；此前提示/异常预算外追加，
+  // 整块可远超帽。装配后精确复核，仍超则从最旧 kept 逐个
+  // 退回（回响/未列随之重算），装得下时逐字不变。
+  const rendered = new Map(ordered.map(p => [p, renderProjection(p)]));
+  const assemble = (kept: FactProjection[]): string => {
+    const currentLines = kept.map(p => rendered.get(p)!.line);
+    const pendingLines = kept.flatMap(p => {
+      const r = rendered.get(p)!;
+      return r.pending ? [r.pending] : [];
+    });
+    const hintLines = kept.flatMap(p => p.hints.map(h => truncExcerpt(h, 200)));
+    let text = header + '\n当前状态与历史：\n' + currentLines.join('\n')
+      + (projectionsRaw.length > kept.length ? '\n' + omittedNote(projectionsRaw.length - kept.length) : '');
+    if (pendingLines.length) text += '\n待确认冲突（勿当作事实）：\n' + pendingLines.join('\n');
+    if (hintLines.length) text += '\n提示：\n' + hintLines.join('\n');
+    const echo = unshownEcho(projectionsRaw.filter(p => kept.indexOf(p) < 0));
+    if (echo) text += '\n' + echo;
+    if (anomaly.text) text += '\n' + anomaly.text;
+    return text;
+  };
   const kept: FactProjection[] = [];
-  let size = header.length;
+  let size = header.length + '\n当前状态与历史：'.length
+    + omittedReserve(projectionsRaw.length)
+    + (anomaly.text ? anomaly.text.length + 1 : 0)
+    + ((totals.pending || totals.hints) ? 160 : 0);
   for (const p of ordered) {
-    const r = renderProjection(p);
-    const cost = r.line.length + 1 + (r.pending ? r.pending.length + 1 : 0);
+    const r = rendered.get(p)!;
+    const cost = r.line.length + 1 + (r.pending ? r.pending.length + 1 : 0)
+      + p.hints.reduce((n, h) => n + truncExcerpt(h, 200).length + 1, 0);
     if (size + cost > FACT_INJECT_MAX_CHARS) continue;
     size += cost;
     kept.push(p);
-    currentLines.push(r.line);
-    if (r.pending) pendingLines.push(r.pending);
-    for (const h of p.hints) hintLines.push(h);
   }
+  while (kept.length && assemble(kept).length > FACT_INJECT_MAX_CHARS) kept.pop();
   if (!kept.length) {
-    lastFactReport = { topics: projections.length, injected: 0, budgetDropped: projections.length, pendingConflicts: 0, hints: 0, anomalies: 0, chars: 0 };
-    return '';
+    const echo = unshownEcho(projectionsRaw);
+    const body = [echo, anomaly.text].filter(Boolean).join('\n');
+    const out = body ? header + '\n' + body : '';
+    lastFactReport = { topics: projectionsRaw.length, injected: 0, budgetDropped: projectionsRaw.length, pendingConflicts: totals.pending, hints: totals.hints, anomalies: anomaly.count, chars: out.length };
+    return out;
   }
-  let out = header + '\n当前状态与历史：\n' + currentLines.join('\n');
-  if (pendingLines.length) out += '\n待确认冲突（勿当作事实）：\n' + pendingLines.join('\n');
-  if (hintLines.length) out += '\n提示：\n' + hintLines.join('\n');
-  const anomalies = detectAnomalies(st);
-  if (anomalies.length) {
-    out += '\n异常（检测结果仅提示，不改状态；高可信请优先核实纠错）：\n' + anomalies.slice(0, 6).map(a => '- [' + a.subject + '] ' + a.detail + '（' + (a.confidence === 'high' ? '高可信' : '低可信') + '；' + a.suggestion + '）').join('\n');
-  }
+  const out = assemble(kept);
   lastFactReport = {
-    topics: projections.length, injected: kept.length, budgetDropped: projections.length - kept.length,
-    pendingConflicts: pendingLines.length, hints: hintLines.length, anomalies: anomalies.length, chars: out.length,
+    topics: projectionsRaw.length, injected: kept.length, budgetDropped: projectionsRaw.length - kept.length,
+    pendingConflicts: totals.pending, hints: totals.hints, anomalies: anomaly.count, chars: out.length,
   };
   return out;
 }
@@ -312,8 +494,9 @@ export function detectConflicts(st: GameState): ConflictReport {
 }
 
 export function renderPendingConflict({ dimension, subject, event, against }: ConflictReport['pending'][number]): string {
-  return `- [${dimension}] ${subject}：待确认事件 第${event.turn}幕「${event.summary}」[${event.id}]`
-    + (against ? `，与已确认事实 第${against.turn}幕「${against.summary}」[${against.id}] 冲突` : '')
+  // REPORT-238 同面：简述/主题无界进提示词与工具回执，截断明说。
+  return `- [${dimension}] ${truncExcerpt(subject, 64)}：待确认事件 消息下标${event.turn}「${clip(event.summary)}」[${event.id}]`
+    + (against ? `，与已确认事实 消息下标${against.turn}「${clip(against.summary)}」[${against.id}] 冲突` : '')
     + '——核实后有误用 ev_revise（action=作废）作废、属实用 ev_revise（action=修订）修订';
 }
 
@@ -342,6 +525,8 @@ export interface RecallReport {
   recalled: RecallEntry[];
   /** 因预算限制未注入的事件及原因 */
   budgetDropped: RecallEntry[];
+  /** 因与当场相关/近期/远期事件区重复而未在本区注入的事件（171 去重：已在别路注入，不丢信息） */
+  deduped?: RecallEntry[];
   /** void 作废过滤条数 */
   voidFiltered: number;
   /** 档位容量过滤条数（非 void、非预算原因） */
@@ -382,7 +567,7 @@ function extractDialogueTerms(st: GameState): string[] {
   for (const it of st.dash?.items || []) push(it.name);
   if (!candidates.length) return [];
   const texts: string[] = [];
-  for (const m of st.messages.slice(-3)) {
+  for (const m of st.messages.filter(message => message.turnKind !== 'meta').slice(-3)) {
     if (m.role === 'user') {
       try { const j = JSON.parse(m.content); if (j && typeof j['玩家输入'] === 'string' && j['玩家输入']) texts.push(j['玩家输入'] as string); else if (m.content) texts.push(m.content); } catch { if (m.content) texts.push(m.content); }
     } else if (m.content) texts.push(m.content);
@@ -398,11 +583,13 @@ function extractDialogueTerms(st: GameState): string[] {
     选取档位（按优先级）：①待确认冲突（事实投影，冲突说明必须保留）②长期重要 imp3（不可轻易挤出）
     ③场景相关（对话/当前实体命中）④未解决伏笔 ⑤近期连续性。同事件只占一次预算；
     单行超长自动截断（renderEventLine 80 字），预算不足整行丢弃不粗暴截断。
-    无可注入内容返回 ''。 */
-export function buildEventContext(st: GameState, render = renderEventLine): string {
+    无可注入内容返回 ''。
+    171 去重：excludeIds 是已在当场相关/近期/远期事件区注入的事件 ID；命中者不参与本区装配、
+    不占本区预算、不补选（不回填），只记入报告 deduped；并集不缩水——同一事件仍在别路出现一次。 */
+export function buildEventContext(st: GameState, render = renderEventLine, excludeIds?: ReadonlySet<string>): string {
   const events = st.eventLog && Array.isArray(st.eventLog.events) ? st.eventLog.events : [];
   const reg = peekTujian(st);
-  const usable = events.filter(e => (e.status || 'active') !== 'void');
+  const usable = getEventIndex(events).nonVoid;
   const voidFiltered = events.length - usable.length;
 
   // ① 召回语境：当前人物/物品/任务 + 对话提取实体
@@ -474,11 +661,32 @@ export function buildEventContext(st: GameState, render = renderEventLine): stri
 
   // ⑤ 分档位优先级装配预算：整行取舍，不粗暴截断
   const header = '# 剧情事件（已发生的事实，按幕序；〔长期〕＝长期有效事件）';
-  let size = header.length;
+  // REPORT-210：档位/预算截断尾行明说。必有未列时先预留尾行
+  // 空间再装配（块总长仍不超帽）；全装得下不预留、逐字不变。
+  // deduped 已在别路展示不计未列，void 不计。
   const kept: Array<{ e: GameEvent; tier: string; reason: string }> = [];
   const dropped: RecallEntry[] = [];
+  const deduped: RecallEntry[] = [];
+  // 171 去重守卫：若全部选中事件都已在别路注入，排除后章节会空——此时不去重，保住章节
+  // （避免空段，也避免正常/ fallback 两模式事件区不一致，eventFallback 7a 所钉）。
+  // 否则排除已在别路注入的事件，不回填。
+  const allExcluded = !!excludeIds && excludeIds.size > 0 && chosen.length > 0 && chosen.every(c => excludeIds.has(c.e.id));
+  const effectiveExclude = allExcluded ? undefined : excludeIds;
+  const dedupCount = chosen.filter(c => effectiveExclude?.has(c.e.id)).length;
+  const chosenCost = chosen.filter(c => !effectiveExclude?.has(c.e.id))
+    .reduce((n, c) => n + render(c.e).length + 1, 0);
+  // REPORT-251：容量裁剪丢弃并入未列尾行（不在册不可检索，只明说）。
+  const trimmed = trimmedEventCount(st);
+  const willOmit = trimmed > 0 || usable.length - dedupCount > chosen.length - dedupCount
+    || header.length + chosenCost > EVENT_INJECT_MAX_CHARS;
+  let size = header.length + (willOmit ? omittedReserve(usable.length + trimmed) : 0);
   for (const tier of ['conflict', 'long', 'related', 'foreshadow', 'recent']) {
     for (const c of chosen.filter(x => x.tier === tier)) {
+      // 171 去重：已在别路注入的事件不进本区、不占预算、不回填；只记报告，不丢信息。
+      if (effectiveExclude?.has(c.e.id)) {
+        deduped.push({ id: c.e.id, kind: c.e.kind, importance: c.e.importance, tier, reason: '去重：已在当场相关/近期/远期事件区注入' });
+        continue;
+      }
       const line = render(c.e);
       const cost = line.length + 1;
       if (size + cost <= EVENT_INJECT_MAX_CHARS) { size += cost; kept.push(c); }
@@ -488,10 +696,11 @@ export function buildEventContext(st: GameState, render = renderEventLine): stri
   kept.sort((a, b) => a.e.turn - b.e.turn || a.e.at - b.e.at);
 
   // ⑥ 调试报告（不注入玩家可见文本）
-  const tierFiltered = usable.length - kept.length - dropped.length;
+  const tierFiltered = usable.length - kept.length - dropped.length - deduped.length;
   lastRecallReport = {
     recalled: kept.map(c => ({ id: c.e.id, kind: c.e.kind, importance: c.e.importance, tier: c.tier, reason: c.reason })),
     budgetDropped: dropped,
+    deduped,
     voidFiltered,
     tierFiltered,
     chars: size,
@@ -501,9 +710,14 @@ export function buildEventContext(st: GameState, render = renderEventLine): stri
     usableEvents: usable.length,
     totalEvents: events.length,
   };
+  const omitted = tierFiltered + dropped.length + trimmed;
+  const out = kept.length || omitted > 0
+    ? header + (kept.length ? '\n' + kept.map(c => render(c.e)).join('\n') : '')
+      + (omitted > 0 ? '\n' + omittedNote(omitted) : '')
+    : '';
+  lastRecallReport.chars = out.length;
   if (recallDebug) console.debug('[记忆召回]', lastRecallReport);
-  if (!kept.length) return '';
-  return header + '\n' + kept.map(c => render(c.e)).join('\n');
+  return out;
 }
 
 /* —— 长期剧情一致性保障（MEMORY-06）：异常检测 + 人物记忆关联 ——
@@ -537,16 +751,13 @@ export function transferDirection(summary: string): 'to_player' | 'away_player' 
   return 'unknown';
 }
 
-function activeEvents(st: GameState): GameEvent[] {
-  const events = st.eventLog && Array.isArray(st.eventLog.events) ? st.eventLog.events : [];
-  return events.filter(e => (e.status || 'active') !== 'void');
-}
-
 /** 异常检测（MEMORY-06）：识别长期事实异常；纯读取，不修改任何游戏状态。 */
 export function detectAnomalies(st: GameState): Anomaly[] {
   const out: Anomaly[] = [];
-  const evs = activeEvents(st);
-  const reg = ensureTujian(st);
+  const events = st.eventLog && Array.isArray(st.eventLog.events) ? st.eventLog.events : [];
+  const index = getEventIndex(events);
+  const evs = index.nonVoid;
+  const reg = peekTujian(st);
   const dashItemNames = (st.dash?.items || []).map(i => i.name);
 
   // 物品流转：按物品分组检查方向一致性
@@ -586,7 +797,7 @@ export function detectAnomalies(st: GameState): Anomaly[] {
   const projections = projectFacts(st);
   for (const p of projections) {
     if (p.dimension !== '生死' || !p.current || p.current.kind !== 'death') continue;
-    const later = evs.filter(e => e.turn > p.current!.turn && (e.entities || []).indexOf(p.subject) >= 0
+    const later = (index.byEntity.get(p.subject) || []).filter(e => e.turn > p.current!.turn
       && (e.kind === 'relationship' || e.kind === 'promise' || e.kind === 'item_transfer'));
     if (later.length) {
       out.push({ code: 'dead_reappear', subject: p.subject, confidence: 'low',
@@ -611,7 +822,7 @@ export function detectAnomalies(st: GameState): Anomaly[] {
     if (p.dimension !== '承诺') continue;
     const closedList = p.history.concat(p.current ? [p.current] : []).filter(e => e.status === 'closed');
     if (!closedList.length) continue;
-    const activeAgain = activeEvents(st).filter(e => e.kind === 'promise' && (e.entities || []).indexOf(p.subject) >= 0 && e.turn > (closedList[closedList.length - 1]?.turn ?? 0));
+    const activeAgain = (index.byEntity.get(p.subject) || []).filter(e => e.kind === 'promise' && e.turn > (closedList[closedList.length - 1]?.turn ?? 0));
     if (activeAgain.length) {
       out.push({ code: 'promise_renege', subject: p.subject, confidence: 'low',
         detail: '已收束的承诺之后，第' + activeAgain[0]!.turn + '幕起又出现有效承诺记录',
@@ -624,7 +835,7 @@ export function detectAnomalies(st: GameState): Anomaly[] {
     if (p.dimension !== '伏笔') continue;
     const closedList = p.history.concat(p.current ? [p.current] : []).filter(e => e.status === 'closed');
     if (!closedList.length) continue;
-    const retrigger = activeEvents(st).filter(e => e.kind === 'foreshadow' && (e.entities || []).indexOf(p.subject) >= 0 && e.turn > (closedList[closedList.length - 1]?.turn ?? 0));
+    const retrigger = (index.byEntity.get(p.subject) || []).filter(e => e.kind === 'foreshadow' && e.turn > (closedList[closedList.length - 1]?.turn ?? 0));
     if (retrigger.length) {
       out.push({ code: 'foreshadow_retrigger', subject: p.subject, confidence: 'high',
         detail: '已揭晓/收束的伏笔在第' + retrigger[0]!.turn + '幕再次以有效状态出现',
@@ -649,19 +860,29 @@ export function buildCharacterDigest(st: GameState): string {
     if (isCharacter && relevant.indexOf(t) < 0) relevant.push(t);
   }
   if (!relevant.length) return '';
-  const evs = activeEvents(st);
+  const events = st.eventLog && Array.isArray(st.eventLog.events) ? st.eventLog.events : [];
+  const index = getEventIndex(events);
+  // REPORT-211：相关人帽 2 只数有事件者（前两人无事件不藏第三人），
+  // 超帽与每人事件帽 6 之外明说未列数，不静默截断。
+  const withEvents = relevant.filter(name => (index.byEntity.get(name) || []).length > 0);
+  const shownPeople = withEvents.slice(0, 2);
   const lines: string[] = [];
-  for (const name of relevant.slice(0, 2)) {
-    const evList = evs.filter(e => (e.entities || []).indexOf(name) >= 0).slice(-6);
-    if (!evList.length) continue;
+  for (const name of shownPeople) {
+    const all = index.byEntity.get(name) || [];
+    // REPORT-241：与事实投影同口径，起源+重要+最近，不只最近 6。
+    const evList = pickHistory(all);
     lines.push('- ' + name + '：' + evList.map(e =>
-      '[' + (EV_KIND_LABELS[e.kind] || e.kind) + '] ' + clip(storyFact(e), 40) + '（第' + e.turn + '幕' + (e.status === 'closed' ? '·已了结' : '') + '）').join('；'));
+      '[' + (EV_KIND_LABELS[e.kind] || e.kind) + '] ' + clip(storyFact(e), 40) + '（第' + e.turn + '幕' + (e.status === 'closed' ? '·已了结' : '') + '）').join('；')
+      + (all.length > evList.length ? omittedNote(all.length - evList.length) : ''));
   }
   if (!lines.length) {
     lastDigestReport = { injected: false, chars: 0, people: [], events: 0 };
     return '';
   }
+  if (withEvents.length > shownPeople.length) lines.push(omittedNote(withEvents.length - shownPeople.length));
   const out = '# 人物记忆（当前相关人物的既往互动；叙述其言行时应知晓，勿无故遗忘或重置关系）\n' + lines.join('\n');
-  lastDigestReport = { injected: true, chars: out.length, people: relevant.slice(0, 2), events: evs.filter(e => relevant.slice(0, 2).some(name => (e.entities || []).indexOf(name) >= 0)).length };
+  const counted = new Set<GameEvent>();
+  for (const name of shownPeople) for (const e of index.byEntity.get(name) || []) counted.add(e);
+  lastDigestReport = { injected: true, chars: out.length, people: shownPeople, events: counted.size };
   return out;
 }

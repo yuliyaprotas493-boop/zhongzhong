@@ -1,3 +1,4 @@
+import { safeClone } from './safeClone';
 // 从 v59 移植：工具定义与执行（read_story / read_components / read_plot / tj_upsert_ladder / tj_upsert_entry / tj_upsert_status / tj_upsert_task）
 // 批 A（v1.3.57）后：20 个工具的定义已迁进 kernel/toolRegistry.ts（注册表）；本文件只留执行层——
 // 执行守卫（TOOL_GUARDS / guardTool，只否决、不许可）、分发（execTool）、写前草稿（stageWrite），
@@ -7,10 +8,12 @@ import { isEventShape, EVENT_KINDS } from './eventLog';
 import { createToolPipeline, createToolRunContext, type ToolPipeline, type ToolRunContext } from './kernel/toolPipeline';
 import type { HookBus } from './kernel/hooks';
 import { getGenre, type GenreId } from '../text/genres';
-import type { GameEvent, GameState } from '../types';
+import type { GameEvent, GameState, StableId } from '../types';
+import { noteTimelineTransition, queueHistoryDraft, recordUnverifiedTimeSpan, takePendingHistory } from './history/pending';
 import {
   toolRegistry, genreScopeKey, searchToolsInRegistry, readImageCfg, validateToolOutput, ToolOutputError,
   TOOL_DEFINITIONS, TOOL_STAGE_PHASES, TOOL_SEARCH_NAME, createToolsJson, toLegacyDefinition,
+  GAME_TOOL_REGISTRATIONS,
   openingDraw, identityDraw, imageApiReady, hasPendingTurnImages, carryTurnImages, ensureProtagonistImage,
   type ToolDefinition, type ToolRegistration, type ImageConfig,
 } from './kernel/toolRegistry';
@@ -23,7 +26,7 @@ export type { ToolDefinition };
 
 export type ToolGuardDenial = Readonly<{
   name: string;
-  code: 'UNKNOWN_TOOL' | 'INVALID_ARGS' | 'IMAGE_API_UNCONFIGURED' | 'APPROVAL_UNAVAILABLE';
+  code: 'UNKNOWN_TOOL' | 'INVALID_ARGS' | 'IMAGE_API_UNCONFIGURED' | 'APPROVAL_UNAVAILABLE' | 'UNREGISTERED_WRITE_TOOL' | 'INTENT_FORBIDDEN';
   reason: string;
 }>;
 
@@ -33,6 +36,8 @@ const TOOL_GUARDS: ReadonlyMap<string, ToolGuard> = new Map<string, ToolGuard>([
   ['tj_generate_image', (args, imageConfig) => {
     if (typeof args.name !== 'string' || !args.name.trim()) return { code: 'INVALID_ARGS', reason: 'name 必须是非空条目名。' };
     if (!imageConfig) return { code: 'IMAGE_API_UNCONFIGURED', reason: '画图接口未配置（与文字接口独立）。请在设置里填好画图接口地址、密钥与主要模型后重试。' };
+    // A saved image profile is not permission: direct model calls can bypass the advertised tool list.
+    if (!imageApiReady()) return { code: 'IMAGE_API_UNCONFIGURED', reason: '自动生图未启用，未受理生图请求。' };
   }],
   ['tj_upsert_entry', args => {
     if (typeof args.name !== 'string' || !args.name.trim() || ['待定', '无'].includes(args.name.trim())) return { code: 'INVALID_ARGS', reason: '条目名不能是“待定”/“无”/空，等定下来再注册。' };
@@ -55,9 +60,31 @@ const TOOL_GUARDS: ReadonlyMap<string, ToolGuard> = new Map<string, ToolGuard>([
   }],
 ]);
 
+/** 静态游戏注册表里的工具名（26 项注册，模块载入时进全局层）。 */
+const STATIC_GAME_TOOL_NAMES = new Set(GAME_TOOL_REGISTRATIONS.map(r => r.name));
+
+/** 是否静态游戏注册的原注册：名字在静态表里，且全局层里就是这一份注册对象
+ *（作用域影子、运行时新注册都不是这一份）。 */
+function isStaticGameTool(reg: ToolRegistration): boolean {
+  return STATIC_GAME_TOOL_NAMES.has(reg.name) && toolRegistry.view(undefined).get(reg.name) === reg;
+}
+
 export function guardTool(name: string, args: unknown, imageConfig: ImageConfig | null, genre: GenreId): ToolGuardDenial | undefined {
+  // U05-FAST 守卫段：模型工具调用不许冒充玩家意图。意图只能经 IntentRouter 由真实用户激活提交；
+  // 工具名冒充 submitIntent/创角/人生轮意图，或参数结构化夹带 submitIntent，一律执行层否决。
+  // 只查工具名与结构化键，不查自由文本字段内容，避免误伤正文提到这些词的合法登记。
+  const fields0 = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : undefined;
+  if (/submit.?intent/i.test(name) || name === '落笔定命' || name === '确认行动'
+    || (fields0 && (Object.hasOwn(fields0, 'submitIntent') || fields0.action === 'submitIntent'))) {
+    return { name, code: 'INTENT_FORBIDDEN', reason: '玩家意图只能由玩家真实操作经意图路由提交，模型工具不得冒充。' };
+  }
   const reg = toolRegistry.get(name, genreScopeKey(genre));
   if (!reg) return { name, code: 'UNKNOWN_TOOL', reason: '未知工具：请核对工具名称。' };
+  // W-C1-W2C-A 管线硬化：未登记写工具默认禁用——动态注册的新写工具在登记 + 接管前禁写，
+  // 明确报错，不静默。只读工具不受影响（tool_search 动态加载的读工具照常走）。
+  if (reg.writes && !isStaticGameTool(reg)) {
+    return { name, code: 'UNREGISTERED_WRITE_TOOL', reason: `工具 ${name} 是未登记的写工具，未接管前禁写：请先登记并接管再调用。` };
+  }
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     return { name, code: 'INVALID_ARGS', reason: '工具参数必须是 JSON 对象。' };
   }
@@ -79,45 +106,66 @@ export function guardTool(name: string, args: unknown, imageConfig: ImageConfig 
   }
 }
 
-function stageWrite(state: GameState, writes: 'events' | 'tujian' | 'both' | 'inspirations' | 'cultivation' | 'plan') {
+type WriteSlice = 'events' | 'tujian' | 'both' | 'inspirations' | 'cultivation' | 'plan' | 'opening';
+
+/**
+ * W-C1-W2C-A 管线硬化：草稿深隔离——草稿里的每一片状态都与已提交对象彻底脱钩，
+ * 处理函数在草稿里怎么改都碰不到已提交对象；只有回执校验通过、commit() 跑完，
+ * 变化才落到传入的 state 上。回执不合约/处理函数报错时 commit() 不跑，草稿随用随弃。
+ * （旧版只浅拷一层：图鉴条目、灵感条目、事件嵌套字段仍与原对象共享，处理函数里
+ * ensureInspirations / markInspirationUsed 一类原地改写会漏进已提交对象。）
+ */
+function stageWrite(state: GameState, writes: WriteSlice) {
   const draft = { ...state };
   const originalRegistry = writes === 'tujian' || writes === 'both' ? state.tujian : undefined;
   if (originalRegistry && typeof originalRegistry === 'object') {
     const { ladders, entries, status, tasks } = originalRegistry;
     draft.tujian = {
       ...originalRegistry,
-      ladders: ladders && Object.fromEntries(Object.entries(ladders).map(([key, ladder]) => [key, Array.isArray(ladder) ? [...ladder] : ladder])),
-      entries: entries && { ...entries },
-      status: status && { ...status },
-      tasks: tasks && { ...tasks },
+      ladders: ladders && Object.fromEntries(Object.entries(ladders).map(([key, ladder]) => [key, Array.isArray(ladder) ? ladder.map(g => safeClone(g)) : ladder])),
+      entries: entries && Object.fromEntries(Object.entries(entries).map(([key, entry]) => [key, safeClone(entry)])),
+      status: status && Object.fromEntries(Object.entries(status).map(([key, value]) => [key, safeClone(value)])),
+      tasks: tasks && Object.fromEntries(Object.entries(tasks).map(([key, value]) => [key, safeClone(value)])),
     };
   }
-  // v1.3.67：修行页登记（tj_upsert_state）写 stats/cultivation，草稿里各拷一份，
-  // 回执不合约时不提交；只拷一层，lifespan 另拷一份。
+  // v1.3.67：修行页登记（tj_upsert_state）写 stats/cultivation，草稿里各深拷一份，
+  // 回执不合约时不提交；lifespan 一类嵌套字段也不共享。
   const originalStats = writes === 'cultivation' ? state.stats : undefined;
-  if (originalStats && typeof originalStats === 'object') draft.stats = { ...originalStats };
+  if (originalStats && typeof originalStats === 'object') draft.stats = safeClone(originalStats);
   const originalCultivation = writes === 'cultivation' ? state.cultivation : undefined;
   if (originalCultivation && typeof originalCultivation === 'object') {
-    draft.cultivation = {
-      ...originalCultivation,
-      ...(originalCultivation.lifespan && typeof originalCultivation.lifespan === 'object' ? { lifespan: { ...originalCultivation.lifespan } } : {}),
-    };
+    draft.cultivation = safeClone(originalCultivation);
   }
   const stagedRegistry = draft.tujian;
   const originalInsp = writes === 'inspirations' ? state.inspirations : undefined;
   if (originalInsp && typeof originalInsp === 'object') {
-    draft.inspirations = { ...originalInsp, entries: originalInsp.entries ? { ...originalInsp.entries } : {} };
+    draft.inspirations = {
+      ...originalInsp,
+      entries: originalInsp.entries
+        ? Object.fromEntries(Object.entries(originalInsp.entries).map(([key, entry]) => [key, safeClone(entry)]))
+        : {},
+    };
   }
   const stagedInsp = draft.inspirations;
   const originalLog = writes === 'events' || writes === 'both' ? state.eventLog : undefined;
   const originals = new Map<GameEvent, GameEvent>();
   if (originalLog && Array.isArray(originalLog.events)) {
     draft.eventLog = { ...originalLog, events: originalLog.events.filter(isEventShape).map(event => {
-      const staged = { ...event };
+      const staged = safeClone(event);
       originals.set(staged, event);
       return staged;
     }) };
   }
+  // v1.3.76 打算工具：handler 只做整表替换（给 draft.modelPlan 赋新数组，不原地改），
+  // 回执合规时提交；草稿里先深拷一份，防 handler 原地改旧数组漏出去。
+  const originalPlan = writes === 'plan' ? state.modelPlan : undefined;
+  if (originalPlan !== undefined) draft.modelPlan = safeClone(originalPlan);
+  // 开局底牌（opening_draw）：本局抽牌 + 最近记录都在顶层数组里，浅拷会共享数组、
+  // push 直接改已提交对象；草稿里各拷一份，commit 时才换过去。
+  const originalDraws = writes === 'opening' ? state.openingDraws : undefined;
+  if (originalDraws !== undefined) draft.openingDraws = [...originalDraws];
+  const originalRecent = writes === 'opening' ? state.openingRecent : undefined;
+  if (originalRecent !== undefined) draft.openingRecent = [...originalRecent];
   return {
     draft,
     commit() {
@@ -138,6 +186,10 @@ function stageWrite(state: GameState, writes: 'events' | 'tujian' | 'both' | 'in
       if (writes === 'plan') {
         if (draft.modelPlan !== undefined) state.modelPlan = draft.modelPlan;
       }
+      if (writes === 'opening') {
+        if (draft.openingDraws !== undefined) state.openingDraws = draft.openingDraws;
+        if (draft.openingRecent !== undefined) state.openingRecent = draft.openingRecent;
+      }
       if ((writes === 'events' || writes === 'both') && draft.eventLog !== originalLog && draft.eventLog) {
         const events = draft.eventLog.events.map(staged => {
           const original = originals.get(staged);
@@ -150,8 +202,50 @@ function stageWrite(state: GameState, writes: 'events' | 'tujian' | 'both' | 'in
         if (originalLog && Array.isArray(originalLog.events)) originalLog.events = events;
         else state.eventLog = { ...draft.eventLog, events };
       }
+      // W-C1-W2C-A：ev_record 的 history.append 草案——处理函数在草稿对象名下攒的待办
+      // （queueHistoryDraft 以 state 对象为键），commit 时转到 live state 名下，回合保存
+      // 的 flush 才能经提交门以 history.append 提交；不转就随草稿一起丢了。
+      // 只在 commit 里转：回执不合约/处理函数报错时 commit 不跑，待办随草稿丢弃，不留半条。
+      if (writes === 'events' || writes === 'both') transferDraftPendingHistory(draft, state);
     },
   };
+}
+
+/**
+ * 把草稿对象名下攒的历史待办转到 live state 名下（与 settlement.ts 的
+ * transferPendingHistory 同口径：草案按原文重建输入再排队，eventId 会重新 mint——
+ * 批内没有 history.append 命令引用它，flush 是唯一提交方，不会双写；跨度与转界
+ * 记录原样转记）。只在 stageWrite.commit() 里调用。
+ */
+function transferDraftPendingHistory(source: GameState, target: GameState): void {
+  const taken = takePendingHistory(source);
+  if (!taken) return;
+  for (const item of taken.drafts) {
+    const draft = item.draft;
+    const participants = draft.participants;
+    const list = participants && participants.known ? participants.value : [];
+    const entities = list.filter(p => p.role === 'mentioned' && p.rawName).map(p => p.rawName as string);
+    const personIds = list
+      .filter(p => p.role === 'person' && p.entityId.known === true)
+      .map(p => (p.entityId as { known: true; value: StableId }).value);
+    const sourceRef = (draft.sourceRefs ?? [])[0];
+    queueHistoryDraft(target, {
+      legacyId: item.legacyId,
+      kind: draft.kind,
+      summary: draft.fact.summary,
+      source: sourceRef?.trust === 'host' ? 'auto' : 'ai',
+      ...(entities.length ? { entities } : {}),
+      ...(personIds.length ? { personIds } : {}),
+      turn: draft.turn ?? 0,
+      at: draft.at ?? Date.now(),
+      ...(item.revisesLegacyId ? { revisesLegacyId: item.revisesLegacyId } : {}),
+      ...(draft.status === 'closed' || draft.status === 'void'
+        ? { status: draft.status, lifecycleOperator: draft.lifecycle?.operator, lifecycleReason: draft.lifecycle?.reason }
+        : {}),
+    });
+  }
+  for (const span of taken.spans) recordUnverifiedTimeSpan(target, span);
+  for (const note of taken.notes) noteTimelineTransition(target, note.move, note.turn);
 }
 
 /**
@@ -163,14 +257,20 @@ function stageWrite(state: GameState, writes: 'events' | 'tujian' | 'both' | 'in
  * 抛错直接往上抛（engine 的 catch 会把它变成“工具参数解析失败”，与原来一致）。
  * invalidOutput：写工具回执不合约、读工具返回非字符串/空串/格式不符，都为 true。
  */
-export function runToolBody(st: GameState, name: string, args: unknown, loadedNames?: Set<string>, toolCtx?: ToolRunContext): { receipt: string; invalidOutput: boolean; deferredContexts: readonly string[]; concludesTurn: boolean } {
+/** W-C1-W2C-A：处理函数本体改为模块私有，只留 execTool 一个入口——直接调它会绕过
+ * 管线 pre 段的守卫（清单核对、PreToolUse、未登记写工具禁写），后门封死。
+ * outcomes：处理函数经 ctx.recordRandomOutcome 交出的随机抽取结果（目前只有
+ * opening_draw），供调用方拿槽身份拼 random.commit 批、经提交门落盘；工具层本身
+ * 不提交（提交要 slotId/baseRevision，工具层没有），只负责把结果带出来。 */
+function runToolBody(st: GameState, name: string, args: unknown, loadedNames?: Set<string>, toolCtx?: ToolRunContext): { receipt: string; invalidOutput: boolean; committed: boolean; deferredContexts: readonly string[]; concludesTurn: boolean; outcomes: readonly unknown[] } {
   const genre = getGenre(st.genre).id;
   const a = args as Record<string, unknown>;
   const reg = toolRegistry.get(name, genreScopeKey(genre));
-  // v1.3.93 第 11 项：本次执行的运行上下文——本地始终记一份（直接调 runToolBody 的
-  // 调用方读这里）；管线传进来时同时镜像一份进管线的上下文（管线读那份，同一份话）。
+  // v1.3.93 第 11 项：本次执行的运行上下文——本地始终记一份（调用方读这里）；管线传进来时
+  // 同时镜像一份进管线的上下文（管线读那份，同一份话）。
   // defer 的话失败结果上也保留（DSH 口径），conclude 只在成功结果上认（失败不收尾）。
   const local = createToolRunContext();
+  const localOutcomes: unknown[] = [];
   const handlerCtx = {
     name,
     loadedNames,
@@ -182,12 +282,18 @@ export function runToolBody(st: GameState, name: string, args: unknown, loadedNa
       local.ctx.concludeTurn();
       toolCtx?.concludeTurn();
     },
+    recordRandomOutcome: (outcome: unknown) => {
+      localOutcomes.push(outcome);
+    },
   };
-  const done = (receipt: string, invalidOutput: boolean, success: boolean): { receipt: string; invalidOutput: boolean; deferredContexts: readonly string[]; concludesTurn: boolean } => ({
+  const done = (receipt: string, invalidOutput: boolean, success: boolean, committed = false): { receipt: string; invalidOutput: boolean; committed: boolean; deferredContexts: readonly string[]; concludesTurn: boolean; outcomes: readonly unknown[] } => ({
     receipt,
     invalidOutput,
+    committed,
     deferredContexts: [...local.deferredContexts],
     concludesTurn: success && local.isConcluded(),
+    // 抽取结果只在成功时交出：回执不合约/处理函数报错时不交，调用方拿不到没落袋的抽取去提交。
+    outcomes: success ? [...localOutcomes] : [],
   });
   if (!reg) return done('未知工具：' + name, false, false); // 守卫已拦过未知工具，这里到不了；防御性兜底
   // schema 在处理函数之后读：测试会在处理函数里改写 TOOL_DEFINITIONS 投影来模拟不合约。
@@ -214,7 +320,7 @@ export function runToolBody(st: GameState, name: string, args: unknown, loadedNa
       throw error;
     }
     commit();
-    return done(receipt as string, false, true);
+    return done(receipt as string, false, true, true);
   }
   // 读工具：校验通过后才 render（无声明时恒等）；违规回执带清单，脏数据不进模型。
   const out = reg.handler(st, a, handlerCtx);
@@ -269,7 +375,7 @@ export function execTool(st: GameState, name: string, args: unknown = {}, loaded
  * 读工具只读、无副作用，首轮即预加载（seed 进 Engine.loadedToolNames），模型第一圈就能按完整用法调；
  * 题材/阶段过滤仍由 resolve() 做（非仙侠局拿不到 read_story/read_plot）。
  */
-export const READ_TOOL_NAMES = ['read_story', 'read_plot', 'read_components', 'read_world_logic', 'read_skill'] as const;
+export const READ_TOOL_NAMES = ['read_story', 'read_plot', 'read_components', 'read_world_logic', 'read_skill', 'read_history'] as const;
 
 /**
  * Stage 2 第二批：阶段判断（getTurnTools 与 tool_search 共用）：工具名在阶段权限表里、且表里含该阶段才允许。
@@ -335,6 +441,7 @@ function directToolScopeFallback(reg: ToolRegistration): string {
     case 'inspirations': return '写灵感库';
     case 'cultivation': return '写修行页';
     case 'plan': return '写打算';
+    case 'opening': return '抽底牌';
     default: return '只读，按需';
   }
 }

@@ -1,0 +1,404 @@
+{
+ "version": 1,
+ "zeroExemptDirs": [
+  "core/mind"
+ ],
+ "stockEngine": [
+  {
+   "file": "core/ablation.ts",
+   "words": [
+    "修为",
+    "修仙",
+    "功法",
+    "境界",
+    "宗门",
+    "灵根",
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/chapters.ts",
+   "words": [
+    "修仙"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/characterRegistration.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/creationRequestContract.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/eventSearch.ts",
+   "words": [
+    "宗门"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/factAnchor.ts",
+   "words": [
+    "境界",
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/factCheck.ts",
+   "words": [
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/kernel/toolRegistry.ts",
+   "words": [
+    "丹药",
+    "修仙",
+    "功法",
+    "境界",
+    "宗门",
+    "法宝",
+    "灵根",
+    "灵石",
+    "筑基"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/ledger.ts",
+   "words": [
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/milestones.ts",
+   "words": [
+    "境界",
+    "宗门"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/powerTable.ts",
+   "words": [
+    "元婴",
+    "境界",
+    "筑基"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/prompt.ts",
+   "words": [
+    "修仙",
+    "功法",
+    "境界",
+    "宗门",
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/saveIo.ts",
+   "words": [
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/scenarioInjection.ts",
+   "words": [
+    "功法",
+    "境界",
+    "宗门",
+    "灵根",
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/settlement.ts",
+   "words": [
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/stateAnchor.ts",
+   "words": [
+    "境界"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/transaction/invariants.ts",
+   "words": [
+    "丹药",
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/transactionGate.ts",
+   "words": [
+    "灵石"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/tujian.ts",
+   "words": [
+    "丹药",
+    "功法",
+    "宗门",
+    "法宝"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "core/tujianExtract.ts",
+   "words": [
+    "功法"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "genui/creationContract.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "genui/creationPlan.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "genui/creationRegistry.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "genui/creationSubmit.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "genui/experiment/projectEvidence.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "genui/host/categories.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "genui/validation/semantic.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "inpage/projection.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "protocol/parser.ts",
+   "words": [
+    "元婴",
+    "境界",
+    "渡劫",
+    "灵根",
+    "灵石",
+    "筑基"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "protocol/spiritRoot.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "skills/candidates/combat-realm.ts",
+   "words": [
+    "修为",
+    "境界"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "skills/index.ts",
+   "words": [
+    "修为",
+    "境界"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "skills/trigger.ts",
+   "words": [
+    "修为"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  },
+  {
+   "file": "types.ts",
+   "words": [
+    "灵根"
+   ],
+   "reason": "引擎层存量耦合(MIND接入前既存,非MIND引入);登记后新增词即fail,按统合节奏逐批迁出,不阻塞MIND接入"
+  }
+ ],
+ "exemptData": [
+  {
+   "file": "core/mind-stock-registry.json",
+   "reason": "数据层:存量登记清单本身,必然含被登记的题材词;是关于存量的数据非引擎代码,逐文件列名豁免"
+  },
+  {
+   "file": "text/catalog/east.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/componentsBook.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/coreContract.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/creationRules.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/fallbackPrompt.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/genres.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/identityPools.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/loreCards.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/openingBook.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/openingPool.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/plotBook.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/statsMeta.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/steps.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/storyBook.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/styleBook.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/versionNotes.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/worldLogicBook.ts",
+   "reason": "数据层:世界定义/规则书/版本说明,题材数据本就住这里;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "text/worldTables.ts",
+   "reason": "数据层:MIND-08 24世界同义/反义表数据,引擎只认注入;逐文件列名豁免"
+  }
+ ],
+ "exemptPresentation": [
+  {
+   "file": "App.vue",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "body.html",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "protocol/BlockRenderer.vue",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "ui/SettingsPage.vue",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "ui/SpiritStone.vue",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "ui/Tooltip.vue",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "ui/TujianBoard.vue",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "ui/pages/XiuxianPage.vue",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "ui/spiritPattern.ts",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  },
+  {
+   "file": "ui/theme/theme.ts",
+   "reason": "表现层:页面文案合法带题材词;逐文件列名豁免,新文件不自动豁免"
+  }
+ ],
+ "note": "扫描口径:实验室grepGuardV45实扫src/wanshi(scanned=416,hits=212,lint级词表非穷尽);路径相对src/wanshi;新增命中即fail见core/mind/stockGuard.ts checkStockHits"
+}

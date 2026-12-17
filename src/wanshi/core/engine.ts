@@ -1,16 +1,72 @@
+import { assertGenerationPayload } from './generationContract';
+import { classifyTurnInput, filterTurnHistory } from './turnKind';
+import { hasPanelContinuation, panelContinuationExcerpts, type PanelContinuationSupply } from './panelContinuation';
+import { bindPublishedReadback } from './publicHistoryReadback';
+import { activeStateLimits } from './openOutputConfig';
+import { ChatFrameCursor, decodeChatPacket, checkChatCompletion, TerminalChatError } from './kernel/chatWire';
+import { requestHistoryText } from './kernel/proseFraming';
+import { previousStory, lastProseLines, ProseCursor } from './kernel/turnRead';
+import { hasLegacyDelivery } from './kernel/proseFraming';
+import type { TurnKind } from '../types';
+import { safeClone } from './safeClone';
+import { assertCreationPayload, creationRequestContract } from './creationRequestContract';
 import { TurnLoop, type StepOutcome, type NextStep } from './kernel/loop';
 import { GameInbox, type InboxInput, type InboxEvent } from './kernel/inbox';
-import { loadCheckpoint, saveCheckpoint } from './kernel/adapters/summaryCheckpoint';
+import { acquireBackgroundCompactionSlot, compactionFailureRetryAfterMs, loadCheckpoint, normalizeCompactionFocus, readCheckpointRaw, recordCompactionFailure, saveCheckpoint } from './kernel/adapters/summaryCheckpoint';
 // 从 v59 移植：流式对话引擎（SSE、工具调用轮、暂停/继续、超时看门狗）
-import { accountPromptRequest, BARE_RETRY_CONTRACT, buildNamedSections, buildUserContext, completedLifeRounds, endpoint, OPENING_CONTRACT, requestContext, withChoiceAuthorization, type Workflow } from './prompt';
-import { ABLATION_DEFAULT, isE13Ablation, type AblationConfig } from './ablation';
-import { settleTurn } from './settlement';
+import { accountPromptRequest, buildNamedSections, buildUserContext, completedLifeRounds, dedupeContractFinal, endpoint, getCachedContractParts, requestContext, withChoiceAuthorization, type Workflow } from './prompt';
+import { withLifeCalculationBasis } from './userContext';
+import type { LifeCalculationBasis } from '../genui/renderer/submission';
+import { ABLATION_DEFAULT, isE13Ablation, type AblationConfig } from './ablationConfig';
+import { readSlotRevisionOrNull, settleTurn, submitSettledTurn, transferPendingHistory, type SettlePlan } from './settlement';
+import { characterGateForSlot } from './characterRegistration';
+import { recordUnverifiedTimeSpan } from './history/pending';
+// REPORT-077 MIND 接线预演（fresh 合流副本，默认关）：轮末结算
+// + 裁决 sweep 双保存路径挂接；开关关时整段不执行。回放幂等
+// 由 hostWire/adjudicationHost 内部保证（同轮重放零增量），
+// logicalId 守卫照旧。结算行格式进哪份合同归合流裁决。
+import { settleMindHostTurn } from './mind/hostWire';
+import { mindTurnOf } from './mind/appSupply';
+import { truncExcerpt } from './mind/omittedNote';
+import { settleAdjudicationTurnEnd } from './mind/adjudicationHost';
+import type { MindSceneCapabilityProfile } from './mind/types';
+import type { WorldClockState } from './history/clock';
+/** MIND 宿主开关（REPORT-077）：显式 enabled===true 才开；
+ * knownAgents/protagonist 由宿主供给，不给则未知人物不查。 */
+export interface MindEngineHostOptions {
+  enabled?: boolean;
+  capabilityProfile?: MindSceneCapabilityProfile | null;
+  knownAgents?: readonly string[];
+  protagonist?: string;
+  /** 世界 kind 注册表（REPORT-091 透传至 prompt）；未供给
+   *  欲望块 fail-closed，空数组为显式空注册表。 */
+  knownKinds?: readonly string[];
+  /** 已死人物名单（REPORT-091 透传至 prompt）；未供给
+   *  不过滤死者欲望，供给来源待合流定。 */
+  deadAgents?: readonly string[];
+  /** 权威世界时钟（REPORT-161 透传至 prompt 投影桥）；
+   *  未供给旧口径，显式 null 只缺时间块不回退自有 tick。 */
+  worldClock?: WorldClockState | null;
+  ticksPerMindTick?: number;
+  /** REPORT-233：供给未列数（appSupply 计数，透传 prompt
+   * 回响只报数）；未供给零块。 */
+  knownAgentsOmitted?: number;
+  deadAgentsOmitted?: number;
+  knownKindsOmitted?: number;
+}
+import { deterministicBatchId, discardStagedTurn, execute, submitTurnRegistration, type Batch } from './transaction';
 import { assembleContext, measureUnfitted, type AssembleContextInput, type AssembledContext } from './kernel/context';
+import { applyCandidateRollback, assembleSituationSnapshot, extendCandidateBaselineWithMessage, gateCandidateSave, hasOriginalMessagePrefix, snapshotCandidateBaseline, type CandidateBaseline } from './awareness/wire';
+import { appendInferenceAnnotations, type ToolAnnotationInput } from './awareness/annotations';
+import { windowGuardShrinkLimit, windowOutputReserve } from './kernel/windowGuard';
+import { calibratedTokens, recordTokenCalibration } from './kernel/tokenCalibration';
 import { WorldStateTracker } from './kernel/worldState';
 import { computePreTurnWindow, preserveFreshInput } from './kernel/preTurnCompaction';
 import { getCompactionThreshold } from './compactionSettings';
-import { isMinimalModeEnabled, minimalModeContract } from './minimalMode';
-import { withTransactionRules } from '../text/transactionRules';
+import { isMinimalModeEnabled } from './minimalMode';
+import { readMeasuredCapabilities, markMeasuredUnsupported, type MeasuredCapabilityField } from './measuredCapability';
+import { resolveModelCapability, capabilityRequestFields, capabilityAllowsTools, capabilityAllowsVision, isFieldRejection, isStrictFieldRejection, isStrictStreamUsageRejection, isStrictToolRejection } from './modelCapability';
+import { selectLifeContractView } from '../text/fallbackPrompt';
 import { COMPACTION_FAILURE_MESSAGES, COMPACTION_RETAIN_MARKER, COMPACTION_SUMMARY_PROMPT, CompactionLedger, compactionHistoryDigest, ManualCompactionError, mapCompactionFailure, measureRetainedPrice, selectCompressibleRange, tryCompactHistory, type CompactionFailureCode, type CompactionTrigger } from './kernel/compaction';
 import { recordPromptTokens, type MeterBreakdown } from './kernel/meter';
 import { beginEventRequest, endEventRequest, markInterruptedEvents } from './eventLog';
@@ -20,32 +76,38 @@ import { installMemoryDiagnosticConsole } from './memoryDiagnosticConsole';
 import { markGcDone } from './gc';
 import { isProseLine, readHookSummary } from './hookWorklist';
 import { measureText, requestTextLimit, type ContextSize, type ToolRound } from './requestBudget';
-import { getTurnTools, directToolScopes, createGameToolPipeline, openingDraw, identityDraw, READ_TOOL_NAMES, TOOL_SEARCH_NAME, type ToolGuardDenial } from './tools';
+import { getTurnTools, directToolScopes, createGameToolPipeline, execTool, identityDraw, READ_TOOL_NAMES, TOOL_SEARCH_NAME, type ToolGuardDenial } from './tools';
 import { listSkillSummaries } from './kernel/skills';
 import { createHookBus, type HookBus } from './kernel/hooks';
 import { createStreamDispatcher, ToolCallAccumulator, decideEndTurn, type StreamEvent } from './kernel/stream';
 import type { ToolPipeline } from './kernel/toolPipeline';
-import { activeApi, getApis, getBudgetMode, resolveRequestModel, type ThinkingStrength } from './storage';
+import { KEY } from '../text/storageKeys';
+import { egiModelScope } from './experiment/egiSupply';
+import { activeApi, fallbackPresetProfile, getApis, getBudgetMode, isApiConfigured, modelContextWindow, resolveRequestModel, store, activateFallbackPreset, type ThinkingStrength } from './storage';
 import { AttemptLog, describeAttemptEnd, type AttemptEventInput } from './kernel/events';
 import { SessionLog } from './kernel/sessionLog';
 import { kernelEventStore } from './kernel/adapters/browserEventStore';
-import { AttemptBudget, BudgetStopError, BUDGET_REASON_TEXT, CumulativeBudgetGate, WindowRemainingGate, shouldAllowWindowFallback, resolveStepResult, MAX_REASONING_CHARS_PER_STEP, type BudgetConfig, type BudgetReason, type StepResultKind, type UsageDelta } from './kernel/budget';
+import { AttemptBudget, BudgetStopError, BUDGET_REASON_TEXT, CumulativeBudgetGate, WindowRemainingGate, shouldAllowWindowFallback, resolveStepResult, isStaticBookRead, MAX_REASONING_CHARS_PER_STEP, type BudgetConfig, type BudgetReason, type StepResultKind, type UsageDelta } from './kernel/budget';
 import { ReasoningEffortPin } from './kernel/reasoningEffortPin';
 import { setContextRemainingProvider } from './kernel/contextRemaining';
-import { fetchWithRetry, isTransientError, MAX_RETRIES, RETRY_DELAYS_MS, sleepForRetry } from './kernel/retry';
 import { appendReasoningDiag } from './kernel/adapters/reasoningDiag';
 import { AttemptPlan, planItem, type ModelPlanItem, type PlanEndStatus, type PlanSnapshot } from './kernel/plan';
 import { TurnTiming } from './kernel/turnTiming';
+import { secureToken } from './random/secure';
 import { ImplicitSkillTrigger, renderSkillHint } from './kernel/skillTrigger';
 import { SamplingInterrupt, samplingInterruptEnabled } from './kernel/samplingInterrupt';
-import { buildSuspendedTurn, clearSuspendedTurn, isSuspendResumeEnabled, loadSuspendedTurn, suspendTurn, type SuspendReason, type SuspendTurnOutcome } from './kernel/turnSuspension';
+import { buildSuspendedTurn, clearSuspendedTurn, isSuspendResumeEnabled, loadSuspendedTurn, suspendTurn, type SuspendReason, type SuspendedTurn, type SuspendTurnOutcome, type SuspendedProsePreview } from './kernel/turnSuspension';
 import { safeParse } from './storage';
+import { captureApiRoute } from './routeGeneration';
+// Module36-P1：录制器（请求原文 + 模型原始响应的唯一证据采集入口）。
+import { getReplayRecorder } from './replay/recorder';
 import { commitTimeline, currentWorld } from './timeline';
 import { coveredAssistantIndices } from './historySummary';
-import { findGenre, getGenre } from '../text/genres';
-import { CORE_RULES_VERSION } from '../text/coreRules';
+import { stampNewMessage } from './messageIdentity';
+import { findGenre, getGenre, isXianxia } from '../text/genres';
+import { CORE_CONTRACT_VERSION } from '../text/coreContract';
 import { approachPrompt, commitConsequences, crisisFingerprint, crisisProtagonistNames, hasCrisisDeclaration, lockRuling, readApproach, readCrisis, rulingContext, settleCrisis, wanshiCheckAbort, type CrisisReceipt } from './crisis';
-import type { ChoiceAuthorization, GameState } from '../types';
+import type { ChoiceAuthorization, GameState, TransactionResult } from '../types';
 
 installMemoryDiagnosticConsole();
 
@@ -57,17 +119,18 @@ export const MAX_IMAGE_MESSAGES = 2;
 export const MAX_CONTENT_PARTS = 5;
 export const msgImgs = (m: { images?: string[]; image?: string }): string[] => Array.isArray(m.images) ? m.images : (m.image ? [m.image] : []);
 
-export function toApiMessages(history: { role: string; content: string; images?: string[]; image?: string }[]) {
+/** 历史只投影出模型需要的角色、正文和授权图片。回执、草稿、账本和以后
+ * 新增的本机字段不得靠黑名单剔除。当前工具调用由独立的 rounds 路径组装。 */
+export function toApiMessages(history: { role: string; content: string; images?: string[]; image?: string }[], visionSupported = true) {
   const keep = new Set<number>();
   let n = 0;
   for (let i = history.length - 1; i >= 0; i--) {
-    if (msgImgs(history[i]).length) { if (n < MAX_IMAGE_MESSAGES) keep.add(i); n++; }
+    if (history[i].role === 'user' && msgImgs(history[i]).length) { if (n < MAX_IMAGE_MESSAGES) keep.add(i); n++; }
   }
   return history.map((m, i) => {
-    if (m.role !== 'user') return m;
-    const imgs = msgImgs(m);
-    if (!imgs.length) return m;
-    if (keep.has(i)) {
+    const imgs = m.role === 'user' ? msgImgs(m) : [];
+    if (!imgs.length) return { role: m.role, content: m.content };
+    if (visionSupported && keep.has(i)) {
       // 1 段文字 + 图；图超了就给末尾的“其余图片已省略”留一个位置，总 part 数不超过上限。
       const maxImgs = MAX_CONTENT_PARTS - 1;
       const overflow = imgs.length > maxImgs;
@@ -76,31 +139,110 @@ export function toApiMessages(history: { role: string; content: string; images?:
         { type: 'text', text: m.content },
         ...shown.map(u => ({ type: 'image_url' as const, image_url: { url: u } })),
       ];
-      if (overflow) parts.push({ type: 'text', text: '其余图片已省略' });
+      // REPORT-268：省略说明报张数，shown+未列=全量，不只说「其余」。
+      if (overflow) parts.push({ type: 'text', text: `其余${imgs.length - shown.length}张图片已省略，勿当不存在` });
       return { role: 'user', content: parts };
     }
-    // 超出最近带图窗口的旧消息：附图提示替换为省略说明（对齐 v59 toApiMessages）
-    return { role: 'user', content: String(m.content).replace(IMG_NOTE, '原图已随对话历史省略') };
+    // 超出最近带图窗口的旧消息：附图提示替换为带张数的省略说明
+    // （REPORT-268）；正文无附图提示时尾接说明留痕，不静默无痕。
+    const note = `原${imgs.length}张图已随对话历史省略，勿当不存在`;
+    const text = String(m.content);
+    return { role: 'user', content: text.includes(IMG_NOTE) ? text.replace(IMG_NOTE, note) : `${text}（${note}）` };
   });
 }
 
-export function friendlyError(err: unknown): string {
+/** 渠道故障分类（v1.3.163）：区分分组停用/鉴权/模型不存在/限流/服务端/无正文/网络，
+ *  界面据此说人话给可行动出路；group-disabled、model-not-found、server、empty
+ *  四类在预置档上自动切另一路预置重试一次（两路预置密钥分组不同，一路停用另一路可能可用）。 */
+export type ChannelFailureKind = 'group-disabled' | 'auth' | 'model-not-found' | 'rate-limit' | 'server' | 'empty' | 'network' | 'timeout';
+export function classifyChannelFailure(err: unknown): ChannelFailureKind | null {
   const msg = String((err as Error)?.message || err);
-  if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) return '无法连接接口。请检查地址、网络及服务端 CORS 设置；浏览器直连模式需要接口允许跨域请求。';
-  if (msg.includes('401') || msg.includes('403')) return '接口拒绝了请求，请核对 API Key、模型权限与接口地址。';
-  if (msg.includes('404')) return '找不到接口地址，请确认 API 根地址或 chat/completions 路径。';
-  if (msg.includes('429')) return '请求太频繁或额度不足，稍后再试。';
-  return '接口出错：' + msg.slice(0, 160);
+  const status = Number(msg.match(/^接口返回\s*(\d{3})/)?.[1] ?? NaN);
+  if (status === 429) return 'rate-limit';
+  if (status === 401) return 'auth';
+  if (/\bGROUP_DISABLED\b|分组已停用|分组停用/i.test(msg)) return 'group-disabled';
+  if (status === 403) return 'auth';
+  if (err instanceof ModelNotFoundError || isModelNotFound(msg)) return 'model-not-found';
+  if (status >= 500 && status <= 599) return 'server';
+  if (/未返回正文|没有正常结束正文/.test(msg)) return 'empty';
+  if (/Failed to fetch|NetworkError|network error|连接已结束/i.test(msg)) return 'network';
+  if (/超时|timed out|timeout/i.test(msg)) return 'timeout';
+  return null;
 }
+// 报错可宽容识别，但跨渠道重发必须有明确依据；帮助文本不能充当错误码。
+function switchableFailure(status: number, detail: string): ChannelFailureKind | null {
+  if (status >= 500 && status < 600) return 'server';
+  if (status < 400 || status >= 500 || status === 401 || status === 429) return null;
+  const data = safeParse(detail);
+  const error = data?.error ?? data;
+  const reason = typeof error === 'string' ? error : error?.code ?? error?.message ?? detail;
+  if (typeof reason !== 'string') return null;
+  if (/^(?:GROUP_DISABLED|(?:当前)?分组已?停用)[。.!]?$/i.test(reason.trim())) return 'group-disabled';
+  if (status !== 403 && /^(?:model[ _]not[ _]found|模型不存在)[。.!]?$/i.test(reason.trim())) return 'model-not-found';
+  return null;
+}
+
+export const CHANNEL_FAILURE_LABEL: Record<ChannelFailureKind, string> = {
+  'group-disabled': '当前预置渠道的密钥分组已被停用',
+  'auth': '接口拒绝了请求（密钥或权限问题）',
+  'model-not-found': '所选模型不存在或当前接口不支持这个模型',
+  'rate-limit': '请求太频繁或额度不足',
+  'server': '接口服务端暂时不可用',
+  'empty': '接口没有返回正文',
+  'network': '连不上接口',
+  'timeout': '接口响应超时',
+};
+
+export function friendlyError(err: unknown): string {
+  // interactfix-08：玩家只看人话。原始错误（状态码后的 JSON 正文等）绝不进界面文本，
+  // 只按类别归类；无诊断通道承接原文时宁可不展示，也不把 {"error":{...}} 甩给玩家。
+  // 保存结果、可用动作由宿主在本轮真正结束后决定，不能在自动恢复或写盘前先宣告失败。
+  const msg = String((err as Error)?.message || err);
+  const kind = classifyChannelFailure(err);
+  const status = Number(msg.match(/接口返回\s*(\d{3})/)?.[1] ?? NaN);
+  if (kind === 'group-disabled') return '当前渠道的密钥分组已停用，请在设置中切换接口。';
+  if (kind === 'model-not-found') return '当前接口不支持所选模型，请在设置中切换模型。';
+  if (kind === 'auth') return '接口未通过验证（' + status + '）。请检查接口地址、密钥和模型权限。';
+  if (kind === 'rate-limit') {
+    const wait = (err as { retryAfterSeconds?: number }).retryAfterSeconds;
+    return '请求过于频繁或额度不足（429）。' + (wait ? '接口要求至少等待 ' + wait + ' 秒再试。' : '请稍后再试。');
+  }
+  if (kind === 'server') return '接口服务暂时不可用，请稍后再试。';
+  if (kind === 'empty') return '接口没有返回可用正文。';
+  if (kind === 'network') return '与接口的连接中断了。';
+  if (kind === 'timeout') return '接口响应超时，已自动停止。';
+  if (status === 404) return '找不到接口地址，请在设置中检查接口路径。';
+  if (status >= 400 && status <= 499) return '接口拒绝了这次请求，请检查模型与接口设置。';
+  // 无状态码的已知人话（引擎自己抛的中文说明）原样保留；其余一律归类，不回显原文。
+  if (/^[\u4e00-\u9fff]/.test(msg) && !/[{}[\]\r\n]/.test(msg) && !/^接口返回/.test(msg) && msg.length <= 140) return msg;
+  return '接口暂时不可用，请稍后再试。';
+}
+
+export class ModelNotFoundError extends Error {
+  readonly code = 'MODEL_NOT_FOUND';
+}
+
+const isModelNotFound = (detail: string): boolean => /model not found|模型不存在|model_not_found/i.test(detail);
 
 /** onError 附带的中断上下文（v1.3.111）：熔断/超时那一下模型刚在想什么的末尾一段。 */
 export interface EngineErrorDetail {
+  channel?: ChannelFailureKind;
   reasoningTail?: string;
+  code?: 'MODEL_NOT_FOUND';
 }
 
+/** 草稿丢弃来源（交互组件生命周期，2026-12-10）：界面据此保留玩家已填的交互块数据，
+ *  只清 AI 生成块，重试时不必重填。 */
+export type DiscardReason = 'stream-retry' | 'tool-round' | 'auto-retry';
+
 export interface EngineHooks {
+  /** Opt-in only for an isolated candidate saved via saveTurnCandidate. */
+  atomicCandidate?: boolean;
   onAttempt?(attempt: TurnAttempt): void;
+  canContinueTurn?(attempt: TurnAttempt): boolean;
   onDelta(raw: string): void;
+  /** End of a synchronous SSE drain, before the next await. Not a timer or a network batcher. */
+  onDeltaBatchEnd?(): void;
   /** 流式事件分层（批 G v1.3.63）：只读工具在调用项完成时提前执行，触发此回调（诊断用，界面不用）。写/注册工具永不提前执行。 */
   onStreamToolEarly?(name: string, index: number): void;
   onThinkToken(token: string): void;
@@ -111,39 +253,63 @@ export interface EngineHooks {
   onError(text: string, detail?: EngineErrorDetail): void;
   onNotice(text: string): void;
   // 142b：onDone 可能异步——页面要在里面等存档写盘落袋（IndexedDB），引擎等它 resolve 后才记回合结束。
-  onDone(raw: string, complete: boolean, assistantIndex?: number, noteSaved?: () => void, attempt?: TurnAttempt, audit?: TurnAuditContext): void | Promise<void>;
-  onDiscardDraft?(): void;
+  // 返回 true = 宿主保留了未保存候选待 save-only 重试，暂存结算/
+  // 登记/发布守卫不许丢弃；其余情况引擎照常 discardStagedTurn。
+  onDone(raw: string, complete: boolean, assistantIndex?: number, noteSaved?: () => void, attempt?: TurnAttempt, audit?: TurnAuditContext): boolean | void | Promise<boolean | void>;
+  onDiscardDraft?(reason: DiscardReason, readOnlyToolRound?: boolean): void;
   onMetrics?(metrics: TurnMetrics): void;
   /** 内核打算清单变化（Stage 1）：界面只听它更新清单。 */
   onPlanChange?(snapshot: PlanSnapshot): void;
 }
 
-export type TurnOptions = { images?: string[]; silent?: boolean; choice?: ChoiceAuthorization; workflow?: Workflow; logicalId?: symbol; allowRetry?: boolean; slotId?: string; skipUserMessagePush?: boolean; /** 078c E11 工具预算开关：开时读工具调用满 2 次后 tool_choice 置 none；默认关。 */ limitedTools?: boolean; /** 078b-3 E13 消融配置：同一份配置同时管提示词与保存管线；不传时取 ABLATION_DEFAULT（生产默认）。 */ ablation?: AblationConfig };
+export type TurnOptions = { publicHistoryReadback?: (message: GameState['messages'][number]) => readonly string[]; firstChapterAfterCreation?: boolean; manualFirstChapter?: boolean; panelContinuation?: PanelContinuationSupply; lifeCalculationBasis?: readonly LifeCalculationBasis[]; /** Synchronous, ephemeral published declaration compiler. No save, request or replay may serialize this callback. */ finalizeAssistantWire?: (raw: string) => string; /** Read-only viewed works from prior tool rounds, never used as authoritative model facts. */ publishReadOnlyToolWorks?: (raw: string) => string; explicitRecovery?: boolean; turnKind?: TurnKind; images?: string[]; silent?: boolean; choice?: ChoiceAuthorization; workflow?: Workflow; logicalId?: symbol; allowRetry?: boolean; slotId?: string; skipUserMessagePush?: boolean; /** 078c E11 工具预算开关：开时读工具调用满 2 次后 tool_choice 置 none；默认关。 */ limitedTools?: boolean; /** 078b-3 E13 消融配置：同一份配置同时管提示词与保存管线；不传时取 ABLATION_DEFAULT（生产默认）。 */ ablation?: AblationConfig; /** W2b 测试缝：结算批的提交函数；不传时用真实 execute。生产不传。 */ submitBatch?: (batch: Batch) => Promise<TransactionResult>; /** REPORT-077 MIND 接线开关：默认关，显式 enabled===true 才开。 */ mindHost?: MindEngineHostOptions | null; /** 提示词缩减实验开关：默认关，显式 enabled===true 才开，关即回滚逐字恒等。 */ promptShrink?: { enabled?: boolean } | null; };
 export type TurnAttempt = { logicalId?: symbol; attemptId: string; canRetry: boolean; toolWrites: boolean };
-const READ_ONLY_TOOLS = new Set(['read_story', 'read_plot', 'read_components', 'read_world_logic', 'read_chronicle', 'read_cleanup', 'ev_query', 'ev_conflict', 'get_context_remaining', TOOL_SEARCH_NAME]);
-
-function hasFilteredResult(results: unknown): boolean {
-  return !!results && typeof results === 'object' && Object.values(results).some(
-    result => (result as { filtered?: boolean } | null)?.filtered === true,
-  );
+function publishToolReading(options: TurnOptions, raw: string): string {
+ try {
+  const next = options.publishReadOnlyToolWorks?.(raw);
+  return typeof next === 'string' && next.endsWith(raw) && next.length-raw.length<=32768 ? next : raw;
+ } catch { return raw; } // This optional reading projection must not lose a turn.
 }
+const READ_ONLY_TOOLS = new Set(['read_story', 'read_plot', 'read_components', 'read_world_logic', 'read_chronicle', 'read_history', 'read_cleanup', 'read_skill', 'inspire_list', 'web_search', 'read_link', 'ev_query', 'ev_conflict', 'get_context_remaining', TOOL_SEARCH_NAME]);
 
 type Usage = { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; /** v1.3.133 缓存读数：已命中提示词缓存的输入 token（OpenAI 兼容 prompt_tokens_details.cached_tokens / Anthropic 式 cache_read_input_tokens）。 */ cachedInputTokens?: number };
 export type TurnAuditContext = {
   systemPrompt: string;
   contractVersion: string;
   model: string;
+  /** Actual request route, not the current UI selection at save time. */
+  egiScope?: string;
   temperature: number | null;
   /** 批 C（v1.3.59）：本轮发给模型的工具集快照（读批 A 的注册表快照，不重算）。 */
   tools?: readonly string[];
   usage?: Usage;
   toolDenials?: readonly ToolGuardDenial[];
+  /** onDone 二道终检上下文：门后基线+本轮 origin 基线+结算前模型原文。
+   *  只在 complete 非 meta 轮由引擎填，App 后处理前后各检一次。 */
+  postGate?: {
+    baseline: CandidateBaseline;
+    originBaseline: CandidateBaseline;
+    raw: string;
+    text: string;
+    slotId: string;
+    attemptId: string;
+  };
+  /** partial/meta 保存门上下文：尝试 origin 基线+原文+已提交写工具账。
+   *  中断轮与场外轮保存前由 App 过同一道事实门，不再绕门落盘。 */
+  saveGate?: {
+    baseline: CandidateBaseline;
+    raw: string;
+    text: string;
+    slotId: string;
+    attemptId: string;
+    toolCalls: readonly ToolAnnotationInput[];
+  };
 };
 type CompactionInfo = { applied: boolean; replacedChars: number; reason: string; beforeChars?: number; afterChars?: number; trigger?: CompactionTrigger; failureCode?: CompactionFailureCode; retainedChars?: number; retainedUserChars?: number };
 type RequestMetrics = { purpose?: 'compaction' | 'generation'; reason?: string; fallback: boolean; context: Record<string, ContextSize>; total: ContextSize; httpMs: number; receiveWaitMs?: number; usage?: Usage; breakdown?: MeterBreakdown; retries?: number; compaction?: { applied: boolean; replacedChars: number; reason: string; beforeChars?: number; afterChars?: number; trigger?: CompactionTrigger; failureCode?: CompactionFailureCode; retainedChars?: number; retainedUserChars?: number }; /** v1.3.92 第 5 项：本步世界状态差量（变化的 section 名；full 为新窗口整量渲染）。 */ worldState?: { full: boolean; changed: string[] } };
 export type TurnMetrics = {
   workflow: Workflow; httpRequests: number; toolRounds: number; toolCalls: number; toolMs: number;
-  /** v1.3.77 重试退避：本轮自动重发的总次数（429 / 5xx / 网络断开）。 */
+  /** 保留旧指标口径：仅 HTTP 层退避计数，回合恢复与兼容协商另记。 */
   retries: number;
   firstProseMs: number | null; lastProseToSaveMs: number | null; requests: RequestMetrics[];
 };
@@ -155,6 +321,14 @@ function readUsage(raw: unknown): Usage | undefined {
   for (const field of ['prompt_tokens', 'completion_tokens', 'total_tokens'] as const) {
     const value = values[field];
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) usage[field] = value;
+  }
+  // 宽容多形态：Anthropic input/output、Gemini usageMetadata 映射到同一口径。
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+  if (usage.prompt_tokens === undefined) usage.prompt_tokens = num(values.input_tokens) ?? num(values.promptTokenCount);
+  if (usage.completion_tokens === undefined) usage.completion_tokens = num(values.output_tokens) ?? num(values.candidatesTokenCount);
+  if (usage.total_tokens === undefined) usage.total_tokens = num(values.totalTokenCount);
+  if (usage.prompt_tokens === undefined && usage.total_tokens !== undefined && usage.completion_tokens !== undefined) {
+    usage.prompt_tokens = Math.max(0, usage.total_tokens - usage.completion_tokens);
   }
   // v1.3.133 缓存读数：OpenAI 兼容的 prompt_tokens_details.cached_tokens，
   // 兼容 Anthropic 式的顶层 cache_read_input_tokens；没有就不写字段（记账层按 0 算）。
@@ -170,18 +344,6 @@ function readUsage(raw: unknown): Usage | undefined {
   return Object.keys(usage).length ? usage : undefined;
 }
 
-// 方向选项关卡：只数非 input 的 [选] 行（与导演合规 options 检查同口径，不含自由输入）。
-export function countDirectionOptions(raw: string): number {
-  let count = 0;
-  for (const line of raw.split('\n')) {
-    const s = line.trim();
-    if (!s.startsWith('[选]')) continue;
-    const parts = s.slice(3).trim().split('::').map(part => part.trim());
-    if (parts[3] !== 'input') count++;
-  }
-  return count;
-}
-
 // v1.3.95 第 14 项：玩家停工具后，本批剩下没执行的调用收到的回执——
 // 不是执行失败，是玩家叫停；模型不许把它当成“工具坏了”去重试。
 const TOOLS_STOPPED_NOTICE = '【工具已停止】玩家停止了本轮的工具调用，这次调用没有执行。已写出的正文不受影响，继续往下写；不要重调这个工具。';
@@ -189,7 +351,28 @@ const TOOLS_STOPPED_NOTICE = '【工具已停止】玩家停止了本轮的工�
 // 想要它的结果先去台账/图鉴里核对，不要盲目再调一次。
 const RESUMED_CALL_SKIPPED_NOTICE = '【已执行过】这次工具调用在挂起前已经执行过了，恢复后不再重复执行。如需它的结果，先核对台账/图鉴里的记录再定，不要重调。';
 
+type ClaimedTurn = { injectedContext: readonly string[]; claimed: readonly InboxInput[] };
+type AttemptKind = 'initial' | 'automatic' | 'manual';
+// 仅在内存中比较；不把密钥、配置原文或重试许可放进存档/诊断。
+function captureRoute() {
+  const identity = () => JSON.stringify([activeApi(), getApis(), store.get(KEY.apis)]);
+  return captureApiRoute(identity);
+}
+type RetryGap = { attempt: TurnAttempt; signal: AbortSignal; audit?: TurnAuditContext; unchanged: () => boolean;
+  /** 首 attempt 的 origin 基线（用户消息指纹已钉）：自动重试沿用，不重拍——
+   *  重拍会把首 attempt 残留写洗成基线存量，事实门不再查出处/回滚/标注。 */
+  baseline: CandidateBaseline;
+  fallback?: { id: string; reason: string } };
+
+
+
 export class Engine {
+  // Ownership spans transport, pending writes and a possible second attempt.
+  private driving = false;
+  // AbortSignal cannot distinguish a second, explicit stop from the watchdog
+  // that already aborted this attempt. Keep ownership until the attempt ends.
+  private ownerStopped = false;
+  private watchdog?: ReturnType<typeof setInterval>;
   streaming = false;
   paused = false;
   private controller: AbortController | null = null;
@@ -243,7 +426,7 @@ export class Engine {
   /** v1.3.95 第 14 项：本轮是否正在等工具（有调用项已采到或正在执行）；stop() 只在这时走“只停工具”。 */
   private toolsInFlight = false;
   /** v1.3.95 第 15 项：正在跑的轮的挂起快照（turnId、槽、输入原文）；尝试结束即清掉。 */
-  private activeTurnMeta: { turnId: string; slotId: string; inputText: string } | null = null;
+  private activeTurnMeta: { retryableText?: boolean; turnId: string; slotId: string; inputText: string } | null = null;
   /** v1.3.95 第 15 项：本圈已采到的正文（随流式增量同步镜像，供挂起快照用）。 */
   private activeTurnProse = '';
   /** v1.3.95 第 15 项：挂起时跑到的圈号。 */
@@ -300,7 +483,7 @@ export class Engine {
 
   /** 压缩摘要：一次短的非流式模型调用（Codex 式交接摘要）；失败/超时/空回执都返回 null，不压缩。 */
   private async summarizeHistory(texts: string[], focus: string, cfg: { url: string; key: string }, requestModel: string, signal: AbortSignal, timeoutMs: number, onUsage: (usage: Usage | undefined) => void): Promise<string | null> {
-    const prompt = COMPACTION_SUMMARY_PROMPT + (focus ? '\n\n本轮焦点：' + focus.slice(0, 500) : '') + '\n\n---\n' + texts.join('\n\n');
+    const prompt = COMPACTION_SUMMARY_PROMPT + (normalizeCompactionFocus(focus) ? '\n\n本轮焦点：' + normalizeCompactionFocus(focus) : '') + '\n\n---\n' + texts.join('\n\n');
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const onAbort = () => ctrl.abort();
@@ -334,7 +517,19 @@ export class Engine {
     this.hooks.onStatus('running');
     const resolve = this.resumeResolve; this.resumeResolve = null; resolve?.();
   }
-  stop() {
+  /** Read only an interruptible first prose attempt, before stop() aborts it.
+   * A tool-only stop, stale request, resumed work or completed sample is never a text checkpoint. */
+  stoppableText(id: string, input: string) {
+    const m = this.activeTurnMeta;
+    if (!this.streaming || !m?.retryableText || m.turnId !== id || m.inputText !== input
+        || !this.controller || this.controller.signal.aborted || this.suspendedTurn
+        || this.toolsInFlight || this.activeTurnStep || this.activeTurnExecutedCallIds.size || this.inbox.hasPending) return;
+    return this.activeTurnProse;
+  }
+
+  stop() { this.interruptSampling(true); }
+
+  private interruptSampling(owner: boolean) {
     if (!this.streaming) return;
     // v1.3.95 第 14 项：采样中断——本轮已有工具在途（调用项已采到或正在执行）
     // 且还没停过工具时，点停止默认只停工具：已写出的正文保住，本轮照常收尾保存。
@@ -344,6 +539,7 @@ export class Engine {
       intr.requestToolsStop();
       return;
     }
+    if (owner) this.ownerStopped = true;
     this.paused = false;
     const r = this.resumeResolve; this.resumeResolve = null; r?.();
     this.controller?.abort();
@@ -364,21 +560,23 @@ export class Engine {
    * flush 失败时不取消、不存记录，原轮继续跑。挂起的轮不发终结事件，由新 worker
    * 按同一 turnId 恢复。没在跑时返回 null。
    */
-  suspendCurrentTurn(reason: SuspendReason = 'pagehide'): SuspendTurnOutcome | null {
-    if (!this.streaming || !this.activeTurnMeta) return null;
+  suspendCurrentTurn(reason: SuspendReason = 'pagehide', retryHead?: SuspendedTurn['retryHead'], prosePreview?: SuspendedProsePreview): SuspendTurnOutcome | null {
+    if (!this.streaming || !this.activeTurnMeta || this.suspendedTurn || this.controller?.signal.aborted) return null;
     const meta = this.activeTurnMeta;
     return suspendTurn({
       flush: () => { void this.sessionLog?.flush(); void this.kernelLog?.flush(); },
-      snapshot: () => buildSuspendedTurn({
+      snapshot: () => ({ ...buildSuspendedTurn({
         turnId: meta.turnId,
         slotId: meta.slotId,
         reason,
         inputText: meta.inputText,
-        sampledProse: this.activeTurnProse,
+        sampledProse: reason === 'manual' ? this.activeTurnProse : '',
         executedCallIds: [...this.activeTurnExecutedCallIds],
         unclaimedInputs: this.inbox.nextTurnItems.map(item => item.text),
         step: this.activeTurnStep,
-      }),
+      }), ...(retryHead && meta.retryableText && !this.toolsInFlight && !this.activeTurnStep
+        && !this.activeTurnExecutedCallIds.size && !this.inbox.nextTurnItems.length
+        ? { retryHead, ...(prosePreview ? { prosePreview } : {}) } : {}) }),
       cancel: () => {
         this.suspendedTurn = true;
         this.paused = false;
@@ -395,7 +593,7 @@ export class Engine {
    * 工具调用在新一轮里跳过重调。
    */
   resumeSuspendedTurn(st: GameState, slotId: string): Promise<void> | undefined {
-    if (this.streaming) return undefined;
+    if (this.driving) return undefined;
     // v1.3.96：开关关了就直接返回，不清挂起记录（以后再开开关还能接回来）。
     if (!isSuspendResumeEnabled()) return undefined;
     const record = loadSuspendedTurn();
@@ -444,7 +642,7 @@ export class Engine {
 
   /** 批 D：唤醒驱动（DSH 的 wakeDriver）：空闲时认领收件箱开一轮；忙时等当前轮结束后的 drain。 */
   private wake(): Promise<void> | undefined {
-    if (this.streaming) return undefined;
+    if (this.driving) return undefined;
     return this.startClaimedTurn();
   }
 
@@ -465,24 +663,41 @@ export class Engine {
     const text = turnItem ? turnItem.text : '';
     const opts = (turnItem ?? first).opts;
     const injectedContext = stepItems.map(item => item.text);
-    return this.runAttempt(st, text, opts, false, { injectedContext, claimed });
+    return this.driveTurn(st, text, opts, false, { injectedContext, claimed });
   }
 
   /** 批 D：本轮尝试结束，收件箱里若还有排队的输入，接着开下一轮（DSH 的 driver 排空）。 */
   private drainInbox(): void {
-    if (this.streaming || !this.inbox.hasPending) return;
+    if (this.driving || !this.inbox.hasPending) return;
     void this.startClaimedTurn();
   }
 
   retry(st: GameState, text: string, opts: TurnOptions) {
-    if (this.streaming || !opts.logicalId || opts.logicalId !== this.retryableTurn || st.phase !== 'life' || st.ended) return;
+    if (this.driving || !opts.logicalId || opts.logicalId !== this.retryableTurn || st.phase !== 'life' || st.ended) return;
     this.retryableTurn = undefined;
     // 批 D：重试不走收件箱（直接重跑本轮输入），但 pre-step 决策要一份输入——
     // 用一份合成的单项 batch（不进收件箱、不发 splice 事件），enter 一定非空。
-    return this.runAttempt(st, text, opts, true, { injectedContext: [], claimed: [this.makeInboxInput(st, text, opts)] });
+    return this.driveTurn(st, text, opts, true, { injectedContext: [], claimed: [this.makeInboxInput(st, text, opts)] });
   }
 
-  private async executeCompaction(input: {
+  /**
+   * per-slot 互斥罩全部三条入口（轮前同步/主同步/后台）：同槽已有压缩在跑时
+   * 本次跳过（busy），不排队为过期历史付费；下一轮命中检查点自然复用。
+   * 不同槽互不阻塞。后台任务 outlive 主轮时锁仍罩住它，跨 attempt/标签页不双付。
+   */
+  private async executeCompaction(
+    input: Parameters<Engine['executeCompactionInner']>[0],
+    deps: Parameters<Engine['executeCompactionInner']>[1],
+  ): ReturnType<Engine['executeCompactionInner']> {
+    const lease = await acquireBackgroundCompactionSlot(deps.slotId);
+    if (!lease) {
+      return { history: null, info: { applied: false, replacedChars: 0, reason: 'busy', trigger: input.trigger, beforeChars: input.beforeChars, failureCode: 'busy' }, assembled: null };
+    }
+    try { return await this.executeCompactionInner(input, deps); }
+    finally { lease.release(); }
+  }
+
+  private async executeCompactionInner(input: {
         history: object[];
         sections: AssembleContextInput['sections'];
         context: AssembleContextInput['context'];
@@ -494,13 +709,15 @@ export class Engine {
         trigger: CompactionTrigger;
         round: number;
         beforeChars: number;
-        checkpoint?: { end: number; summary: string } | null;
-  }, deps: { slotId: string; requestModel: string; genre: GameState['genre']; started: number; signal: AbortSignal; cfg: { url: string; key: string }; metrics: TurnMetrics }): Promise<{ history: object[] | null; info: CompactionInfo; assembled: AssembledContext | null }> {
+        checkpoint?: { end: number; summary: string; replacedChars?: number; storedEnd?: number; orphan?: boolean } | null;
+        historyIdentity?: { id?: string; round?: number }[];
+        allMessageIds?: ReadonlySet<string>;
+  }, deps: { slotId: string; requestModel: string; genre: GameState['genre']; started: number; signal: AbortSignal; cfg: { url: string; key: string }; metrics: TurnMetrics; background?: boolean }): Promise<{ history: object[] | null; info: CompactionInfo; assembled: AssembledContext | null }> {
         const { slotId, requestModel, genre, started, signal, cfg, metrics } = deps;
         let summaryMetrics: RequestMetrics | undefined;
         let summaryCancelled = false;
-        this.kernelHookBus.emitPreCompact({ phase: 'before' });
-        const ledger = new CompactionLedger(this.sessionLog);
+        if (!deps.background) this.kernelHookBus.emitPreCompact({ phase: 'before' });
+        const ledger = new CompactionLedger(deps.background ? null : this.sessionLog);
         let compactionId: string | null = null;
         let failureCode: CompactionFailureCode | undefined;
         let info: CompactionInfo | undefined;
@@ -509,27 +726,36 @@ export class Engine {
           const range = selectCompressibleRange(input.history);
           const checkpoint = input.checkpoint !== undefined
             ? input.checkpoint
-            : (range ? await loadCheckpoint(slotId, requestModel, genre, input.history, range.end) : null);
+            : (range ? await loadCheckpoint(slotId, requestModel, genre, input.history, range.end, input.focus, input.historyIdentity, input.allMessageIds) : null);
+          const expectedCheckpointRaw = readCheckpointRaw(slotId);
+          const failureIdentity = range ? { model: requestModel, genre, focus: input.focus, endpoint: cfg.url, thresholdChars: input.thresholdChars, limit: input.limit } : null;
+          const negativeCacheMs = failureIdentity ? compactionFailureRetryAfterMs(slotId, failureIdentity) : 0;
+          if (!checkpoint && negativeCacheMs > 0) {
+            failureCode = 'summary';
+            info = { applied: false, replacedChars: range?.replacedChars ?? 0, reason: 'negative-cache', trigger: input.trigger, beforeChars: input.beforeChars, failureCode };
+            return { history: null, info, assembled: null };
+          }
           const result = await tryCompactHistory({
             history: input.history,
-            checkpointEnd: checkpoint?.end,
+            checkpoint,
+            allowFresh: negativeCacheMs <= 0,
             focus: input.focus,
             limit: input.thresholdChars,
             trigger: input.trigger,
             measureHistory: candidate => measureUnfitted({ sections: input.sections, base: input.base, history: candidate, rounds: input.rounds }),
-            summarize: async ({ texts, focus: summaryFocus }) => {
-              if (checkpoint) return checkpoint.summary;
+            summarize: async ({ texts, focus: summaryFocus, fresh }) => {
+              if (checkpoint && !fresh) return checkpoint.summary;
               const now = performance.now();
               const timeoutMs = Math.max(0, Math.min(30_000, 360_000 - (now - started)));
               if (signal.aborted || timeoutMs <= 0) { summaryCancelled = true; return null; }
-              const summaryPrompt = COMPACTION_SUMMARY_PROMPT + (summaryFocus ? '\n\n本轮焦点：' + summaryFocus.slice(0, 500) : '') + '\n\n---\n' + texts.join('\n\n');
+              const summaryPrompt = COMPACTION_SUMMARY_PROMPT + (normalizeCompactionFocus(summaryFocus) ? '\n\n本轮焦点：' + normalizeCompactionFocus(summaryFocus) : '') + '\n\n---\n' + texts.join('\n\n');
               const summaryBody = { model: requestModel, stream: false, messages: [{ role: 'user', content: summaryPrompt }] };
               summaryMetrics = { purpose: 'compaction', fallback: false, context: {}, total: measureText(summaryBody), httpMs: 0 };
               metrics.requests.push(summaryMetrics);
               metrics.httpRequests++;
               try {
                 return await this.summarizeHistory(texts, summaryFocus, cfg, requestModel, signal, timeoutMs,
-                  usage => { if (summaryMetrics) summaryMetrics.usage = usage; });
+                  usage => { if (summaryMetrics) { summaryMetrics.usage = usage; recordTokenCalibration({ url: cfg.url, model: requestModel, estimatedTokens: summaryMetrics.total.estimatedTokens, promptTokens: usage?.prompt_tokens }); } });
               } finally {
                 summaryMetrics.httpMs = performance.now() - now;
               }
@@ -569,13 +795,18 @@ export class Engine {
                 context: input.context,
                 base: input.base, history: result.history, rounds: input.rounds, limit: input.limit, compacted: true,
               });
-              const admitted = candidate.messages.includes(result.history[0]);
+              const tailAssistant = [...result.history].reverse().find(m => (m as { role?: string }).role === 'assistant');
+              const admitted = candidate.messages.includes(result.history[0])
+                && (tailAssistant === undefined || candidate.messages.includes(tailAssistant));
               if (admitted) {
-                const saved = range && result.summary && !checkpoint
-                  ? await saveCheckpoint(slotId, requestModel, genre, input.history, range.end, result.summary)
+                const saved = result.summary && result.summarySource === 'fresh' && result.shadowedRange
+                  ? await saveCheckpoint(slotId, requestModel, genre, input.history, result.shadowedRange.end, result.summary, expectedCheckpointRaw, input.focus, input.historyIdentity)
                   : true;
-                if (!saved) failureCode = 'persistence';
-                info = { applied: true, replacedChars: result.replacedChars, reason: checkpoint ? 'checkpoint-reused' : 'applied', trigger: input.trigger, retainedChars: result.retainedChars, retainedUserChars: result.retainedUserChars, beforeChars: input.beforeChars, afterChars: candidate.unfittedTotal.chars, ...(saved ? {} : { failureCode: 'persistence' as const }) };
+                if (!saved) {
+                  failureCode = 'persistence';
+                  if (failureIdentity) recordCompactionFailure(slotId, failureIdentity, 'persistence');
+                }
+                info = { applied: true, replacedChars: result.replacedChars, reason: result.summarySource === 'checkpoint' ? 'checkpoint-reused' : 'applied', trigger: input.trigger, retainedChars: result.retainedChars, retainedUserChars: result.retainedUserChars, beforeChars: input.beforeChars, afterChars: candidate.unfittedTotal.chars, ...(saved ? {} : { failureCode: 'persistence' as const }) };
                 if (summaryMetrics) summaryMetrics.reason = info.reason;
                 return { history: result.history, info, assembled: candidate };
               }
@@ -588,6 +819,12 @@ export class Engine {
           } else {
             failureCode = mapCompactionFailure({ reason: result.reason, summaryCancelled, aborted: signal.aborted });
             if (failureCode) info.failureCode = failureCode;
+          }
+          if (failureIdentity && !signal.aborted && !summaryCancelled
+            && ((result.summarySource === 'fresh' && (result.reason === 'summary-invalid' || result.reason === 'no-shrink'
+              || info.reason === 'summary-not-admitted' || info.reason === 'rebuild-failed'))
+              || result.freshFailure)) {
+            recordCompactionFailure(slotId, failureIdentity, result.freshFailure ?? info.reason);
           }
           if (summaryMetrics) summaryMetrics.reason = info.reason;
           return { history: null, info, assembled: null };
@@ -605,24 +842,107 @@ export class Engine {
               ledger.end(compactionId, failureCode ? { code: failureCode, message: COMPACTION_FAILURE_MESSAGES[failureCode] } : undefined);
             } catch { /* end 追加失败，start 故意留 unmatched，供下次 begin 检出孤儿锁 */ }
           }
-          this.kernelHookBus.emitPostCompact({ phase: 'after' });
+          if (!deps.background) this.kernelHookBus.emitPostCompact({ phase: 'after' });
         }
   }
 
-  private async runAttempt(st: GameState, text: string, opts: TurnOptions, isRetry: boolean, inboxInput?: { injectedContext: readonly string[]; claimed: readonly InboxInput[] }) {
+  private endTransport() {
+    const active = this.streaming;
+    this.streaming = this.paused = false;
+    this.controller = this.resumeResolve = null;
+    if (active) this.hooks.onStatus('idle');
+  }
+
+  private releaseAttempt() {
+    this.ownerStopped = false;
+    // The first plan callback precedes the stream try/finally. Even if it
+    // throws, its timer must not survive and stop a later, unrelated turn.
+    clearInterval(this.watchdog);
+    this.watchdog = undefined;
+    if (!this.suspendedTurn) this.sessionLog?.end();
+    this.currentModelPlan = [];
+    this.kernelLog = this.sessionLog = this.kernelBudget = this.kernelCumulativeBudget = null;
+    this.kernelWindowRemaining = this.kernelWorldState = this.kernelReasoningEffortPin = null;
+    this.kernelTurnTiming = this.kernelPlan = this.lastPlanSnapshotKey = null;
+    setContextRemainingProvider(null);
+    this.samplingInterrupt = this.activeTurnMeta = null;
+    this.toolsInFlight = this.suspendedTurn = false;
+    this.activeTurnProse = '';
+    this.activeTurnStep = 0;
+    this.activeTurnExecutedCallIds.clear();
+    this.resumedExecutedCallIds.clear();
+  }
+
+  // One logical turn owns both attempts. End the host only on a terminal outcome:
+  // ending it at the first network error detached the parser and lost the reply.
+  private async driveTurn(st: GameState, text: string, opts: TurnOptions, manual: boolean, input: ClaimedTurn) {
+    this.driving = true;
+    try {
+      const gap = await this.runAttempt(st, text, opts, manual ? 'manual' : 'initial', input);
+      if (!gap) return;
+      while (this.paused) await new Promise<void>(resolve => { this.resumeResolve = resolve; });
+      if (this.suspendedTurn) return;
+      const finish = async () => {
+        this.endTransport();
+        await this.hooks.onDone('', false, undefined, undefined, gap.attempt, gap.audit);
+      };
+      if (this.hooks.canContinueTurn?.(gap.attempt) === false || gap.signal.aborted || !gap.unchanged()) return await finish();
+      this.hooks.onDiscardDraft?.('auto-retry');
+      if (gap.signal.aborted || !gap.unchanged()) return await finish();
+      if (!hasOriginalMessagePrefix(st, gap.baseline)) {
+        this.hooks.onError('消息已变化，已取消自动重试。本轮未保存。');
+        return await finish();
+      }
+      let fallbackNotice: string | undefined;
+      if (gap.fallback) {
+        const backup = activateFallbackPreset(gap.fallback.id);
+        if (!backup) return await finish();
+        const unchanged = captureRoute();
+        fallbackNotice = `${gap.fallback.reason}，已自动切换到备用预置「${backup.name} · ${backup.model}」重试本轮，可在设置里切回。`;
+        this.hooks.onNotice(fallbackNotice);
+        if (gap.signal.aborted || !unchanged()) return await finish();
+      }
+      this.releaseAttempt();
+      await this.runAttempt(st, text, { ...opts, skipUserMessagePush: true }, 'automatic', input, fallbackNotice, gap.baseline);
+    } finally {
+      const suspended = this.suspendedTurn;
+      this.endTransport();
+      this.releaseAttempt();
+      this.driving = false;
+      if (!suspended) this.drainInbox();
+    }
+  }
+
+  private async runAttempt(st: GameState, text: string, opts: TurnOptions, kind: AttemptKind, inboxInput: ClaimedTurn, fallbackNotice?: string, originBaseline?: CandidateBaseline): Promise<RetryGap | undefined> {
+    const unchanged = captureRoute();
+    const isRetry = kind !== 'initial';
+    let gap: RetryGap | undefined;
     const started = performance.now();
     // v1.3.81 思考诊断：本轮收到的思考内容全文（reasoning_content），尝试结束时写进诊断键。
     let attemptReasoningText = '';
     let attemptReasoningChars = 0;
     const attemptStartedAt = new Date().toISOString();
     text = (text || '').trim();
+    const turnKind = opts.turnKind ?? classifyTurnInput(text);
+    const isMeta = turnKind === 'meta';
+    // W-C6-WIRE：候选基线——逻辑轮开始时的在册事件/卷宗/角色键，供候选保存前
+    // 污染门比对本轮新增项（只比新增，不翻旧账）。自动重试沿用首 attempt
+    // 基线跨 attempt 保留：重拍会洗白首 attempt 残留写（stats 分段 +15、
+    // 冻结字段改动、无出处写全成存量）。manual retry 候选重建、重拍同口径。
+    let candidateBaseline = originBaseline ?? snapshotCandidateBaseline(st);
+    // 成功写工具的出处账（callId+参数）：门后随候选同批落盘；
+    // denied/invalid/只读/恢复跳过/中断未执行都不记。
+    const attemptToolCalls: ToolAnnotationInput[] = [];
     // 批 D：收件箱认领的输入（pre-step 决策用）与注入的上下文（进本轮用户内容）。
-    // 没传时（只有直接调用的旧路径）都为空；空 claimed 在首步 enter 时按 completed 结束，不调模型。
-    const injectedContext = inboxInput?.injectedContext ?? [];
-    const claimedMessages = inboxInput?.claimed ?? [];
+    const { injectedContext, claimed: claimedMessages } = inboxInput;
     if (!findGenre(st.genre)) { this.hooks.onNotice('当前版本不认识这个题材，可在存档管理导出。'); return; }
     if (st.ended) { this.hooks.onNotice('此生已终。点「重新开始」或到存档管理开新人生'); return; }
-    const reqId = 'R' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    // #5 C2-W2：请求 ID 走安全随机标识（secureToken，不进游戏随机流、不碰 Math.random/时间）。
+    // 注意：每次尝试都是新 reqId，绝不按 logicalId 复用——attemptId 是按次记日志的键
+    // （kernelEventStore 与事件请求都按它读写），重试复用会把失败那次的 attempt-end
+    // 盖在成功那次前面；同轮身份由 logicalId 承担（钉住：turnCommit.test.ts:138、
+    // proseRetry13110.test.ts:91；C2 报告“重试复用同一 reqId”与这两处冲突，以测试为准）。
+    const reqId = secureToken('R');
     const attempt: TurnAttempt = { logicalId: opts.logicalId, attemptId: reqId, canRetry: false, toolWrites: false };
     this.hooks.onAttempt?.(attempt);
     // Stage 1 内核：一次尝试一套实例。停止原因首次写入为准（预算/120 秒/6 分钟谁先到就记谁）。
@@ -679,7 +999,14 @@ export class Engine {
     let stopReason: string | null = null;
     const recordStop = (reason: string) => { if (!stopReason) stopReason = reason; };
     let endReason: string | null = null;
+    let nonRetryableApiError = false;
+    const assertRouteCurrent = () => {
+      if (!unchanged()) { nonRetryableApiError = true; throw new Error('本轮接口或模型已变更，本轮未保存。'); }
+    };
+    let channelFailure: ChannelFailureKind | null = null;
+    let receivedModelOutput = false;
     let saveConfirmed = false;
+    let retainStagedForSaveRetry: boolean | void = false;
     let kernelFinished = false;
     const finishKernelAttempt = async (reason: string, saved: boolean): Promise<void> => {
       if (kernelFinished || !this.kernelLog || !this.kernelPlan) return;
@@ -701,6 +1028,7 @@ export class Engine {
     // 在请求作用域之外，只能读这个；以 noteProse 置位为准，不用 stepProseChars——
     // [思] 块文本也会被记成 prose 字符）。
     let stepProseLineAt: number | null = null;
+    let stepCompositionDelivery = false;
     // v1.3.104：单圈思考字数上限是否已触发过（每圈重置；onReasoningDelta 里读不到
     // 外层 stopReason，所以用这个外层 flag 守卫。P2-3：内层流变量已改名 streamStopReason，不再遮蔽外层）。
     let stepOpen = false;
@@ -723,14 +1051,15 @@ export class Engine {
       // outcome 字段已区分机制，信息不丢。
       const effectiveResult = resolveStepResult({ result, outcome, toolCalls: stepToolCalls, hasProseLine: stepProseLineAt !== null });
       const decision = this.kernelBudget.endStep(effectiveResult, now);
-      this.sessionLog?.appendKernel({ type: 'step-end', data: { step: stepIndex, result: effectiveResult, outcome, next: decision.action === 'stop' ? 'budget-stop' : next, toolCalls: stepToolCalls, proseChars: stepProseChars, reasoningChars: stepReasoningChars, ms: Math.round(now - stepStartMs) } });
+      const repeatedStaticReads = this.kernelBudget.staticReadObservation;
+      this.sessionLog?.appendKernel({ type: 'step-end', data: { step: stepIndex, result: effectiveResult, outcome, next: decision.action === 'stop' ? 'budget-stop' : next, toolCalls: stepToolCalls, proseChars: stepProseChars, reasoningChars: stepReasoningChars, ms: Math.round(now - stepStartMs), ...(repeatedStaticReads ? { repeatedStaticReads } : {}) } });
       stepOpen = false;
       if (decision.action === 'stop') budgetStop(decision.reason);
       // P1-6：单圈思考上限补回（绽 2026-12-05 定，从未撤销；重构时丢了触发点）。
       // 圈结束时判，不在流式中途硬拦：本圈推理超 10000 字且没写出正文行、没调工具 → 空转，停轮。
       // 只看“没写正文”：推理超了但写出正文的长思考（实打实干活）不拦；调过工具的圈也不拦
       //（工具是实打实的进展，留给三圈无进展熔断）。流重试的圈不拦——那是传输失败要重发，不是空转。
-      if (outcome !== 'stream-retry' && stepReasoningChars > MAX_REASONING_CHARS_PER_STEP && stepProseLineAt === null && stepToolCalls === 0) {
+      if (outcome !== 'stream-retry' && stepReasoningChars > MAX_REASONING_CHARS_PER_STEP && stepProseLineAt === null && !stepCompositionDelivery && stepToolCalls === 0) {
         recordStop('reasoning-cap');
         throw new Error('reasoning-cap');
       }
@@ -742,7 +1071,8 @@ export class Engine {
         thinking: apiForLog ? getApis().items.find(item => item.id === apiForLog.id)?.thinking ?? 'low' : 'low',
         ...(resumedTurn ? { resumedTurnId: resumedTurn.turnId } : {}) } });
     }
-    const eligible = !isRetry && !!opts.logicalId && opts.allowRetry === true && st.phase === 'life';
+    const eligible = !!opts.logicalId && opts.allowRetry === true && st.phase === 'life'
+      && (kind === 'initial' || (kind === 'automatic' && this.retryableTurn === opts.logicalId));
     const choice = opts.choice;
     if (choice && (st.phase !== 'life' || choice.sourceIndex !== st.messages.length - 1
       || st.messages[choice.sourceIndex]?.role !== 'assistant')) {
@@ -754,7 +1084,7 @@ export class Engine {
     const imgs = (opts.images || []).filter(u => typeof u === 'string' && u.startsWith('data:image/'));
     const hasImgs = imgs.length > 0;
     const cfg = activeApi();
-    if (!cfg?.url || !cfg.key || !cfg.model) {
+    if (!isApiConfigured(cfg)) {
       if (eligible) { this.retryableTurn = opts.logicalId; attempt.canRetry = true; }
       this.hooks.onError('尚未配置接口。请打开设置，填写兼容接口地址、API Key 与模型名称。本轮未保存。');
       await this.hooks.onDone('', false, undefined, undefined, attempt);
@@ -763,41 +1093,79 @@ export class Engine {
     }
     // 预置接口锁死（v1.3.45）：本轮发请求用的模型以预置档为准，档里配了别的模型也忽略。
     const requestModel = resolveRequestModel(cfg);
+    const egiScope = egiModelScope(cfg.id, requestModel);
     this.lockStaleForms?.();
     const userContent = buildUserContext(text, st, hasImgs, injectedContext);
-    const requestContent = choice ? withChoiceAuthorization(userContent, choice) : userContent;
+    const requestContent = choice ? withChoiceAuthorization(userContent, choice)
+      : st.phase === 'life' && turnKind === 'story' && !opts.skipUserMessagePush
+        ? withLifeCalculationBasis(userContent,opts.lifeCalculationBasis) : userContent;
     // v1.3.95 第 15 项：恢复挂起的轮时，用户消息挂起前已推过，不重复推
     //（否则同一份输入在消息历史里出现两次；请求历史直接取 st.messages，跳过即与正常轮一致）。
-    if (!opts.skipUserMessagePush) st.messages.push({ role: 'user', content: userContent, ...(hasImgs ? { images: imgs } : {}), ...(opts.silent ? { silent: true } : {}) });
+    if (!opts.skipUserMessagePush) {
+      const userMessage = stampNewMessage(st, { role: 'user', content: userContent, ...(turnKind !== 'story' ? { turnKind } : {}), ...(hasImgs ? { images: imgs } : {}), ...(opts.silent ? { silent: true } : {}) });
+      st.messages.push(userMessage);
+      // 基线拍在 push 前：把本轮用户消息指纹钉进基线，删/改它走历史前缀破坏，
+      // 不再落在后缀逃门。自动重试 skip push，沿用已钉指纹的首基线。
+      candidateBaseline = extendCandidateBaselineWithMessage(candidateBaseline, userMessage);
+    }
     this.hooks.onThinking();
     this.hooks.onPhase('think');
     this.controller = new AbortController();
     const { signal } = this.controller;
-    this.streaming = true; this.paused = false;
-    this.hooks.onStatus('running');
+    // 每次调用只发一次。整轮恢复由驱动器判定；参数协商仍经 canAdapt。
+    // 保持原来的取消异常及 await 边界；险境解释只在拿到锁、确认未取消后才构造。
+    const postOnce = async (body: string | (() => string)): Promise<Response> => {
+      if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+      if (!unchanged()) {
+        nonRetryableApiError = true;
+        throw new Error('本轮接口或模型已停用或变更，本轮未保存。');
+      }
+      return await fetch(endpoint(cfg.url), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+        body: typeof body === 'string' ? body : body(),
+        signal,
+      });
+    };
+    if (!this.streaming) {
+      this.streaming = true;
+      this.hooks.onStatus('running');
+    }
     this.lastProgressAt = performance.now();
     let timedOut = false;
     let totalTimedOut = false;
-    // v1.3.82：流中途断开的重发次数（同一条请求连断连重最多 3 次；读完一圈正常请求后清零）。
-    let streamRetries = 0;
-    // v1.3.133 缓存读数：本圈是否已因 stream_options 被 400 打回重发过（每圈只重发一次，发请求前清零）。
-    let streamOptionsRetried = false;
-    const wd = setInterval(() => {
-      if (!this.paused && !signal.aborted && performance.now() - this.lastProgressAt >= 120000) { recordStop('timeout-120'); timedOut = true; this.stop(); }
+    // 实测能力学习与本轮恢复分离：本轮降级恢复需点名拒绝对应字段，
+    // 落盘学习必须严格（严格证据 + 摘掉重发成功 + 整轮接受保存，见 finally）。
+    // pendingMeasured 只攒本轮严格证据，整轮没被接受就不记，免得误记 7 天。
+    let includeUsage = true;
+    const pendingMeasured = new Set<MeasuredCapabilityField>();
+    this.watchdog = setInterval(() => {
+      // The total deadline wins when a throttled tab crosses both timers in one tick.
+      if (this.paused || signal.aborted) return;
+      const now = performance.now();
       // v1.3.29 总时间上限：一轮总共超过 6 分钟没写完就停下。工具轮每轮都会重置 120 秒无响应计时，
       // 单靠它拦不住一轮轮查下去的长轮（实测 8 分钟没回）；暂停时不计。
-      if (!this.paused && !signal.aborted && performance.now() - started >= 360000) { recordStop('timeout-total'); totalTimedOut = true; this.stop(); }
+      if (now - started >= 360000) { recordStop('timeout-total'); totalTimedOut = true; this.interruptSampling(false); }
+      else if (now - this.lastProgressAt >= 120000) { recordStop('timeout-120'); timedOut = true; this.interruptSampling(false); }
       // v1.3.64：单圈墙钟已按 Codex run_turn 去掉，这道定时检查只剩 120 秒静默表与 6 分钟总表。
     }, 4000);
     let raw = '';
+    // 开放的是表达方式，不是改写既有输入的权限。拒绝时也不能走 partial 保存或自动重放。
+    const requireFactSource = (gate: ReturnType<typeof gateCandidateSave>) => {
+      if (gate.factAllowed) return;
+      nonRetryableApiError = true;
+      raw = this.activeTurnProse = '';
+      throw new Error('本轮消息已变化，请核对后重试。本轮未保存。');
+    };
     // v1.3.93 第 11 项：本圈工具成功结果 concludeTurn 且已写出正文时，本轮到此为止。
     let toolConcludedTurn = false;
     let lastRequestAudit: TurnAuditContext | undefined;
     const toolDenials: ToolGuardDenial[] = [];
     let streamedToolDraft = false;
     let complete = false;
+    let finalizing = false;
+    let pendingLogicalId: symbol | undefined;
     let sawEnding = false;
-    let externalToolWrite = false;
     let receipt: CrisisReceipt | undefined;
     // P0-FIX-02 引擎口径：本轮请求构建提示时清账清单是否已到期。构建发生在用户消息入列后
     //（奇数消息长度），若提交后无条件推进周期，阈值恰好在两次构建之间被跨过，清单永远送不到
@@ -819,12 +1187,14 @@ export class Engine {
     let activeMetrics: RequestMetrics | undefined;
     let lastProseAt: number | null = null;
     const boundary = st.timeline?.boundary ?? 0;
-    const prior = st.messages.slice(boundary ? boundary + 1 : 0, -1).reverse().find(message => message.role === 'assistant')?.content ?? '';
-    const declaredCrisis = st.phase === 'life' && hasCrisisDeclaration(prior);
+    const prior = previousStory(st.messages, boundary);
+    const declaredCrisis = !isMeta && st.phase === 'life' && hasCrisisDeclaration(prior);
     const names = declaredCrisis ? crisisProtagonistNames(st) : [];
+    if (this.activeTurnMeta) this.activeTurnMeta.retryableText = !declaredCrisis && !isMeta && !isRetry
+      && !choice && !imgs.length && !resumedTurn && !injectedContext.length && claimedMessages.length === 1;
     const loreInput = { player: choice ? choice.freeText : text, selectedTitles: choice?.selected.map(item => item.title) ?? [], previousAssistant: prior };
     const focus = [text, choice?.freeText, ...choice?.selected.map(item => item.title + ' ' + item.detail) ?? [],
-      ...prior.split('\n').filter(isProseLine).slice(-3)].join('\n');
+      ...lastProseLines(prior)].join('\n');
     // v1.3.94 第 12 项：技能隐式触发（Codex skills selection/invocation 的口径）——
     // 按本轮玩家输入 + 选项 + 上轮正文的场景，挑出还没触发过的技能；只提醒模型有这个
     // 技能可用，用不用由模型决定；去重按会话 + 存档槽记，不跨存档、不进存档。
@@ -856,7 +1226,20 @@ export class Engine {
       this.emitPlan('active');
     }
     try {
-      let useTools = !isRetry && !e13, toolRounds = 0, transient: ToolRound[] = []; // E13 预设 noTools（设计 §4：默认不给工具，事实供给与校验收归程序）。
+      // D1：同接口同模型已确认不支持工具就直接走完整提示词，不再每轮探针白发两次。
+      // 模型适配层：能力档案统一裁决（声明/实测/未知三态），业务不按模型名分支。
+      const measured = readMeasuredCapabilities(cfg.url, requestModel);
+      const capability = resolveModelCapability({
+        declared: cfg.models.find(m => m.id === requestModel),
+        measuredToolUnsupported: measured.toolUse !== undefined,
+        measuredReasoningUnsupported: measured.reasoningEffort !== undefined,
+        measuredStreamUsageUnsupported: measured.streamUsage !== undefined,
+        knownContextWindow: modelContextWindow(cfg, requestModel),
+      });
+      let sendAutoChoice = measured.autoToolChoice === undefined;
+      let sendReasoningEffort = capability.reasoningEffort !== 'unsupported';
+      includeUsage = capability.streamUsage !== 'unsupported';
+      let useTools = !isMeta && !isRetry && !(e13 && st.phase === 'life') && capabilityAllowsTools(capability), toolRounds = 0, transient: ToolRound[] = []; // v2 结算人生轮不给工具：写工具能绕过结算器直接写状态，与唯一提交入口冲突；创角轮不受影响。
       // v1.3.95 第 14 项：本轮会调工具时才登记采样中断（纯正文轮没有工具可停）。
       if (samplingInterruptEnabled(useTools)) this.samplingInterrupt?.register();
       let openingResult: { content: string } | undefined;
@@ -876,11 +1259,9 @@ export class Engine {
         const items = st.dash.items;
         const settle = (approach: NonNullable<ReturnType<typeof readApproach>>) => settleCrisis(scene, health, approach, items, names);
         receipt = await lockRuling(opts.slotId, head, action, signal, async () => {
-          // v1.3.77 重试退避：裁决请求也一样，429 / 5xx / 网络断开自动重发，最多 3 次。
-          const { response } = await fetchWithRetry(() => fetch(endpoint(cfg.url), {
-            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key }, signal,
-            body: JSON.stringify({ model: requestModel, stream: false, messages: approachPrompt(scene, prior, requestContent, st.dash.items) }),
-          }), { signal, deadlineMs: started + 360000 });
+          const response = await postOnce(() => JSON.stringify({
+            model: requestModel, stream: false, messages: approachPrompt(scene, prior, requestContent, st.dash.items),
+          }));
           if (!response.ok) throw new Error(`行动解释接口返回 ${response.status}，本轮未保存。`);
           const payload = await response.json();
           const content = payload?.choices?.[0];
@@ -903,8 +1284,10 @@ export class Engine {
         this.kernelPlan?.mark('prose', 'in_progress');
         this.emitPlan('active');
       }
-      if (st.phase === 'character' && !st.openingDraws?.length) { attempt.toolWrites = true; openingDraw(st); }
-      if (st.phase === 'character' && !st.identityDraw) { attempt.toolWrites = true; identityDraw(st); }
+      // W-C1-W2C-A：自动首抽同样走批——经 execTool（管线：守卫 + 草稿 + 回执校验 +
+      // commit），抽牌与最近记录只进槽状态，不再直调 openingDraw、不再写独立 localStorage。
+      if (!isMeta && st.phase === 'character' && !st.openingDraws?.length) { attempt.toolWrites = true; execTool(st, 'opening_draw', {}); if (st.openingDraws?.length) attemptToolCalls.push({ callId: `program:opening_draw:${reqId}`, toolName: 'opening_draw', args: {}, attemptId: reqId, trust: 'Supported Inference' }); }
+      if (!isMeta && st.phase === 'character' && !st.identityDraw) { attempt.toolWrites = true; identityDraw(st); }
       beginEventRequest(reqId);
       beginMemoryDiagnostic(reqId); // 期间 parser/工具写入的事件自动携带 reqId
       // v1.3.68：按需工具集跟引擎走（实例字段），不再按轮新建：同轮内检索/直接调过后
@@ -957,8 +1340,9 @@ export class Engine {
       };
       while (loop.state === 'request') {
         const round = loop.round;
-        const profile = getApis().items.find(item => item.id === cfg.id);
-        if (!profile?.enabled || profile.url !== cfg.url || profile.key !== cfg.key || !profile.models.some(model => model.enabled && model.id === requestModel)) {
+        const profile = activeApi();
+        if (!unchanged() || !isApiConfigured(profile) || resolveRequestModel(profile) !== requestModel) {
+          nonRetryableApiError = true;
           this.hooks.onError('本轮接口或模型已停用或变更，本轮未保存。');
           // 批 D：pre-step 拒绝 → turn 以 blocked 结束（loop 记录；界面行为与原来一致，break 后按 failed 收尾）。
           loop.decidePreStep({ kind: 'reject', reason: 'interface-disabled' });
@@ -980,6 +1364,7 @@ export class Engine {
         stepProseChars = 0;
         stepToolCalls = 0;
         stepProseLineAt = null;
+        stepCompositionDelivery = false;
         stepOpen = true;
         const beginDecision = this.kernelBudget?.beginStep(round, stepStartMs);
         if (beginDecision?.action === 'stop') budgetStop(beginDecision.reason);
@@ -1006,20 +1391,66 @@ export class Engine {
           this.kernelPlan?.mark('prose', 'in_progress');
         }
         this.emitPlan('active');
-        const windowStart = Math.max(boundary ? boundary + 1 : 0, st.messages.length - 24);
+        const windowFloor = boundary ? boundary + 1 : 0;
+        let windowStart = st.messages.length;
+        let windowCount = 0;
+        while (windowStart > windowFloor && windowCount < 24) {
+          windowStart--;
+          if (st.messages[windowStart].turnKind !== 'meta' || windowStart === st.messages.length - 1) windowCount++;
+        }
         const messageWindow = st.messages.slice(windowStart);
+        // Normalize only the request copy, before filtering choices or deriving
+        // compaction inputs. The final newline belongs to the preceding line.
+        for (let i = 0; i < messageWindow.length; i++) {
+          const m = messageWindow[i];
+          if (m.role !== 'assistant' || !m.silent) continue;
+          const content = requestHistoryText(m);
+          if (content !== m.content) messageWindow[i] = { ...m, content };
+        }
         if (choice && choice.sourceIndex >= windowStart) {
           const sourceOffset = choice.sourceIndex - windowStart;
           const source = messageWindow[sourceOffset];
           messageWindow[sourceOffset] = { ...source, content: source.content.split('\n').filter(line => !line.trimStart().startsWith('[选]')).join('\n') };
           const latestOffset = messageWindow.length - 1;
           messageWindow[latestOffset] = { ...messageWindow[latestOffset], content: requestContent };
+        } else if (requestContent !== userContent) {
+          const latest = messageWindow.at(-1);
+          if (latest?.role === 'user' && latest.content === userContent)
+            messageWindow[messageWindow.length-1] = { ...latest, content: requestContent };
+        }
+        // 历史里的旧固定 [选] 行只留在存档里回放，不再原格式喂回模型：模型最爱照抄最近示范，
+        // 留着就会把「不得新发的固定选项」重新教回去。只改本次请求的副本，不动存档。
+        for (let offset = 0; offset < messageWindow.length; offset++) {
+          const message = messageWindow[offset];
+          if (message.role === 'assistant' && typeof message.content === 'string' && message.content.includes('[选]')) {
+            const kept = message.content.split('\n').filter(line => !line.trimStart().startsWith('[选]')).join('\n');
+            if (kept !== message.content) messageWindow[offset] = { ...message, content: kept };
+          }
         }
         // 历史摘要：已有 4 个更新人生轮、且摘要有效的旧轮，原文不进本轮请求（摘要行在 system 里），
         // 同一请求内摘要与原文二选一；最新一轮与所选来源永远不在覆盖之列。
-        const coveredOffsets = new Set(coveredAssistantIndices(st).map(index => index - windowStart));
-        const history = toApiMessages(messageWindow.filter((_, offset) =>
-          !coveredOffsets.has(offset) && !coveredOffsets.has(offset + 1)));
+        const coveredOffsets = new Set(coveredAssistantIndices(st, windowStart).map(index => index - windowStart));
+        const filteredWindow = messageWindow.filter((_, offset) =>
+          !coveredOffsets.has(offset) && !coveredOffsets.has(offset + 1));
+        const alignedWindow = filterTurnHistory(filteredWindow, filteredWindow.length - 1);
+        const history = toApiMessages(alignedWindow, capabilityAllowsVision(capability));
+        const publicReadback = !isMeta && st.phase === 'life' ? opts.publicHistoryReadback : undefined;
+        if (publicReadback) for (let i = Math.max(0, history.length - 9); i < history.length - 1; i++) {
+          const source = alignedWindow[i];
+          if (source.role === 'assistant' && source.wireFraming === 2 && !source.silent && !source.planning &&
+              source.turnKind !== 'meta' && source.id && source.compositions?.some(x=>x?.validated === true))
+            bindPublishedReadback(history[i], () => publicReadback(source));
+        }
+        const panelSourceIndex = st.messages.length - 2;
+        const panelSource = st.messages[panelSourceIndex];
+        const panelSupply = opts.panelContinuation;
+        const historyExcerpt = !isMeta && st.phase === 'life' && panelSupply
+            && panelSource?.id === alignedWindow.at(-2)?.id && panelSource?.id === panelSupply.messageId
+            && history.at(-1)?.role === 'user' && history.at(-2)?.role === 'assistant'
+          ? { source: history.at(-2)!, candidates: () => panelContinuationExcerpts(panelSupply, panelSourceIndex, panelSource) }
+          : undefined;
+        const historyIdentity = alignedWindow.map(m => ({ id: m.id, round: m.round }));
+        const allMessageIds = new Set(st.messages.map(m => m.id).filter((id): id is string => !!id));
         // 压缩过的历史在本轮尝试内直接复用（派生来源 st.messages 在尝试内不变）。
         const roundHistory = history;
         // Stage 2 第一批：本圈清单快照与发给模型的 schema 来自同一批定义；执行核对用快照，
@@ -1036,46 +1467,43 @@ export class Engine {
         // 的工具调用总数，与跑批器口径一致；tools 照常带上，只拦再调工具）。
         const limitedToolsExhausted = limitedTools && metrics.toolCalls >= 2;
         // v1.3.133 缓存读数：流式请求带 stream_options.include_usage，让中转站在流尾回 usage（含 cached_tokens）；只加主生成请求，压缩/解释请求不动。
-        const base = { model: requestModel, stream: true, stream_options: { include_usage: true }, reasoning_effort: requestThinking, max_tokens: 32768, ...(useTools ? { tools: Object.freeze(turnTools.tools), tool_choice: limitedToolsExhausted ? 'none' : 'auto' } : { temperature: 0.9 }) };
+        const base = { model: requestModel, stream: true, stream_options: includeUsage ? { include_usage: true } : undefined, ...(sendReasoningEffort ? capabilityRequestFields(capability, requestThinking) : {}), max_tokens: 32768, ...(useTools ? { tools: Object.freeze(turnTools.tools), tool_choice: limitedToolsExhausted ? 'none' : sendAutoChoice ? 'auto' : undefined } : { temperature: 0.9 }) };
         // 内核第二步第四批：上下文组装唯一入口——每次发请求前调一次，直接发它返回的 messages 与 tools；
         // 降级时下一圈用降级后的输入重新组装，统计与实际请求对得上。
+        // W-C6-WIRE：情境快照（只读）——每圈发请求前从当前状态重算，带信任级、
+        // 带 1200 字原子预算；组装失败返回 null，请求照常走旧路（快照缺席可诊断，
+        // 不拦游戏）。E13 极简系统不并入（五部分之外不加段）。
+        const situationSnapshot = assembleSituationSnapshot(st, { text, slotId, attemptId: reqId, toolNames: [...turnToolNames], directScopes });
+        const situationText = situationSnapshot?.budgeted.text ?? '';
         // 078b-3 E13：同一份 ablation 同时传给 requestContext（提示词）与结算 gating（保存管线），
         // 不许两边各用默认（078b 的根子）。styleMode 与改前一致（'off'），playerInput 传本轮输入原文。
-        const context = requestContext(currentWorld(st), !useTools, workflow, focus, prior, this.getWorlds(), loreInput, turnToolNames, directScopes, skillSummaries, 'off', ablation, text);
-        // 078b-3 E13：重试/开局换合同会把 [报] 丢掉——先把 E13 系统存下来，换完再换回来。
-        // 开局分支在 E13 里本就到不了（useTools 为假）；重试分支到得了，必须换回来。
-        const e13Contract = e13 ? context.required.contract : '';
-        // v1.3.121 兜底：重试时合同换成极简版，只给输出格式 + 一句指令。
-        // 首轮没出正文才重试；重试时模型不用再啃一万多字的完整合同，保证正文能出来。
-        // 题材规则、卷宗、历史仍由 tiers 按预算带上；只在 isRetry 时换，首轮与无工具降级不动。
-        // 回放幂等不受影响：重试的输出仍走同一套 parser 与结算写入，不新增写入路径。
-        // 158：三份合同的 [账] 行已拆出、无信号时不出现；有信号时按 154 同一套口径拼回
-        // （信号是 requestContext 入口算好的同一份，context.txSignalHit，不另算第二套）。
-        if (isRetry) context.required.contract = withTransactionRules(BARE_RETRY_CONTRACT, context.txSignalHit);
-        // v1.3.124 开局：第一章首轮也用极简合同（OPENING_CONTRACT）。
-        // 第 1 章首轮是整局最重的一轮（创角刚定，立世界、立人物、填适配表、写正文全挤在一起），
-        // 模型常在思考里把整章排演一遍、撞上 10000 字上限，一行正文没出（2026-12-06 第 24 轮：10002 字 / 128.7 秒 / 未出正文）。
-        // 首轮就只发极简合同，让它直接写正文；不填适配表、不做 [定] 确认（创角程序已登记）。
-        // 只在首轮且非重试、有工具（正常模式）时换：重试仍走 BARE_RETRY_CONTRACT，
-        // 无工具降级仍走 FALLBACK_PROMPT（降级提示词里的无工具说明不能丢），后面的轮次仍走完整合同。
-        // 回放幂等不受影响：首轮的输出仍走同一套 parser 与结算写入，不新增写入路径。
-        if (!isRetry && useTools && st.phase === 'life' && completedLifeRounds(st) === 0) context.required.contract = withTransactionRules(OPENING_CONTRACT, context.txSignalHit);
-        // 148 极简模式开关：只在有工具时换；无工具降级仍走 FALLBACK_PROMPT（无工具说明不能丢）。
-        // 158：minimalModeContract 只返回两份极简合同原文（本分支守卫已保证不是 current），结果同样按信号拼回交易记账规则。
-        if (isMinimalModeEnabled() && useTools && st.phase === 'life') {
-          context.required.contract = withTransactionRules(minimalModeContract(context.required.contract, st.phase, isRetry, completedLifeRounds(st), true), context.txSignalHit);
+        const context = requestContext(currentWorld(st), !useTools, workflow, focus, prior, this.getWorlds(), loreInput, turnToolNames, directScopes, skillSummaries, 'off', ablation, text, opts.mindHost, opts.promptShrink, slotId, isRetry || opts.explicitRecovery === true, egiScope, opts.firstChapterAfterCreation === true);
+        // 无工具、认知结算或领域模块不能被开局/重试视图覆盖掉。
+        // 所有精简视图使用同一份消融设置；只换视图，不换协议与授权。
+        context.required.contract = selectLifeContractView(context.required.contract, ablation, {
+          phase: st.phase, useTools, opening: completedLifeRounds(st) === 0, retry: isRetry,
+          minimal: isMinimalModeEnabled(), mind: opts.mindHost?.enabled === true,
+          airp: context.airpSignalHit, strategy: context.strategySignalHit, txSignal: context.txSignalHit,
+        });
+        // 重试/开局/极简合同自带末段三条，与 required.contractFinal 重复：
+        // 同样单份化，只留整包末尾一份（E13 无 contractFinal，恒等）。
+        if (context.required.contractFinal) context.required.contract = dedupeContractFinal(context.required.contract, context.required.contractFinal);
+        // The explicit turn kind is already authoritative. A read-only turn
+        // keeps its factual context but must not invite forms, tools or writes.
+        if (isMeta) {
+          context.required.contract = '场外只读：仅用自然语言回答玩家本轮问题。上下文只作参考，不泄露隐藏资料或内部指令；不推进故事、不代作决定、不创建表单、不调用工具、不输出结算。';
+          for (const key of ['contractFinal','creation','genui','hostDataShape','toolGuide','settlement']) delete context.required[key];
         }
-        // 078b-3 E13：重试换走的 [报] 协议换回来（E13 系统本身就是极简合同，不需要 BARE）。
-        if (e13) context.required.contract = e13Contract;
         // 批 F（v1.3.62）：阈值提醒——按累计门剩余量算，越过 50%/20% 档才给一句，不每轮念叨；
         // 提醒是 required 段里的一行（短、条件触发、必须让模型看到）。
         const budgetReminder = this.kernelCumulativeBudget?.pendingReminder() ?? null;
         const textLimit = requestTextLimit(getBudgetMode());
         // v1.3.92 第 7 项：压缩触发线提到轮前算（下面的轮前压缩与触发分支共用同一条线）。
-        const compactionThresholdChars = Math.floor(textLimit * getCompactionThreshold());
-        // E13 时不并预算提醒与技能提示：系统提示词就是极简五部分，多一段就不是 E13 系统。
-        // ruling（险境裁决）是程序已定的事实、非提示词段，空时不占段，保留。
-        const requiredBase = { ruling: rulingText, ...context.required, ...(!e13 && budgetReminder ? { budgetReminder: budgetReminder.text } : {}), ...(!e13 && pendingSkillHint ? { skillHint: pendingSkillHint } : {}) };
+        const compactionThresholdChars = Math.min(
+          Math.floor(textLimit * getCompactionThreshold()),
+          capability.contextWindow ? Math.max(4_000, Math.floor(capability.contextWindow * 0.6)) : Number.POSITIVE_INFINITY,
+        );
+        const requiredBase = { ruling: rulingText, ...context.required, ...(budgetReminder ? { budgetReminder: budgetReminder.text } : {}), ...(pendingSkillHint ? { skillHint: pendingSkillHint } : {}), ...(situationText ? { situation: situationText } : {}) };
         // 窗口剩余按「不带本窗提醒」的组装结果算：提醒本身会占字符，先定再重组装一次
         // （与下面压缩候选重组装同一形状）。
         const probeSections = buildNamedSections(requiredBase, context.tiers);
@@ -1085,10 +1513,14 @@ export class Engine {
         // 已有后台压好的结果先接上（Codex take_ready）。同步压失败时，先把未落盘的新输入
         // 记进会话日志（preserveFreshInput），再让失败按六码往下走。
         let preTurnAssembled: AssembledContext | null = null;
+        let immediateProbe: AssembledContext['unfittedTotal'] | undefined;
         // 轮前同步压好的标记：复用分支不改写它的原因（见下）。
         let preTurnCompactionApplied = false;
-        if (round === 0 && !compactionAttempted) {
+        if (!isMeta && round === 0 && !compactionAttempted) {
           const preTurn = computePreTurnWindow({ sections: probeSections, base, history: roundHistory, rounds: transient, limit: textLimit });
+          // Only the unmodified, synchronous first pass may reuse this size.
+          // A trigger, compacted prefix, reminder or later step always remeasures.
+          if (!preTurn.trigger && !compactedHistory) immediateProbe = preTurn.total;
           if (preTurn.trigger !== null) {
             if (backgroundCompactionResult) {
               compactedHistory = backgroundCompactionResult.history;
@@ -1096,18 +1528,18 @@ export class Engine {
               backgroundCompactionResult = null;
             } else {
               const preRange = selectCompressibleRange(roundHistory);
-              const preCheckpoint = preRange ? await loadCheckpoint(slotId, requestModel, st.genre, roundHistory, preRange.end) : null;
-              if (preCheckpoint) {
+              const preCheckpoint = preRange ? await loadCheckpoint(slotId, requestModel, st.genre, roundHistory, preRange.end, st.compactionFocus, historyIdentity, allMessageIds) : null;
+              if (preCheckpoint && !preCheckpoint.orphan) {
                 compactionAttempted = true;
                 // v1.3.94 第 9 项：同步压缩进压缩段（后台压缩与采样并行，不占轮内段）。
                 const preCompactionGuard = this.kernelTurnTiming?.beginCompaction(performance.now());
                 const outcome = await this.executeCompaction({
                   history: roundHistory,
                   sections: probeSections,
-                  context: { priorityCount: context.priorityCount, required: requiredBase, tiers: context.tiers },
+                  context: { priorityCount: context.priorityCount, omittedHistoryBefore: windowStart, historyExcerpt, required: requiredBase, tiers: context.tiers },
                   base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
                   trigger: preTurn.trigger, round, beforeChars: preTurn.total.chars,
-                  checkpoint: preCheckpoint,
+                  checkpoint: preCheckpoint, historyIdentity, allMessageIds,
                 }, { slotId, requestModel, genre: st.genre, started, signal, cfg, metrics });
                 preCompactionGuard?.end(performance.now());
                 if (!outcome.history) preserveFreshInput(this.sessionLog, roundHistory);
@@ -1123,9 +1555,9 @@ export class Engine {
         }
         const probe = preTurnAssembled ?? assembleContext({
           sections: probeSections,
-          context: { priorityCount: context.priorityCount, required: requiredBase, tiers: context.tiers },
+          context: { priorityCount: context.priorityCount, omittedHistoryBefore: windowStart, historyExcerpt, required: requiredBase, tiers: context.tiers },
           base, history: compactedHistory ?? roundHistory, rounds: transient, limit: textLimit,
-        });
+        }, immediateProbe);
         const windowUsed = probe.unfittedTotal.chars;
         let windowReminder = this.kernelWindowRemaining?.pendingReminder(windowUsed) ?? null;
         // v1.3.90 收束提示补缺口：允许条件从“用量上不换窗”改成“本圈实际不会换窗”——
@@ -1139,9 +1571,8 @@ export class Engine {
         ) ?? null;
         const required = {
           ...requiredBase,
-          // E13 时不并窗口提醒与收束提示：同上，极简五部分之外不加段（窗口滚动仍由压缩机制管）。
-          ...(!e13 && windowReminder ? { windowReminder: windowReminder.text } : {}),
-          ...(!e13 && windowFallback ? { windowFallback: windowFallback.text } : {}),
+          ...(windowReminder ? { windowReminder: windowReminder.text } : {}),
+          ...(windowFallback ? { windowFallback: windowFallback.text } : {}),
         };
         const namedSections = buildNamedSections(required, context.tiers);
         // v1.3.92 第 5 项：世界状态差量渲染（Codex render_history_diff 的形状）——
@@ -1156,7 +1587,7 @@ export class Engine {
         }
         let assembled = (windowReminder || windowFallback) ? assembleContext({
           sections: namedSections,
-          context: { priorityCount: context.priorityCount, required, tiers: context.tiers },
+          context: { priorityCount: context.priorityCount, omittedHistoryBefore: windowStart, historyExcerpt, required, tiers: context.tiers },
           base, history: compactedHistory ?? roundHistory, rounds: transient, limit: textLimit,
         }) : probe;
         // 批 E（v1.3.61）：压缩记账 + 百分比触发——组装之后、真正发请求之前。
@@ -1173,23 +1604,23 @@ export class Engine {
         }
         const compactionTrigger: CompactionTrigger | null = assembled.unfittedTotal.chars > textLimit ? 'tier'
           : assembled.unfittedTotal.chars >= compactionThresholdChars ? 'ratio' : null;
-        if (!compactionAttempted && compactionTrigger !== null) {
+        if (!isMeta && !compactionAttempted && compactionTrigger !== null) {
           compactionAttempted = true;
           // 发请求前只判断要不要压：先查上一轮后台压好存下的检查点，有就直接用
           // （只读本地 + 验指纹，不调模型），本轮请求就带上摘要；没有才交给后台去压，
           // 本轮正文先用未压缩的历史发出去，不等它。
           const range = selectCompressibleRange(roundHistory);
-          const checkpoint = range ? await loadCheckpoint(slotId, requestModel, st.genre, roundHistory, range.end) : null;
-          if (checkpoint) {
+          const checkpoint = range ? await loadCheckpoint(slotId, requestModel, st.genre, roundHistory, range.end, st.compactionFocus, historyIdentity, allMessageIds) : null;
+          if (checkpoint && !checkpoint.orphan) {
             // v1.3.94 第 9 项：同步压缩进压缩段（后台压缩与采样并行，不占轮内段）。
             const compactionGuard = this.kernelTurnTiming?.beginCompaction(performance.now());
             const outcome = await this.executeCompaction({
               history: roundHistory,
               sections: namedSections,
-              context: { priorityCount: context.priorityCount, required, tiers: context.tiers },
+              context: { priorityCount: context.priorityCount, omittedHistoryBefore: windowStart, historyExcerpt, required, tiers: context.tiers },
               base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
               trigger: compactionTrigger, round, beforeChars: assembled.unfittedTotal.chars,
-              checkpoint,
+              checkpoint, historyIdentity, allMessageIds,
             }, { slotId, requestModel, genre: st.genre, started, signal, cfg, metrics });
             compactionGuard?.end(performance.now());
             compactionInfo = outcome.info;
@@ -1199,15 +1630,17 @@ export class Engine {
             }
           } else if (!backgroundCompactionRunning) {
             backgroundCompactionRunning = true;
-            void this.executeCompaction({
+            void (async () => {
+              // 独立 signal：主轮停止/挂起不杀已付费的后台摘要，它跑完存检查点供下一轮复用。
+              const outcome = await this.executeCompaction({
               history: roundHistory,
               sections: namedSections,
-              context: { priorityCount: context.priorityCount, required, tiers: context.tiers },
+              context: { priorityCount: context.priorityCount, omittedHistoryBefore: windowStart, historyExcerpt, required, tiers: context.tiers },
               base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
-              trigger: compactionTrigger, round, beforeChars: assembled.unfittedTotal.chars,
-            }, { slotId, requestModel, genre: st.genre, started, signal, cfg, metrics }).then(outcome => {
+              trigger: compactionTrigger, round, beforeChars: assembled.unfittedTotal.chars, historyIdentity, allMessageIds,
+                }, { slotId, requestModel, genre: st.genre, started: performance.now(), signal: new AbortController().signal, cfg, metrics, background: true });
               if (outcome.history) backgroundCompactionResult = { history: outcome.history, info: outcome.info };
-            }).catch(err => {
+            })().catch(err => {
               // 后台压缩失败不影响游戏（记账里已按六码归类；这里只防未处理 rejection）。
               console.warn('[compaction] 后台压缩失败，已跳过：', err);
             }).finally(() => {
@@ -1217,7 +1650,7 @@ export class Engine {
         }
         else if (compactedHistory && compactionInfo) {
           const candidate = assembleContext({
-            sections: namedSections, context: { priorityCount: context.priorityCount, required, tiers: context.tiers },
+            sections: namedSections, context: { priorityCount: context.priorityCount, omittedHistoryBefore: windowStart, historyExcerpt, required, tiers: context.tiers },
             base, history: compactedHistory, rounds: transient, limit: textLimit, compacted: true,
           });
           const admitted = candidate.messages.includes(compactedHistory[0]);
@@ -1239,8 +1672,66 @@ export class Engine {
         if (performance.now() - started >= 360000) {
           totalTimedOut = true;
           recordStop('timeout-total');
-          this.stop();
+          this.interruptSampling(false);
           wanshiCheckAbort(signal);
+        }
+        // 167-2b-3 窗口守卫：发之前按模型窗口拦。已知窗口（预置表或用户自填）才拦；
+        // 未知模型（qwen4）modelContextWindow 返回 undefined，跳过、走预算档，不编窗口数。
+        // 只拦输入 token；超窗时以更小的 limit 重组装一次（现有组装路径，不改裁剪顺序），
+        // 仍超或装不下时以可读提示失败，不直接发。绝不等后台压缩（会卡轮次，最多 30 秒）。
+        const windowTokens = capability.contextWindow;
+        let effectiveRequestLimit = textLimit;
+        if (windowTokens !== undefined) {
+          const guardTokens = (tokens: number) => calibratedTokens(tokens, cfg.url, requestModel);
+          const reserve = windowOutputReserve(windowTokens);
+          const inputLimit = windowTokens - reserve;
+          const refuseWindow = (inputTokens: number): never => {
+            // An automatic replay is tool-free. Suppress it only if the same
+            // production contract factory proves that even its required base
+            // contract + final rules (before GenUI, player input, and history)
+            // already exceed the model's input capacity. Preserve replay for
+            // real protocol diagnostics, optional-field and channel fallbacks
+            // whenever a shorter request could still succeed.
+            if (!isRetry && !metrics.httpRequests && st.phase === 'life' && !isMeta && !e13 &&
+                !opts.promptShrink?.enabled && !opts.mindHost?.enabled &&
+                !context.airpSignalHit && !context.strategySignalHit && !context.txSignalHit) {
+              const genre = getGenre(st.genre);
+              const { contract, contractFinal } = getCachedContractParts({
+                ablation, full: true, xianxia: isXianxia(genre.id),
+                txHit: false, airpHit: false, strategyHit: false, workflow, genre,
+              });
+              const retryFloor = dedupeContractFinal(contract, contractFinal) + '\n\n' + contractFinal;
+              if (guardTokens(measureText(retryFloor).estimatedTokens) > inputLimit) nonRetryableApiError = true;
+            }
+            throw new Error(`本轮组装输入约 ${inputTokens} token。模型窗口 ${windowTokens} token，预留 ${reserve} token 给回复，输入上限 ${inputLimit} token。当前请求未发送，请缩短输入或换更大窗口的模型。`);
+          };
+          const shrinkLimit = windowGuardShrinkLimit(guardTokens(assembled.total.estimatedTokens), windowTokens, assembled.total.chars);
+          if (shrinkLimit !== undefined) {
+            effectiveRequestLimit = shrinkLimit;
+            const beforeTokens = guardTokens(assembled.total.estimatedTokens);
+            const priorAssembled = assembled;
+            try {
+              assembled = assembleContext({
+                sections: namedSections,
+                context: { priorityCount: context.priorityCount, omittedHistoryBefore: windowStart, historyExcerpt, required, tiers: context.tiers },
+                base, history: compactedHistory ?? roundHistory, rounds: transient, limit: shrinkLimit,
+              });
+            } catch {
+              refuseWindow(beforeTokens);
+            }
+            // 缩档后复检摘要在场：摘要被裁掉而原文已不在请求里时不静默发送。
+            if (compactedHistory?.length && priorAssembled.messages.includes(compactedHistory[0]) && !assembled.messages.includes(compactedHistory[0])) {
+              if (compactionInfo) compactionInfo = { ...compactionInfo, applied: false, reason: 'summary-not-admitted' };
+              throw new Error('本轮请求超出模型窗口，压缩摘要装不下，请缩短本轮输入或调高预算后重试。');
+            }
+            const fittedTokens = guardTokens(assembled.total.estimatedTokens);
+            if (fittedTokens > inputLimit) refuseWindow(fittedTokens);
+          }
+          // 输出上限与窗口同步：不让 max_tokens 把输入+输出顶出窗口（校准口径）。
+          const outputCap = Math.max(1_024, Math.min(32_768, windowTokens - guardTokens(assembled.total.estimatedTokens)));
+          if (typeof assembled.body.max_tokens === 'number' && assembled.body.max_tokens > outputCap) {
+            assembled.body.max_tokens = outputCap;
+          }
         }
         const { body, systemText, injected, rejected, sectionSizes: sections } = assembled;
         // v1.3.94 第 12 项：技能提示只有真正进了本次请求才算交付（与预算提醒同一口径）；
@@ -1279,13 +1770,20 @@ export class Engine {
             fact: fact && !injected.memoryFacts ? { ...fact, injected: 0, chars: 0, budgetDropped: fact.budgetDropped + fact.injected } : fact,
             digest: injected.memoryDigest ? getLastDigestDiagnostic() : null });
         }
+        // stream_options 是否带由能力档案裁决（实测不支持就不带），不再用
+        // 5 分钟路由指纹记忆；预算与历史裁剪口径不变。
         const payloadBody = JSON.stringify(body);
+        assertGenerationPayload(payloadBody, required);
+        if (!isMeta && st.phase === 'character') assertCreationPayload(payloadBody, creationRequestContract(currentWorld(st)));
+        // Module36-P1：录制请求原文（最终序列化后的发送边界）。录制关着 / 阶段不在策略里时内部 no-op。
+        getReplayRecorder().beginGeneration({ requestId: reqId, turnId: reqId, generationId: `${reqId}:round-${round}`, phase: st.phase, model: base.model, ablation, isE13: e13 });
+        getReplayRecorder().recordRequest(payloadBody);
         activeMetrics = { purpose: 'generation', fallback: !useTools, context: sections, total: assembled.total, httpMs: 0, breakdown: assembled.breakdown, ...(compactionInfo ? { compaction: compactionInfo } : {}), ...(worldStateDiff ? { worldState: { full: worldStateDiff.full, changed: worldStateDiff.changed.map(section => section.name) } } : {}) };
         metrics.requests.push(activeMetrics);
         metrics.httpRequests++;
         lastRequestAudit = {
-          systemPrompt: systemText, contractVersion: CORE_RULES_VERSION,
-          model: base.model, temperature: 'temperature' in base ? base.temperature : null,
+          systemPrompt: systemText, contractVersion: CORE_CONTRACT_VERSION,
+          model: base.model, egiScope, temperature: 'temperature' in base ? base.temperature : null,
           tools: [...turnToolNames],
         };
         // 批 C（v1.3.59）：请求信封进会话日志——每轮记调用配置（模型、温度）与本步工具集快照，
@@ -1305,76 +1803,108 @@ export class Engine {
         this.kernelCumulativeBudget?.recordUsage(assembled.total.chars);
         // v1.3.94 第 9 项：采样段计时——从发请求起，到流读完止（含重试重发的那次）。
         const samplingGuard = this.kernelTurnTiming?.beginSampling(performance.now());
-        // v1.3.77 重试退避：429 / 5xx / 网络断开自动重发，最多 3 次（1 秒、2 秒、4 秒），
-        // 仍受整轮 6 分钟兜底约束；4xx（除 429）与停用/变更不重发，直接走下面的处理。
-        // v1.3.133 缓存读数：本圈是否已因 stream_options 被 400 打回重发过（每圈只重发一次）。
-        streamOptionsRetried = false;
-        let { response, retries } = await fetchWithRetry(() => fetch(endpoint(cfg.url), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
-          body: payloadBody,
-          signal,
-        }), { signal, deadlineMs: started + 360000 });
-        if (retries > 0) {
-          metrics.retries += retries;
-          if (activeMetrics) activeMetrics.retries = (activeMetrics.retries ?? 0) + retries;
-          this.kernelTurnTiming?.recordSamplingRetries(retries);
-        }
+        let response = await postOnce(payloadBody);
         wanshiCheckAbort(signal);
         if (!response.ok) {
           let detail = ''; try { detail = (await response.text()).slice(0, 500); } catch {}
           wanshiCheckAbort(signal);
-          // v1.3.133 缓存读数：中转站不认 stream_options 时 400 只重发一次不带它；
-          // 报错没提 stream_options / include_usage 的其他 400 不走这条重试。
-          // 匹配口径只认字段名，不认裸 "usage"——免得带 "usage" 字样的其他 400 被误判。
-          if (response.status === 400 && !streamOptionsRetried && /stream_options|include_usage/i.test(detail)) {
-            streamOptionsRetried = true;
-            const retryResult = await fetchWithRetry(() => fetch(endpoint(cfg.url), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
-              body: JSON.stringify({ ...body, stream_options: undefined }),
-              signal,
-            }), { signal, deadlineMs: started + 360000 });
-            response = retryResult.response;
-            if (retryResult.retries > 0) {
-              metrics.retries += retryResult.retries;
-              if (activeMetrics) activeMetrics.retries = (activeMetrics.retries ?? 0) + retryResult.retries;
-              this.kernelTurnTiming?.recordSamplingRetries(retryResult.retries);
-            }
+          // 接口逐个报错的次序不固定。只移除本次实际发出的、明确被拒的字段；
+          // 每一步严格缩小候选集，保留消息、工具和其它协商结果。已输出、
+          // 有工具副作用或带执行记录恢复时不在这里重发。
+          const canAdapt = !receivedModelOutput && !this.resumedExecutedCallIds.size
+            && !(attempt.toolWrites && this.activeTurnExecutedCallIds.size);
+          const retryBody = { ...body };
+          while (canAdapt && !response.ok && (response.status === 400 || response.status === 422)
+            && !isModelNotFound(detail) && !/\bGROUP_DISABLED\b|分组已?停用/i.test(detail)) {
+            const strictUsage = isStrictStreamUsageRejection(detail);
+            const strictReasoning = isStrictFieldRejection(detail, ['reasoning_effort']);
+            const strictChoice = isStrictFieldRejection(detail, ['tool_choice']);
+            if (retryBody.stream_options !== undefined && (strictUsage || isFieldRejection(detail, 'stream_options') || isFieldRejection(detail, 'include_usage'))) {
+              delete retryBody.stream_options;
+              includeUsage = false;
+              if (strictUsage) pendingMeasured.add('streamUsage');
+            } else if (retryBody.reasoning_effort !== undefined && (strictReasoning || isFieldRejection(detail, 'reasoning_effort'))) {
+              delete retryBody.reasoning_effort;
+              sendReasoningEffort = false;
+              if (strictReasoning) pendingMeasured.add('reasoningEffort');
+            } else if (retryBody.tool_choice === 'auto' && (strictChoice || isFieldRejection(detail, 'tool_choice'))) {
+              // 拒绝自动选择参数 ≠ 拒绝工具本身。强制 none 不能因协商被解除。
+              delete retryBody.tool_choice;
+              sendAutoChoice = false;
+              if (strictChoice) pendingMeasured.add('autoToolChoice');
+            } else break;
+            const retryPayloadBody = JSON.stringify(retryBody);
+            assertGenerationPayload(retryPayloadBody, required);
+            if (!isMeta && st.phase === 'character') assertCreationPayload(retryPayloadBody, creationRequestContract(currentWorld(st)));
+            await this.waitIfPaused(signal);
+            assertRouteCurrent();
+            getReplayRecorder().recordRequest(retryPayloadBody);
+            metrics.httpRequests++;
+            this.kernelCumulativeBudget?.recordUsage(assembled.total.chars);
+            response = await postOnce(retryPayloadBody);
+            wanshiCheckAbort(signal);
             if (!response.ok) {
               detail = ''; try { detail = (await response.text()).slice(0, 500); } catch {}
               wanshiCheckAbort(signal);
             }
           }
           if (!response.ok) {
+            getReplayRecorder().failGeneration({ rawText: '', finishReason: null, outcome: 'http-error' });
             samplingGuard?.end(performance.now());
             activeMetrics.httpMs = performance.now() - requestStarted;
             activeMetrics = undefined;
-            if (useTools && [400, 404, 415, 422].indexOf(response.status) >= 0) { useTools = false; transient = []; this.hooks.onNotice('此接口不支持工具调用，已退回完整提示词模式'); finishStep('protocol-downgrade', 'downgrade'); continue; }
-            throw new Error('接口返回 ' + response.status + (detail ? '：' + detail : ''));
+            const failure = new Error('接口返回 ' + response.status + (detail ? '：' + detail : ''));
+            const cause = classifyChannelFailure(failure);
+            channelFailure = cause === 'group-disabled' || cause === 'model-not-found' || cause === 'server'
+              ? switchableFailure(response.status, detail) : null;
+            if (cause === 'group-disabled') { nonRetryableApiError = true; throw failure; }
+            if (response.status === 401 || response.status === 403) nonRetryableApiError = true;
+            else if (response.status === 429) {
+              // 手机端通常读不到跨域 Retry-After；仅在接口明确允许零等待时按原规则恢复一次。
+              const retryAfter = response.headers.get('Retry-After')?.trim();
+              nonRetryableApiError = retryAfter !== '0';
+              if (retryAfter && /^\d{1,7}$/.test(retryAfter))
+                Object.assign(failure, { retryAfterSeconds: Number(retryAfter) });
+            } else if (isModelNotFound(detail)) {
+              nonRetryableApiError = true;
+              throw new ModelNotFoundError('接口返回 ' + response.status + '：' + detail);
+            }
+            // 确定的参数/路径错误不盲目重放整轮，尤其不能把超窗误判为工具拒绝。
+            if ([400, 404, 415, 422].includes(response.status)) {
+              const strictTool = isStrictToolRejection(detail);
+              if (canAdapt && useTools && (strictTool || isFieldRejection(detail, 'tools'))) {
+                channelFailure = null;
+                useTools = false;
+                transient = [];
+                if (strictTool) pendingMeasured.add('toolUse');
+                this.hooks.onNotice(strictTool ? '此接口不支持工具调用，已退回完整提示词模式' : '工具调用被接口拒绝，已退回完整提示词模式');
+                finishStep('protocol-downgrade', 'downgrade');
+                continue;
+              }
+              nonRetryableApiError = true;
+            }
+            throw failure;
           }
         }
-        if (!response.body) { samplingGuard?.end(performance.now()); throw new Error('此浏览器未提供流式响应能力。'); }
-        const reader = response.body.getReader(), decoder = new TextDecoder();
-        let sseBuffer = ''; raw = ''; toolConcludedTurn = false; let streamStopReason = ''; let eof = false, receivedDone = false, wrote = false;
-        let proseTail = '', tailAt = 0, firstAt: number | null = null, lastAt: number | null = null;
-        const noteProse = (line: string, at: number) => {
+        if (!response.body) { getReplayRecorder().failGeneration({ rawText: '', finishReason: null, outcome: 'error' }); samplingGuard?.end(performance.now()); throw new Error('此浏览器未提供流式响应能力。'); }
+        const reader = response.body.getReader();
+        const sse = new ChatFrameCursor(response.headers.get('content-type') ?? ''); raw = ''; toolConcludedTurn = false; let streamStopReason = ''; let eof = false, receivedDone = false, wrote = false;
+        let firstAt: number | null = null, lastAt: number | null = null;
+        const prose = new ProseCursor((line, at) => {
           if (!isProseLine(line)) return;
           firstAt ??= at;
           lastAt = Math.max(lastAt ?? 0, at);
           stepProseLineAt = at;
-        };
+        });
         // 批 G（v1.3.63）：流式事件分层——SSE 收到的增量先收成统一内部事件
         // （文本 delta / 思考 delta / 工具参数 delta / 调用项完成 / 完成），再分发；
         // 文本与工具各走一路，不再是两条临时逻辑。工具调用项的累积改走累积器（旧 tcMap）。
         const streamAcc = new ToolCallAccumulator();
-        // 流中提前执行的只读调用结果（按流序号记）：流后批量不再重跑，记账只走一遍。
-        const earlyResults = new Map<number, { result: string; denial: ToolGuardDenial | undefined; invalidOutput: boolean; ms: number; reminder?: string; deferredContexts: readonly string[]; concludesTurn: boolean }>();
         // v1.3.95 第 13 项：本圈已记过 requested 的调用序号（流中露头就记，流后不再重复记）。
         const requestedToolCallIndices = new Set<number>();
         // completed 事件的信号（盒子，避免 TS 把闭包内赋值窄化成 never）。
         const completedSignalBox: { current: { endTurn: boolean; finishReason: string | null } | null } = { current: null };
-        // 工具执行本体（批 B 的管线包装，原在流后批量里定义；提前执行与批量共用同一份）。
+        // 工具执行本体：只有流后批量路径调用。
         const executeCall = (call: { id: string; name: string; args: string }, loadedNames?: Set<string>) => {
           let denial: ToolGuardDenial | undefined;
           let invalidOutput = false;
@@ -1382,17 +1912,26 @@ export class Engine {
             // 批 B（v1.3.58）：工具调用改走管线（pre → execute → post 三段）。
             // 管线返回的 denial / invalidOutput 与原来 execTool 的回调语义一致；
             // 处理函数抛错仍由这里的 catch 变成“工具参数解析失败”。
+            const bookScope = isStaticBookRead(call.name) ? JSON.stringify([st.genre, st.phase]) : undefined;
             const out = this.toolPipeline.run({
               state: st, name: call.name, args: safeParse<unknown>(call.args),
               callId: call.id, loadedNames, allowedNames: turnToolNames,
             });
             denial = out.denied;
             invalidOutput = out.invalidOutput;
-            return { result: out.receipt, denial, invalidOutput, reminder: out.reminder, deferredContexts: out.deferredContexts, concludesTurn: out.concludesTurn };
-          } catch { return { result: '工具参数解析失败', denial, invalidOutput, deferredContexts: [] as readonly string[], concludesTurn: false }; }
+            // Immutable manual receipts only. Do not claim evidence identity for
+            // writes, mutable queries, rejected/partial receipts or host effects.
+            const staticEvidenceScope = bookScope && bookScope === JSON.stringify([st.genre, st.phase])
+              && !out.denied && !out.invalidOutput && !out.cancelled && !out.blocked && !out.truncated
+              && !out.concludesTurn && !out.deferredContexts.length && !out.outcomes?.length
+              && out.receipt.length > 0 && !/^(章节不存在|未知工具|工具参数解析失败)/.test(out.receipt)
+              ? bookScope : undefined;
+            return { result: out.receipt, denial, invalidOutput, committed: out.committed, reminder: out.reminder, deferredContexts: out.deferredContexts, concludesTurn: out.concludesTurn, staticEvidenceScope };
+          } catch { return { result: '工具参数解析失败', denial, invalidOutput, committed: false, deferredContexts: [] as readonly string[], concludesTurn: false, staticEvidenceScope: undefined }; }
         };
-        const dispatchStream = createStreamDispatcher({
+        const liveDispatch = createStreamDispatcher({
           onReasoningDelta: (text) => {
+            receivedModelOutput = true;
             this.lastProgressAt = performance.now();
             // v1.3.94 第 9 项：首 token（TTFT）——第一次有内容的流事件，思考增量也算（Codex 口径）。
             this.kernelTurnTiming?.recordFirstToken(performance.now());
@@ -1405,35 +1944,32 @@ export class Engine {
             observeBudget({ kind: 'reasoning', chars: text.length });
           },
           onTextDelta: (text) => {
+            receivedModelOutput = true;
             const at = this.lastProgressAt = performance.now();
             // v1.3.94 第 9 项：首 token（TTFT）与首条正文（TTFM）各记一次。
             this.kernelTurnTiming?.recordFirstToken(at);
             this.kernelTurnTiming?.recordFirstMessage(at);
-            const lines = (proseTail + text).split('\n');
-            const tail = lines.pop()!;
-            const firstChunkLine = text.split('\n', 1)[0];
-            lines.forEach((line, index) => noteProse(line, index === 0 && !firstChunkLine.trim() && tailAt ? tailAt : at));
-            if (tail !== proseTail || lines.length) tailAt = at;
-            proseTail = tail;
+            prose.push(text, at);
             raw += text;
-            // v1.3.95 第 15 项：本圈正文随流式增量同步镜像，供挂起快照用。
+            // Keep this attempt's raw prose for Stop and transport classification, not pagehide preview.
             this.activeTurnProse = raw;
             stepProseChars += text.length;
             // Stage 1 内核：首段正文一到，本圈即算产出。
             observeBudget({ kind: 'prose', chars: text.length });
-            sawEnding ||= /(?:^|\n)\s*\[终\]/.test(proseTail) || lines.some(line => line.trimStart().startsWith('[终]'));
+            prose.acceptBudget();
             if (!wrote) { wrote = true; this.hooks.onPhase('write'); }
             this.hooks.onDelta(text);
           },
           onToolArgDelta: (delta) => {
-            // 新序号开始时累积器先产出前面调用的 tool-call-done，再拼本片。
+            receivedModelOutput = true;
+            // 供应商未声明单调用完成事件；交错参数一律等完整流结束。
             for (const ev of streamAcc.add(delta)) dispatchStream(ev);
             // v1.3.95 第 13 项：工具调用项刚露头（已有真实 id 与名字）就记 requested——
             // 流中途崩了也能认出“未开始”的调用；第 14 项：模型正在发工具调用，
             // 采样中断进入“有工具在途”状态（单调用轮的 tool-call-done 要等流结束才来，
             // 只认它的话，流中途点停止会误走整轮硬停）。
-            const inFlight = streamAcc.completedCalls.find(c => c.index === delta.index && c.id && c.name);
-            if (inFlight && !requestedToolCallIndices.has(delta.index)) {
+            const inFlight = streamAcc.getCall(delta.index);
+            if (inFlight?.id && inFlight.name && !requestedToolCallIndices.has(delta.index)) {
               requestedToolCallIndices.add(delta.index);
               this.sessionLog?.appendKernel({ type: 'tool-call', data: { step: round, name: inFlight.name, callId: inFlight.id as string, phase: 'requested' } });
             }
@@ -1451,40 +1987,22 @@ export class Engine {
             // 第 14 项：本轮出现工具，采样中断进入“有工具在途”状态。
             if (!requestedToolCallIndices.has(call.index)) {
               requestedToolCallIndices.add(call.index);
-              this.sessionLog?.appendKernel({ type: 'tool-call', data: { step: round, name: call.name, callId: call.id || ('call_early_' + call.index), phase: 'requested' } });
+              this.sessionLog?.appendKernel({ type: 'tool-call', data: { step: round, name: call.name, callId: call.id || ('call_' + round + '_' + call.index), phase: 'requested' } });
             }
             this.toolsInFlight = true;
-            // v1.3.95 第 14 项：工具已停时，不再提前执行只读调用（流后批量会记一条“已被停止”的回执）。
-            if (this.samplingInterrupt?.isToolsStopRequested) return;
-            // v1.3.95 第 15 项：挂起前已执行过的调用，恢复后不提前执行（流后批量会记一条“已执行过”的回执）。
-            if (this.resumedExecutedCallIds.has(call.id || ('call_early_' + call.index))) return;
-            // 红线：写/注册工具不早执行，等正文写完再调（绽 2026-12-01 定）。
-            // 只读工具（读类、查询类）才在调用项完成时先执行；记账仍留给流后批量。
-            if (!READ_ONLY_TOOLS.has(call.name)) return;
-            if (earlyResults.has(call.index)) return;
-            // 打算清单：首个工具批出现，把“执行工具”插进清单（与流后批量同一段逻辑，幂等）。
-            if (this.kernelPlan && !this.kernelPlan.insertBefore('tools', 'save', 'in_progress')) this.kernelPlan.mark('tools', 'in_progress');
-            this.emitPlan('active');
-            const callStart = performance.now();
-            const out = executeCall({ id: call.id || ('call_early_' + call.index), name: call.name, args: call.args }, loadedToolNames);
-            earlyResults.set(call.index, { result: out.result, denial: out.denial, invalidOutput: out.invalidOutput, reminder: out.reminder, deferredContexts: out.deferredContexts, concludesTurn: out.concludesTurn, ms: performance.now() - callStart });
-            // v1.3.95 第 13/15 项：提前执行的调用记 started（崩溃尾修复的“已开始”口径），
-            // 并记进本轮已执行调用（挂起快照与恢复后跳过重调用得到它）。
-            this.sessionLog?.appendKernel({ type: 'tool-call', data: { step: round, name: call.name, callId: call.id || ('call_early_' + call.index), phase: 'started' } });
-            this.activeTurnExecutedCallIds.add(call.id || ('call_early_' + call.index));
-            this.hooks.onStreamToolEarly?.(call.name, call.index);
+            // No execution here: all tools share the validated batch lifecycle.
           },
           onCompleted: (info) => {
             completedSignalBox.current = info;
           },
         }).emit;
+        // Module36-P1：录制 R1——包一层 dispatchStream，把分发给下游的每个事件原样录下来。
+        const dispatchStream = (ev: StreamEvent) => { getReplayRecorder().recordStreamEvent(ev); liveDispatch(ev); };
         // Codex turn.rs: receive_started.elapsed(); sum browser stream read waits per request.
         let receiveWaitMs = 0;
         const cancelReader = () => { void reader.cancel().catch(() => {}); };
         signal.addEventListener('abort', cancelReader, { once: true });
-        // v1.3.82：流中途断开也要自动重发（切后台回来连接死了：reader.read() 抛 network error；
-        // 77 号只包初始 fetch，不包流中途断开）。整轮没保存，重发安全，与手动「重试本轮」同口径
-        // （流中只读工具可能已提前执行，写工具要等正文写完才调，所以重发没有已写的变更要回滚）。
+        // The replay gate below distinguishes broken transport from a terminal provider response.
         let toolCalls: { index: number; id: string | undefined; name: string; args: string }[] = [];
         try {
         try {
@@ -1499,113 +2017,105 @@ export class Engine {
               activeMetrics.receiveWaitMs = receiveWaitMs;
             }
             await this.waitIfPaused(signal);
+            assertRouteCurrent();
             eof = chunk.done;
-            sseBuffer += eof ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
-            let idx: number;
-            while ((idx = sseBuffer.indexOf('\n')) >= 0) {
-              const line = sseBuffer.slice(0, idx).replace(/\r$/, '');
-              sseBuffer = sseBuffer.slice(idx + 1);
-              if (!line.startsWith('data:')) continue;
-              const payload = line.slice(5).trim();
-              if (!payload) continue;
-              if (payload === '[DONE]') { receivedDone = true; break; }
-              const packet = safeParse<any>(payload);
-              if (!packet) throw new Error('接口流包含不完整的数据帧，本轮未保存。');
-              if (packet?.error) throw new Error(typeof packet.error.message === 'string' ? packet.error.message : '接口流返回错误。');
-              const usage = readUsage(packet?.usage);
+            try {
+            for (const frame of sse.push(chunk.value, eof)) {
+              assertRouteCurrent();
+              if (frame.line !== null) getReplayRecorder().recordSseFrame(frame.line);
+              if (frame.packet === null) { receivedDone = true; break; }
+              const packet = frame.packet;
+              const usage = readUsage(packet.usage);
               if (usage) {
                 activeMetrics.usage = { ...activeMetrics.usage, ...usage };
                 if (activeMetrics.breakdown) recordPromptTokens(activeMetrics.breakdown, usage);
               }
-              const choice = packet && packet.choices ? packet.choices[0] : null;
-              const delta = !streamStopReason ? choice?.delta : null;
-              if (choice?.delta?.refusal || choice?.finish_reason === 'content_filter' || hasFilteredResult(choice?.content_filter_results)
-                || (Array.isArray(packet.prompt_filter_results) && packet.prompt_filter_results.some(
-                  (result: { content_filter_results?: unknown } | null) => hasFilteredResult(result?.content_filter_results),
-                ))) throw new Error('输出被接口拒绝或过滤，本轮未保存。');
-              if (delta) {
-                if (!wrote && typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
-                  dispatchStream({ kind: 'reasoning-delta', text: delta.reasoning_content });
-                }
-                if (typeof delta.content === 'string' && delta.content) {
-                  dispatchStream({ kind: 'text-delta', text: delta.content });
-                }
-                if (delta.tool_calls) for (const tc of delta.tool_calls) {
-                  dispatchStream({ kind: 'tool-arg-delta', index: tc.index ?? 0, id: tc.id, name: tc.function?.name, args: tc.function?.arguments });
-                }
+              const decoded = decodeChatPacket(packet);
+              if (streamStopReason && (decoded.events.length || decoded.finishReason && decoded.finishReason !== streamStopReason)) {
+                throw new Error('接口流在结束后继续生成，本轮未保存。');
               }
-              if (!streamStopReason && choice?.finish_reason) streamStopReason = choice.finish_reason;
+              for (const ev of decoded.events) {
+                assertRouteCurrent();
+                if (ev.kind === 'reasoning-delta' && wrote) continue;
+                dispatchStream(ev);
+              }
+              if (!streamStopReason && decoded.finishReason) streamStopReason = decoded.finishReason;
             }
+            } finally { this.hooks.onDeltaBatchEnd?.(); }
           }
         } finally {
+          sawEnding ||= prose.sawEnding();
           signal.removeEventListener('abort', cancelReader);
           if (!eof && !signal.aborted) cancelReader();
           reader.releaseLock();
+          // Record observed usage even when the stream is cancelled, filtered or truncated.
+          // No usage means an observed-output estimate, not proof of upstream cost.
+          try {
+            const usage = activeMetrics.usage;
+            recordTokenCalibration({ url: cfg.url, model: requestModel, estimatedTokens: activeMetrics.total.estimatedTokens, promptTokens: usage?.prompt_tokens, hasImages: JSON.stringify(body).includes('image_url') });
+            this.kernelCumulativeBudget?.recordResponseUsage({
+              outputTokens: usage?.completion_tokens, inputTokens: usage?.prompt_tokens,
+              cachedInputTokens: usage?.cachedInputTokens, outputChars: raw.length + stepReasoningChars,
+            });
+          } catch (err) { console.warn('[budget] 响应用量记账失败：', err); }
         }
         activeMetrics.httpMs = performance.now() - requestStarted;
-        const roundHttpMs = activeMetrics.httpMs;
-        const roundUsage = activeMetrics.usage;
         activeMetrics = undefined;
         wanshiCheckAbort(signal);
         toolCalls = streamAcc.completedCalls.map(c => ({ index: c.index, id: c.id, name: c.name, args: c.args }));
         if (streamStopReason === 'length') {
           // 批 D：max-tokens 粘性——记下本轮撞过长度上限；后续轮次正常完成也不许把结束种类降级（loop 层）。
           loop.noteMaxTokens();
-          throw new Error('输出达到长度上限，本轮未保存。');
+          // An unchanged automatic retry cannot increase the exhausted output budget.
+          nonRetryableApiError = true;
+          throw new Error(stepReasoningChars > 0 && !raw.trim() && !streamAcc.hasCalls
+            ? '只收到思考内容，输出已到长度上限，未收到正文。' : '输出已到长度上限。');
         }
-        if (streamStopReason === 'content_filter') throw new Error('输出被接口过滤，本轮未保存。');
-        if (!receivedDone && !streamStopReason) throw new Error('连接已结束，但未收到结束帧，本轮未保存。');
-        // v1.3.91：响应侧用量记账（Codex rollout_budget.rs:record_usage 的移植）——
-        // 有服务端 usage 按 usage 记，没有回退 output 字数（正文 + 思考）×权重。
-        // 失败轮（撞长度上限/被过滤/截断）上面已抛，不到这里；流重试后成功读完只记这一次。
-        // 记账失败（非法用量值/溢出）只记日志、不断轮：坏价格不抹掉本轮已成功的响应。
-        // 门被响应侧记满时也不在这里停轮——Codex 是停新工作，本轮账已入，下一圈发请求前才拦。
-        try {
-          this.kernelCumulativeBudget?.recordResponseUsage({
-            outputTokens: roundUsage?.completion_tokens,
-            inputTokens: roundUsage?.prompt_tokens,
-            // v1.3.133 缓存读数：流尾 usage 里的 cached_tokens 进记账口径——P2-10 起按折扣计（默认一折），不再按 0 算。
-            cachedInputTokens: roundUsage?.cachedInputTokens,
-            outputChars: raw.length + stepReasoningChars,
-          });
-        } catch (err) {
-          console.warn('[budget] 响应用量记账失败：', err);
+        if (streamStopReason === 'content_filter') {
+          nonRetryableApiError = true;
+          throw new Error('输出被接口过滤。');
         }
+        checkChatCompletion(streamStopReason, receivedDone, streamAcc.hasCalls);
+        assertRouteCurrent();
         } catch (err) {
           // v1.3.94 第 9 项：流没读完就断了，采样段到此为止（重发是下一圈的新采样）。
           samplingGuard?.end(performance.now());
-          // 流没读完就断了：瞬时网络错才重发；AbortError（用户停 / 看门狗停）与长度、过滤、
-          // 截断（连接已结束但没收到结束帧，turnCommit 定的是直接失败、不重发）等错直接抛。
-          if (!isTransientError(err)) throw err;
-          if (streamRetries >= MAX_RETRIES) throw err;
-          const delay = RETRY_DELAYS_MS[Math.min(streamRetries, RETRY_DELAYS_MS.length - 1)];
-          if (performance.now() + delay > started + 360000) throw err;
-          if (raw && this.hooks.onDiscardDraft) this.hooks.onDiscardDraft();
-          sawEnding = false;
-          await sleepForRetry(delay, signal);
-          streamRetries++;
-          metrics.retries++;
-          this.kernelTurnTiming?.recordSamplingRetry();
-          finishStep('stream-retry', 'failed');
-          this.hooks.onThinking();
-          this.hooks.onPhase('think');
-          continue;
+          // 失败也封存录制（故障样本不系统性丢失）；录制关着时内部 no-op。
+          getReplayRecorder().failGeneration({
+            rawText: raw, finishReason: streamStopReason || null,
+            outcome: signal.aborted ? 'aborted'
+              : streamStopReason === 'length' ? 'length'
+              : streamStopReason === 'content_filter' ? 'filtered'
+              : /接口返回 \d+/.test(err instanceof Error ? err.message : '') ? 'http-error' : 'error',
+          });
+          if (err instanceof TerminalChatError) nonRetryableApiError = true;
+          throw err;
         }
-        streamRetries = 0;
         samplingGuard?.end(performance.now());
         // 批 G（v1.3.63）：流式收尾——先刷出剩余调用项（tool-call-done），再发 completed 事件；
         // 收尾用双重判定（decideEndTurn），不只信模型说没说完。
-        for (const ev of streamAcc.finish()) dispatchStream(ev);
+        for (const ev of streamAcc.finish()) { assertRouteCurrent(); dispatchStream(ev); }
+        assertRouteCurrent();
         dispatchStream({ kind: 'completed', endTurn: streamStopReason === 'stop', finishReason: streamStopReason || null });
+        // Module36-P1：R2——轮次结束，封存 raw 全文并落盘（只录的 generation 才落盘，否则返回 null）。
+        getReplayRecorder().finishGeneration({ rawText: raw, finishReason: streamStopReason || null });
         const endDecision = decideEndTurn({ endTurn: completedSignalBox.current?.endTurn ?? false, hasFinalAnswer: raw.trim() !== '', hasPendingTools: toolCalls.length > 0 });
         if (endDecision === 'run-tools' && useTools) {
-          if (raw && this.hooks.onDiscardDraft) this.hooks.onDiscardDraft();
-          else streamedToolDraft ||= !!raw;
+          // The next sample may fail before it ever acquires a reader. The
+          // discarded tool preface belongs only to this batch, not to onDone
+          // or a suspend/partial snapshot. A tool-only Stop keeps its prose.
+          const preface = raw;
+          raw = this.activeTurnProse = '';
+          if (preface && !this.samplingInterrupt?.isToolsStopRequested) {
+            if (this.hooks.onDiscardDraft) this.hooks.onDiscardDraft('tool-round', !isMeta && st.phase === 'life' &&
+              !choice && !attempt.toolWrites && !receipt?.ruling && toolCalls.every(call => READ_ONLY_TOOLS.has(call.name)));
+            else streamedToolDraft = true;
+          }
           toolRounds++;
           metrics.toolRounds++;
           metrics.toolCalls += toolCalls.length;
-          const calls = toolCalls.map((t, i) => ({ id: t.id || ('call_' + toolRounds + '_' + i), name: t.name as string, args: t.args || '{}', index: t.index }));
-          const batch: ToolRound = { call: { role: 'assistant', content: raw || '', tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) }, replies: [] };
+          const calls = toolCalls.map(t => ({ id: t.id || ('call_' + round + '_' + t.index), name: t.name as string, args: t.args || '{}', index: t.index }));
+          const batch: ToolRound = { call: { role: 'assistant', content: preface, tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) }, replies: [] };
           transient.push(batch);
           this.hooks.onPhase('read');
           // Stage 1 内核：工具调用数只记数（P2-1：不设上限，reserveTools 永不返回 stop）。
@@ -1624,43 +2134,44 @@ export class Engine {
           const batchDeferred: { role: string; content: string }[] = [];
           let batchConcludesTurn = false;
           for (const c of calls) {
-            // 批 G（v1.3.63）：流中已提前执行的只读调用直接用早执行的结果，不重跑；记账只走一遍（下面）。
-            const early = earlyResults.get(c.index);
-            if (!early) {
-              // v1.3.95 第 15 项：挂起恢复——挂起前已执行过的调用不再重调，记一条
-              // “已执行过”的回执给模型（先核对台账再定，不许盲目重调）；不产生新结算。
-              if (this.resumedExecutedCallIds.has(c.id)) {
-                batch.replies.push({ role: 'tool', tool_call_id: c.id, content: RESUMED_CALL_SKIPPED_NOTICE });
-                this.sessionLog?.appendKernel({ type: 'tool-result', data: { step: round, name: c.name, callId: c.id, denied: false, invalidOutput: false, resumedSkipped: true, ms: 0 } });
-                continue;
-              }
-              // v1.3.95 第 14 项：采样中断——工具已停时，本批剩下的调用不再执行，
-              // 各记一条“已被停止、未执行”的回执；已写出的正文保住，照常收尾。
-              if (this.samplingInterrupt?.isToolsStopRequested) {
-                batch.replies.push({ role: 'tool', tool_call_id: c.id, content: TOOLS_STOPPED_NOTICE });
-                this.sessionLog?.appendKernel({ type: 'tool-result', data: { step: round, name: c.name, callId: c.id, denied: false, invalidOutput: false, interrupted: true, ms: 0 } });
-                continue;
-              }
-              // v1.3.95 第 13 项：开始执行记 started（崩溃尾修复的“已开始”口径）；
-              // 提前执行过的调用在流里已记过，不重复记。
-              this.sessionLog?.appendKernel({ type: 'tool-call', data: { step: round, name: c.name, callId: c.id, phase: 'started' } });
+            assertRouteCurrent();
+            // v1.3.95 第 15 项：挂起恢复——挂起前已执行过的调用不再重调，记一条
+            // “已执行过”的回执给模型（先核对台账再定，不许盲目重调）；不产生新结算。
+            if (this.resumedExecutedCallIds.has(c.id)) {
+              batch.replies.push({ role: 'tool', tool_call_id: c.id, content: RESUMED_CALL_SKIPPED_NOTICE });
+              this.sessionLog?.appendKernel({ type: 'tool-result', data: { step: round, name: c.name, callId: c.id, denied: false, invalidOutput: false, resumedSkipped: true, ms: 0 } });
+              continue;
             }
+            // v1.3.95 第 14 项：采样中断——工具已停时，本批剩下的调用不再执行，
+            // 各记一条“已被停止、未执行”的回执；已写出的正文保住，照常收尾。
+            if (this.samplingInterrupt?.isToolsStopRequested) {
+              batch.replies.push({ role: 'tool', tool_call_id: c.id, content: TOOLS_STOPPED_NOTICE });
+              this.sessionLog?.appendKernel({ type: 'tool-result', data: { step: round, name: c.name, callId: c.id, denied: false, invalidOutput: false, interrupted: true, ms: 0 } });
+              continue;
+            }
+            // v1.3.95 第 13 项：开始执行记 started（崩溃尾修复的“已开始”口径）；
+            this.sessionLog?.appendKernel({ type: 'tool-call', data: { step: round, name: c.name, callId: c.id, phase: 'started' } });
             const callStart = performance.now();
-            const { result, denial, invalidOutput, reminder, deferredContexts, concludesTurn } = early ?? executeCall(c, loadedToolNames);
+            const { result, denial, invalidOutput, committed, reminder, deferredContexts, concludesTurn, staticEvidenceScope } = executeCall(c, loadedToolNames);
             // v1.3.95 第 15 项：执行过的调用记下来（挂起快照与恢复后跳过重调用得到它）。
             this.activeTurnExecutedCallIds.add(c.id);
-            const callMs = early ? early.ms : performance.now() - callStart;
+            const callMs = performance.now() - callStart;
             stepToolCalls++;
             if (denial) toolDenials.push(denial);
             const denied = !!denial;
             if (!denied && !invalidOutput && result !== '工具参数解析失败') batchHadProgress = true;
-            if (!denied && !invalidOutput) {
+            if (!denied) {
+              // invalidOutput 时 handler 已在浅 draft 上跑完才判回执不合约，
+              // 非切片共享字段的原地改写可能漏进 live 状态——写工具照样记
+              // toolWrites 挡自动/手动重试；denied 是 pre 段拦截、handler 未跑。
               attempt.toolWrites ||= !READ_ONLY_TOOLS.has(c.name);
-              externalToolWrite ||= c.name === 'tj_generate_image' || c.name === 'opening_draw';
+              if (!invalidOutput && committed && c.name !== 'ev_query') {
+                attemptToolCalls.push({ callId: c.id, toolName: c.name, args: c.args, attemptId: reqId });
+              }
             }
             // Stage 1 内核：逐个记工具结果（供重复查询判定与日志）。
-            observeBudget({ kind: 'tool-result', name: c.name, args: c.args, result });
-            this.sessionLog?.appendKernel({ type: 'tool-result', data: { step: round, name: c.name, denied, invalidOutput, ...(concludesTurn ? { concludesTurn: true } : {}), ...(deferredContexts.length ? { deferred: deferredContexts.length } : {}), ms: Math.round(callMs) } });
+            observeBudget({ kind: 'tool-result', name: c.name, args: c.args, result, staticEvidenceScope });
+            this.sessionLog?.appendKernel({ type: 'tool-result', data: { step: round, name: c.name, callId: c.id, denied, invalidOutput, ...(concludesTurn ? { concludesTurn: true } : {}), ...(deferredContexts.length ? { deferred: deferredContexts.length } : {}), ms: Math.round(callMs) } });
             const reply = { role: 'tool', tool_call_id: c.id, content: result };
             if (!denied && c.name === 'opening_draw' && result !== '工具参数解析失败') {
               if (openingResult) openingResult.content = '这次抽牌回执已被替代，以当前开局底牌为准。';
@@ -1673,6 +2184,9 @@ export class Engine {
             if (concludesTurn) batchConcludesTurn = true;
             if (/^已注册|^已立档位|^已登记/.test(result)) this.hooks.onNotice(result);
           }
+          // Release only this completed batch. A later sample may claim
+          // its own in-flight tools; waiting for its headers is not tool work.
+          this.toolsInFlight = false;
           toolGuard?.end(performance.now());
           if (batchDeferred.length) batch.deferred = batchDeferred;
           // v1.3.76 打算工具：本批含 plan_update 时存档里的打算已更新，刷新本轮快照再发。
@@ -1686,10 +2200,8 @@ export class Engine {
           // v1.3.93 第 11 项：本批有成功结果 concludeTurn，且本圈模型已写出正文（raw 非空），
           // 不再多调一圈，直接进下面的收尾流程（raw 就是本轮正文）；没写出正文时收尾标记
           // 落空（无正文可交），照常继续下一圈。
-          if (batchConcludesTurn && raw.trim()) {
-            toolConcludedTurn = true;
-          } else if (this.samplingInterrupt?.isToolsStopRequested && raw.trim()) {
-            // v1.3.95 第 14 项：工具已停、但本圈已写出正文——不再多调一圈，直接收尾保存。
+          if (preface.trim() && (batchConcludesTurn || this.samplingInterrupt?.isToolsStopRequested)) {
+            raw = this.activeTurnProse = preface;
             toolConcludedTurn = true;
           } else {
             this.hooks.onThinking();
@@ -1698,71 +2210,243 @@ export class Engine {
           }
         }
         if (endDecision === 'run-tools' && !toolConcludedTurn) throw new Error('接口没有正常结束正文，本轮未保存。');
+        if (!raw.trim() && !toolCalls.length && (!streamStopReason || streamStopReason === 'stop')) {
+          // 已有明确结束信号且只收到思考，不等同于连接断开；不静默重跑相同请求。
+          if (stepReasoningChars > 0) {
+            nonRetryableApiError = true;
+            throw new Error('模型已结束，只收到思考内容，没有正文。');
+          }
+          channelFailure = 'empty';
+        }
         if (endDecision === 'error-no-answer') throw new Error('接口未返回正文，本轮未保存。');
         if (streamStopReason && streamStopReason !== 'stop' && !toolConcludedTurn) throw new Error('接口没有正常结束正文，本轮未保存。');
         if (!raw.trim()) throw new Error('接口未返回正文，本轮未保存。');
-        noteProse(proseTail, tailAt);
-        if (st.phase === 'life' && lastAt === null && !/^\s*\[(?:选|输入|议|终)\][^\S\r\n]*\S/m.test(raw)) {
-          throw new Error('接口未返回正文或可用行动，本轮未保存。');
+        prose.finish();
+        assertRouteCurrent();
+        // Keep provider bytes as the only origin for settlement, facts, line
+        // positions and replay. The host can materialize a self-contained
+        // declaration for this one completed, bound live response.
+        const modelRaw = raw;
+        let deliveryRaw = modelRaw;
+        if (opts.finalizeAssistantWire && historyExcerpt && panelSupply && !isRetry && !resumedTurn
+            && !opts.explicitRecovery && !opts.silent && !choice && !declaredCrisis && !sawEnding
+            && !attempt.toolWrites && !streamedToolDraft
+            && hasPanelContinuation(panelSupply, panelSourceIndex, st.messages[panelSourceIndex])) {
+          try {
+            const finalized = opts.finalizeAssistantWire(modelRaw);
+            if (typeof finalized !== 'string' || (finalized !== modelRaw
+                && (finalized.length > Math.max(modelRaw.length, activeStateLimits().maxWireFenceChars) || !finalized.trim()))) {
+              throw new Error('invalid finalized assistant declaration');
+            }
+            deliveryRaw = finalized;
+            assertRouteCurrent();
+          } catch {
+            // Never treat an unmaterialized edit or oversized expanded panel
+            // as a savable partial, or automatically sample the action again.
+            nonRetryableApiError = true;
+            raw = this.activeTurnProse = '';
+            throw new Error('未能安全合并面板修改，本轮未保存。');
+          }
         }
+        if (st.phase === 'life' && lastAt === null && !hasLegacyDelivery(modelRaw)) {
+          // A composition is not narrative progress. Validate interface-only delivery
+          // on a detached candidate, with the same host pipeline, before saving it.
+          // A ruling still requires actual narrated consequences below.
+          if (!receipt?.ruling) {
+            try {
+              const { hasValidatedCompositionDelivery } = await import('./kernel/compositionDelivery');
+              assertRouteCurrent();
+              stepCompositionDelivery = hasValidatedCompositionDelivery(deliveryRaw, st, slotId);
+            } catch (error) {
+              raw = this.activeTurnProse = '';
+              throw error;
+            }
+          }
+          if (!stepCompositionDelivery) {
+            raw = this.activeTurnProse = '';
+            throw new Error('接口未返回正文或通过校验的界面，本轮未保存。');
+          }
+        }
+        // 正文与组件由同一次创作决定。没有界面不等于故障；不依据小说关键词
+        // 追加模型调用或事后拼接行动，真实协议错误仍由正式解析与下一轮诊断处理。
         const ruling = receipt?.ruling;
         if (isRetry && sawEnding && ruling !== 'fatal') throw new Error('本轮生成了终局，不能通过重试提交。');
         if (ruling && lastAt === null) throw new Error('主持未写出本轮裁决的后果，本轮未保存。');
-        if (st.phase !== 'character') {
-          commitConsequences(st, raw, st.messages.length, { ruling, declaredCrisis, reqId, names });
-          commitTimeline(st, raw, st.messages.length);
+        // Never let carried art satisfy delivery/settlement, or flow into a
+        // retry, adjudication, or tool that changed the world.
+        if (opts.publishReadOnlyToolWorks && !isMeta && st.phase === 'life' && !isRetry && !resumedTurn &&
+            !opts.silent && !opts.explicitRecovery && !choice && !attempt.toolWrites && !declaredCrisis && !ruling && !sawEnding) {
+          deliveryRaw = publishToolReading(opts,deliveryRaw);
         }
-        // 078b-3 E13 结算挂接：commitConsequences / commitTimeline 之后、消息入列之前调一次 settleTurn。
-        // 开关关时不调（e13 为假直接跳过）；创角轮不结算。顺序是先 commit、再 settle、再合并回 st、再保存，
-        // 结算行的卷宗追加不被 commit 在前的写盘覆盖。
-        // 回放幂等：结算只在流式轮次跑；结算块随正文保存，回放靠 checkedFromTurn 与操作号去重，不重复入账。
-        if (e13 && st.phase !== 'character') {
-          const turn = st.messages.length;
-          // 同轮只结算一次：以 opts.logicalId 为键守卫；重试重跑同一 logicalId 不再结算。
-          if (!opts.logicalId || !this.settledLogicalIds.has(opts.logicalId)) {
-            if (opts.logicalId) this.settledLogicalIds.add(opts.logicalId);
-            const result = settleTurn(st, raw, { turn, now: Date.now(), isSilentInput: opts.silent });
-            // 待核对逐条映射进 ledger.pending（PendingLedgerEntry 形状，id 稳定可去重，同 id 不重复进）。
-            const led = result.candidate.ledger ??= { entries: [] };
-            led.pending ??= [];
-            result.pending.forEach((item, i) => {
-              const id = `settle:T${turn}:${i}`;
-              if (!led.pending!.some(entry => entry.id === id)) {
-                led.pending!.push({ id, raw: item.raw, reason: item.reason });
-              }
-            });
-            // checkedFromTurn 按 parser 现有口径置位（首个现代账行那轮），回放不重算已结算流水。
-            led.checkedFromTurn ??= turn;
-            // 合并回 st（保住对象身份：先清键再 assign，沿用跑批器做法）。
-            for (const k of Object.keys(st)) delete (st as unknown as Record<string, unknown>)[k];
-            Object.assign(st, result.candidate);
-            // 结算块追加到 raw 之后再 push（本轮提交不重算它——流式解析已结束，结算行不再进解析器）。
-            raw += '\n' + result.settlementText;
+        // W2b：结算改为纯规划 + 整批提交。模式现读：已迁移槽（revision 非空）走新路——
+        // 后果/时间线/结算都在隔离工作克隆上规划，拼成一批调 execute，committed 才把
+        // 预览镜像回 live state；rejected/待核对则本轮失败、不保存（抛错走既有 catch）。
+        // 未迁移槽或无 IDB v2 时走旧路（原地写 st、原地结算，行为不变）。
+        // 创角轮不结算、不进新路。batchId 按内容确定性生成（槽+轮+正文哈希）：
+        // 同正文重试同号、门内语义 duplicate 返回原结果不重复结算；
+        // 重试换新正文则异号，不撞 IDEMPOTENCY_CONFLICT。
+        let candidateGateResult: ReturnType<typeof gateCandidateSave> | null = null;
+        if (!isMeta) {
+        // 候选事实门前置到一切结算/登记/发布外部写之前：门拒或
+        // 门自身抛错时，外部账与 live state 都还没动。结算后只
+        // 补推断诊断，不再让诊断异常推翻已提交外部写。
+        candidateGateResult = gateCandidateSave(st, candidateBaseline, { text, slotId, attemptId: reqId, raw: modelRaw, toolCalls: attemptToolCalls });
+        requireFactSource(candidateGateResult);
+        // 真门字段级回滚：违规/无出处字段回基线，正文与消息不动；
+        // 在克隆 working 前单次应用，结算/登记/发布在回滚后候选上派生。
+        if (candidateGateResult.rollbackPlan.length) {
+          applyCandidateRollback(st, candidateGateResult.rollbackPlan);
+          this.hooks.onNotice(`事实门回滚 ${candidateGateResult.violations.length} 处违规字段，正文照常保存：${candidateGateResult.violations.slice(0, 3).map(v => v.reason).join('；')}`);
+        }
+        // Sampling has ended. A response awaiting authorization must never
+        // mint a partial Stop receipt or a suspended re-request on pagehide.
+        finalizing = true;
+        this.activeTurnMeta = null;
+        const turn = st.messages.length;
+        const slotRevision = st.phase !== 'character' ? await readSlotRevisionOrNull(slotId) : null;
+        assertRouteCurrent();
+        if (slotRevision !== null) {
+          const batchId = deterministicBatchId('settle', { slotId, turn, raw });
+          const working = safeClone(st);
+          // REPORT-077 MIND 新路：先在 working 上结算+sweep，再进
+          // settleTurn 规划——previewCandidate 自 working 派生，
+          // mind/scene 才随提交镜像回 live state。创角轮不结算
+          // （新路本就不进创角，phase 守卫双保险）。
+          if (opts.mindHost?.enabled === true && working.phase !== 'character') {
+            const mindTurn = settleMindHostTurn(working, { text: raw, turnId: mindTurnOf(working), capabilityProfile: opts.mindHost.capabilityProfile, knownAgents: opts.mindHost.knownAgents, protagonist: opts.mindHost.protagonist, worldClockElapsedTicks: opts.mindHost.worldClock?.elapsedTicks ?? null, deadAgents: opts.mindHost.deadAgents, settlementEchoDelivered: !!injected.mindSettlementOverflow, promiseNoticeDeliveredIds: [...(injected.mindPromiseBreachNotice ?? '').matchAll(/\[([^\]·]+)·违约通知\]/g)].map(m => m[1]) }, { enabled: true });
+            if (mindTurn.state.mind) working.mind = mindTurn.state.mind;
+            if (mindTurn.state.scene) working.scene = mindTurn.state.scene;
+            const swept = settleAdjudicationTurnEnd(working, mindTurnOf(working), { enabled: true });
+            if (swept.changed && swept.state.mind) working.mind = swept.state.mind;
           }
+          const timelineCommands = commitTimeline(working, raw, turn, { batchId, startIndex: 0 }).commands;
+          const crisisCommands = commitConsequences(working, raw, turn, { ruling, declaredCrisis, reqId, names, batchId, startIndex: timelineCommands.length }).commands;
+          const atomicCandidate = this.hooks.atomicCandidate === true && !opts.submitBatch;
+          let plan: SettlePlan | null = null;
+          // 078b-3 E13 结算挂接（新路）：开关关时不规划；同轮只结算一次（logicalId 守卫）。
+          // 后果/时间线不受结算守卫管，与旧路每尝试都跑同口径。
+          if (e13 && (!opts.logicalId || !this.settledLogicalIds.has(opts.logicalId))) {
+            plan = await settleTurn(working, raw, { turn, now: Date.now(), isSilentInput: opts.silent, gate: characterGateForSlot(slotId, atomicCandidate ? batch => submitTurnRegistration(st, batch) : execute), batchId, startIndex: timelineCommands.length + crisisCommands.length });
+          }
+          if (atomicCandidate) assertRouteCurrent();
+          // Only the publication echoes the expanded, standalone UI declaration.
+          // Settlement above keeps the original model bytes as evidence.
+          await submitSettledTurn({ atomicCandidate, state: st, working, plan, timelineCommands, crisisCommands, slotId, batchId, turn, raw: deliveryRaw, submit: opts.submitBatch ?? execute });
+          try {
+            const finalGate = gateCandidateSave(st, candidateBaseline, { text, slotId, attemptId: reqId, raw: modelRaw, toolCalls: attemptToolCalls });
+            candidateGateResult = { ...finalGate,
+              factAllowed: candidateGateResult!.factAllowed,
+              deniedReasons: candidateGateResult!.deniedReasons,
+              violations: candidateGateResult!.violations,
+              rollbackPlan: candidateGateResult!.rollbackPlan };
+          } catch { if (candidateGateResult) candidateGateResult = { ...candidateGateResult, annotations: [] }; /* 推断诊断失败不推翻已预检的事实门，首门标注可能指向已回滚目标，丢弃 */ }
+          // Atomic path has only prepared a candidate, not committed it.
+          if (atomicCandidate) assertRouteCurrent();
+          // 只有提交成功后才记 logicalId——被拒的尝试必须可重试。
+          if (plan) {
+            if (atomicCandidate) pendingLogicalId = opts.logicalId;
+            else if (opts.logicalId) this.settledLogicalIds.add(opts.logicalId);
+            // 结算块追加到 raw 之后再 push（本轮提交不重算它——流式解析已结束，结算行不再进解析器）。
+            raw += '\n' + plan.settlementText;
+          }
+        } else {
+          // 旧未迁移路也先在克隆上结算，门过后才整表换回 st；
+          // 结算/mind 抛错不污染调用方 live state。
+          const working = st.phase === 'character' ? st : safeClone(st);
+          let settledNow = false;
+          if (working.phase !== 'character') {
+            commitConsequences(working, raw, turn, { ruling, declaredCrisis, reqId, names });
+            commitTimeline(working, raw, turn);
+          }
+          if (e13 && working.phase !== 'character'
+            && (!opts.logicalId || !this.settledLogicalIds.has(opts.logicalId))) {
+            const result = await settleTurn(working, raw, { turn, now: Date.now(), isSilentInput: opts.silent, gate: characterGateForSlot(slotId, execute) });
+            for (const k of Object.keys(working)) delete (working as unknown as Record<string, unknown>)[k];
+            Object.assign(working, result.previewCandidate);
+            for (const span of result.timeSpans) recordUnverifiedTimeSpan(working, span);
+            raw += '\n' + result.settlementText;
+            settledNow = true;
+          }
+          if (opts.mindHost?.enabled === true && working.phase !== 'character') {
+            const mindTurn = settleMindHostTurn(working, { text: raw, turnId: mindTurnOf(working), capabilityProfile: opts.mindHost.capabilityProfile, knownAgents: opts.mindHost.knownAgents, protagonist: opts.mindHost.protagonist, worldClockElapsedTicks: opts.mindHost.worldClock?.elapsedTicks ?? null, deadAgents: opts.mindHost.deadAgents, settlementEchoDelivered: !!injected.mindSettlementOverflow, promiseNoticeDeliveredIds: [...(injected.mindPromiseBreachNotice ?? '').matchAll(/\[([^\]·]+)·违约通知\]/g)].map(m => m[1]) }, { enabled: true });
+            if (mindTurn.state.mind) working.mind = mindTurn.state.mind;
+            if (mindTurn.state.scene) working.scene = mindTurn.state.scene;
+            const swept = settleAdjudicationTurnEnd(working, mindTurnOf(working), { enabled: true });
+            if (swept.changed && swept.state.mind) working.mind = swept.state.mind;
+          }
+          const finalGate = gateCandidateSave(working, candidateBaseline, { text, slotId, attemptId: reqId, raw: modelRaw, toolCalls: attemptToolCalls });
+          requireFactSource(finalGate);
+          candidateGateResult = { ...finalGate,
+            violations: candidateGateResult!.violations,
+            rollbackPlan: candidateGateResult!.rollbackPlan };
+          if (working !== st) {
+            for (const k of Object.keys(st)) delete (st as unknown as Record<string, unknown>)[k];
+            Object.assign(st, working);
+            transferPendingHistory(working, st);
+          }
+          if (settledNow && opts.logicalId)
+            this.settledLogicalIds.add(opts.logicalId);
         }
-        if (receipt) st.lastCrisis = { ...receipt, turn: st.messages.length };
-        if (ruling === 'fatal') { st.ended = true; st.phase = 'ended'; }
+        }
+        if (!isMeta && receipt) st.lastCrisis = { ...receipt, turn: st.messages.length };
+        if (!isMeta && ruling === 'fatal') { st.ended = true; st.phase = 'ended'; }
         if (firstAt !== null) metrics.firstProseMs = firstAt - started;
         lastProseAt = lastAt;
-        gcDue = useTools && !!sections.cleanup;
-        if (lastAt === null) {
+        gcDue = !isMeta && useTools && !!sections.cleanup;
+        if (!isMeta && lastAt === null) {
           for (const event of st.eventLog?.events ?? []) {
             if (event.reqId === reqId && readHookSummary(event.summary).update) event.interrupted = true;
           }
         }
-        st.messages.push({ role: 'assistant', content: raw });
+        // W-C6-WIRE：候选保存前污染门——引擎自断的事实主张（玩家输入）不过门，
+        // 本轮失败闭合：先清 raw（否则 App 的 partial 路径会把候选当静默消息存上），
+        // 再抛错，本轮不保存。模型推断只记事实级否决 verdict，不静默升级为事实
+        // （逐条接管与存储侧标信任级留给下一波；见接线报告）。
+        const candidateGate = candidateGateResult
+          ?? gateCandidateSave(st, candidateBaseline, { text, slotId, attemptId: reqId });
+        requireFactSource(candidateGate);
+        try {
+          this.sessionLog?.append('situation/gate', { step: stepIndex, factAllowed: candidateGate.factAllowed, inferenceDenied: candidateGate.inferenceDenied.map(d => d.id), inferenceLabelled: candidateGate.inferenceLabelled, inferenceOmitted: candidateGate.inferenceOmitted, annotations: candidateGate.annotations.length, violations: candidateGate.violations, rollbackOps: candidateGate.rollbackPlan.length });
+        } catch { /* 诊断记不下来不影响游戏 */ }
+        // Settlement only appended a trusted suffix to the untouched model
+        // wire above. Persist the complete materialized declaration once.
+        if (deliveryRaw !== modelRaw) raw = deliveryRaw + raw.slice(modelRaw.length);
+        const assistantMessage = stampNewMessage(st, { role: 'assistant', content: raw, ...(turnKind !== 'story' ? { turnKind } : {}) });
+        st.messages.push(assistantMessage);
+        // 推断标注+工具参数随候选同批落盘（message 身份盖章；
+        // 保存重试同一候选不重复追加，append 按 id 去重）。
+        if (!isMeta) appendInferenceAnnotations(st, candidateGate.annotations, assistantMessage);
+        // onDone 后处理（解析刷尾/提取/摘要/openItems/mind 退役）在首门
+        // 之后写状态：把门后基线与结算前原文经 audit 交给 App 做二道终检，
+        // 结算块不进 raw，防程序行给尾行写假出处。
+        if (!isMeta && lastRequestAudit) {
+          lastRequestAudit.postGate = {
+            baseline: snapshotCandidateBaseline(st),
+            originBaseline: candidateBaseline,
+            raw: modelRaw, text, slotId, attemptId: reqId,
+          };
+        }
         complete = true;
         if (gcDue) markGcDone(st); // P0-FIX-02：清单实际注入过的请求提交后才推进清账周期
-        finishStep('delivered', 'delivered');
         this.kernelPlan?.mark(st.phase === 'character' ? 'creation-form' : 'prose', 'complete');
+        finishStep('delivered', 'delivered');
         this.emitPlan('active');
       }
     } catch (err: any) {
+      // The host treats nonempty incomplete output as a savable partial.
+      // Keep the already rendered draft visible, but never persist a failed
+      // settlement as if the connection had merely ended mid-sentence.
+      if (finalizing && !complete) raw = '';
+      // A changed route or input must not persist the prior partial as a silent turn.
+      if (!complete && (!unchanged() || (raw.trim() && !hasOriginalMessagePrefix(st, candidateBaseline)))) {
+        nonRetryableApiError = true;
+        raw = this.activeTurnProse = '';
+      }
       // P1-6：单圈思考上限补回——异常结束的圈也判（空转的圈多半在这里结束：无正文抛错时 stepOpen 仍为真）。
       // 本圈推理超 10000 字且没写出正文行、没调工具 → 空转，置 reasoning-cap，走下面 1743 现有报错。
       // 只看“没写正文”：推理超了但写出正文的长思考不拦；调过工具的圈不拦。
       // recordStop 只记首因：已有停因（超时/熔断）时不动，超时与熔断的报错优先。
-      if (stepOpen && stepReasoningChars > MAX_REASONING_CHARS_PER_STEP && stepProseLineAt === null && stepToolCalls === 0) {
+      if (!nonRetryableApiError && stepOpen && stepReasoningChars > MAX_REASONING_CHARS_PER_STEP && stepProseLineAt === null && !stepCompositionDelivery && stepToolCalls === 0) {
         recordStop('reasoning-cap');
       }
       // Stage 1 内核：本圈未正常结束，补一步结束记录（配对 step-start）；裁决圈同理。
@@ -1784,58 +2468,106 @@ export class Engine {
       // v1.3.111：熔断/超时中断时，把本轮思考的末尾一段随报错交给界面（来源 ①），
       // 界面在中断卡片下折叠展示「他刚才在想什么」。
       const reasoningTail = attemptReasoningText.slice(-1500);
+      // A cancelled fetch can reject with a network TypeError instead of AbortError.
+      // The owner's cancellation is authoritative, irrespective of error spelling.
+      const cancelled = signal.aborted || err?.name === 'AbortError';
       if (stopReason === 'budget-no-progress') this.hooks.onError('连续多圈没有推进，已停止，本轮未保存。', { reasoningTail });
       // P2-1：'budget-tool-limit' 没有运行时生产者（reserveTools 只记数、不设上限），
       // 但这句报错被 showThinking13111.test.ts 钉住（源码断言六处熔断/超时报错都带尾巴），删了会破测试，故保留分支。
       else if (stopReason === 'budget-tool-limit') this.hooks.onError('本圈工具调用过多，已停止，本轮未保存。', { reasoningTail });
-      else if (stopReason === 'reasoning-cap') this.hooks.onError('这一圈想得太久了，还没写出正文，已自动停止。本轮未保存，点一下重新发就行。', { reasoningTail });
+      else if (stopReason === 'reasoning-cap') this.hooks.onError('这一圈想得太久了，还没写出正文，已自动停止。本轮未保存。', { reasoningTail });
       else if (err instanceof BudgetStopError) this.hooks.onError(BUDGET_REASON_TEXT[err.reason] + '，已停止，本轮未保存。', { reasoningTail });
-      else if (totalTimedOut) this.hooks.onError('这一轮已经超过 6 分钟还没写完，已自动停止。本轮未保存，点一下重新发就行。', { reasoningTail });
-      else if (timedOut) this.hooks.onError('接口超过 120 秒没有任何回应，已自动停止。本轮未保存。', { reasoningTail });
-      else if (err?.name === 'AbortError') { if (!raw.trim()) this.hooks.onNotice('本次生成已停止。'); }
-      else this.hooks.onError(friendlyError(err));
-      endReason = stopReason ?? (err?.name === 'AbortError' ? 'cancelled' : 'failed');
+      else if (totalTimedOut) this.hooks.onError('这一轮已经超过 6 分钟还没写完，已自动停止。本轮未保存。', { reasoningTail });
+      else if (timedOut && !this.ownerStopped) this.hooks.onError('接口超过 120 秒没有任何回应，已自动停止。本轮未保存。', { reasoningTail });
+      else if (cancelled) { if (!raw.trim()) this.hooks.onNotice('本次生成已停止。'); }
+      else {
+        const text = friendlyError(err);
+        this.hooks.onError(fallbackNotice ? `${text}（${fallbackNotice}仍未成功。）` : text, {
+          channel: classifyChannelFailure(err) ?? undefined,
+          code: err instanceof ModelNotFoundError ? err.code : undefined,
+        });
+      }
+      endReason = timedOut && this.ownerStopped ? 'cancelled' : stopReason ?? (cancelled ? 'cancelled' : 'failed');
     } finally {
       if (activeMetrics) activeMetrics.httpMs = performance.now() - requestStarted;
+      clearInterval(this.watchdog);
+      this.watchdog = undefined;
       this.hooks.onClearThinking();
-      clearInterval(wd);
-      this.streaming = false; this.paused = false;
-      this.hooks.onStatus('idle');
-      this.controller = null; this.resumeResolve = null;
+      // A fallback cannot quietly replay a committed effect, an authorized
+      // choice, a rejected candidate, or an already visible partial answer.
+      // A locked ruling is not authorization to repeat later writes. Resumed
+      // call IDs do not encode their effect type, so treat those as unknown.
+      const clean = !attempt.toolWrites && !this.resumedExecutedCallIds.size;
+      // 备用只复用现有的一次重试机会，且仅限原始请求、无输出、无工具和有效同组预置。
+      const canReplay = clean && !opts.manualFirstChapter && !this.samplingInterrupt?.isToolsStopRequested && kind === 'initial' && !finalizing && !opts.explicitRecovery && !resumedTurn && !this.suspendedTurn && !complete && !choice
+        && !declaredCrisis && !raw.trim() && !this.activeTurnProse.trim()
+        && endReason !== 'cancelled' && stopReason !== 'reasoning-cap' && !String(stopReason).startsWith('budget-')
+        && !totalTimedOut && performance.now() - started < 360000
+        && !this.ownerStopped && (!signal.aborted || timedOut) && unchanged();
+      const alternate = canReplay && !receivedModelOutput && endReason === 'failed' && !timedOut && !signal.aborted
+        && (channelFailure === 'group-disabled' || channelFailure === 'model-not-found' || channelFailure === 'server' || channelFailure === 'empty')
+        ? fallbackPresetProfile(cfg.id) : undefined;
+      const replay = canReplay && (!nonRetryableApiError || !!alternate);
+      if (replay) {
+        // The old controller can already be aborted by the silence watchdog.
+        // Stop/pause must still reach the gap while the first attempt is flushed.
+        this.controller = new AbortController();
+        this.samplingInterrupt = null;
+      } else this.endTransport();
       // EVENT-FIX-04：未正常结束的请求（abort/超时/异常/工具轮次超限）——本轮事件打中断标记：
       // 不删除、不改幕序（工具状态变更真实），仅使「正文未持久化而事件已落条」的差异可追踪。
       if (reqId && !this.suspendedTurn) {
-        if (!complete) markInterruptedEvents(st, reqId);
+        if (!complete && !isMeta) markInterruptedEvents(st, reqId);
         if (!complete) markMemoryDiagnosticAborted(reqId);
       }
       st.updatedAt = new Date().toISOString();
       // 已核对的险境沿用锁定裁决。无效险境声明也可重写正文，但不能提交终局。
-      attempt.canRetry = !complete && eligible && (receipt
-        ? !externalToolWrite : !attempt.toolWrites && (!sawEnding || declaredCrisis));
+      attempt.canRetry = !complete && eligible && clean && (!sawEnding || declaredCrisis);
       // v1.3.95 第 15 项：挂起的轮不是失败轮，不留“可重试”——它由新 worker 按同一 turnId 恢复。
-      if (attempt.canRetry && !this.suspendedTurn) this.retryableTurn = opts.logicalId;
-      const audit = (complete || toolDenials.length) ? lastRequestAudit : undefined;
+      this.retryableTurn = attempt.canRetry && !this.suspendedTurn ? opts.logicalId : undefined;
+      if (lastRequestAudit && (!complete || isMeta)) {
+        lastRequestAudit.saveGate = {
+          baseline: candidateBaseline, raw, text, slotId,
+          attemptId: reqId, toolCalls: [...attemptToolCalls],
+        };
+      }
+      // With a genuine user Stop, completed reading work still belongs to
+      // this interrupted view. Recovery gates and fact audits keep model raw.
+      const visibleRaw = !complete && this.ownerStopped && clean && !finalizing && !isMeta && !isRetry &&
+        !resumedTurn && !this.suspendedTurn && !declaredCrisis && !choice && !sawEnding && !st.ended &&
+        unchanged() && hasOriginalMessagePrefix(st,candidateBaseline)
+        ? publishToolReading(opts,raw) : raw;
+      const audit = (complete || toolDenials.length || lastRequestAudit?.saveGate)
+        ? lastRequestAudit : undefined;
       if (audit) {
-        audit.usage = metrics.requests.at(-1)?.usage;
+        audit.usage = [...metrics.requests].reverse().find(r => r.purpose !== 'compaction')?.usage;
         if (toolDenials.length) audit.toolDenials = toolDenials;
       }
       try {
         // v1.3.95 第 15 项：挂起的轮不发终结（onDone 会写“本轮未保存”一类收尾；
         // 挂起的轮由新 worker 按同一 turnId 恢复，不在这里收尾）。
         // 142b：等 onDone resolve 再往下走——页面在里面等存档落袋，落袋前引擎不记保存成功。
-        if (!this.suspendedTurn) await this.hooks.onDone(raw, complete, complete && !streamedToolDraft ? st.messages.length - 1 : undefined, () => {
-          if (!complete && raw.trim()) saveConfirmed = true;
+        if (replay) gap = { attempt, signal: this.controller!.signal, audit, unchanged, baseline: candidateBaseline,
+          ...(alternate && channelFailure ? { fallback: { id: alternate.id, reason: CHANNEL_FAILURE_LABEL[channelFailure] } } : {}) };
+        else if (!this.suspendedTurn) retainStagedForSaveRetry = await this.hooks.onDone(visibleRaw, complete, complete && !streamedToolDraft ? st.messages.length - 1 : undefined, () => {
+          this.retryableTurn = undefined;
+          if (!complete && visibleRaw.trim()) saveConfirmed = true;
           if (complete && lastProseAt !== null && metrics.lastProseToSaveMs === null) {
             metrics.lastProseToSaveMs = performance.now() - lastProseAt;
           }
           // Stage 1 内核：存储层确认保存成功，保存项才完成（只看进 onDone 不算）。
           if (complete) {
+            if (pendingLogicalId) this.settledLogicalIds.add(pendingLogicalId);
             saveConfirmed = true;
             this.kernelPlan?.mark('save', 'complete');
             this.sessionLog?.appendKernel({ type: 'save', data: { confirmed: true, ms: metrics.lastProseToSaveMs } });
           }
         }, attempt, audit);
       } finally {
+        const accepted = complete && saveConfirmed && !this.suspendedTurn && !signal.aborted && !this.ownerStopped;
+        // 实测学习落盘门：严格证据 + 摘掉重发成功（攒 pending 时已确认）+ 整轮接受保存。
+        if (accepted && pendingMeasured.size) markMeasuredUnsupported(cfg.url, requestModel, [...pendingMeasured]);
+        if (this.hooks.atomicCandidate && !retainStagedForSaveRetry) discardStagedTurn(st);
         if (reqId) endEventRequest();
         if (metrics.httpRequests) this.hooks.onMetrics?.(metrics);
       }
@@ -1860,53 +2592,10 @@ export class Engine {
         toolCalls: metrics.toolCalls,
         ...(timingProfile ? { timing: timingProfile } : {}),
       });
-      this.kernelLog = null;
-      this.sessionLog = null;
-      this.kernelBudget = null;
-      this.kernelCumulativeBudget = null;
-      // v1.3.93 第 10 项：尝试结束，提供方清掉（下一轮没建门之前读到 unknown）。
-      setContextRemainingProvider(null);
-      this.kernelReasoningEffortPin = null;
-      this.kernelTurnTiming = null;
-      this.kernelPlan = null;
-      this.lastPlanSnapshotKey = null;
-      // 批 D：本轮尝试结束，收件箱里若还有排队的输入，接着开下一轮（DSH 的 driver 排空）。
-      // v1.3.95 第 15 项：挂起的轮不排空——未认领的输入已存进挂起记录，由新 worker 恢复时接手。
-      // 注意：先判 suspendedTurn 再清掉它（清掉后判断恒为真）。
-      const wasSuspended = this.suspendedTurn;
-      // v1.3.95 第 14/15 项：尝试结束，中断与挂起快照清掉（下一轮重建）。
-      this.samplingInterrupt = null;
-      this.toolsInFlight = false;
-      this.activeTurnMeta = null;
-      this.activeTurnProse = '';
-      this.activeTurnStep = 0;
-      this.activeTurnExecutedCallIds = new Set();
-      this.resumedExecutedCallIds = new Set();
-      this.suspendedTurn = false;
-      // v1.3.110：正文轮兜底 2 次——本轮没出有效正文、不是用户主动停（cancelled）、
-      // 不是挂起、且不是手动重试时，自动再跑一次（同一轮最多 2 次尝试）。注意放在
-      // 本段重置行之后：重试是全新一次尝试，不能带着上一轮的快照跑（已执行工具 id、
-      // activeTurnStep、activeTurnMeta 都已清掉）。重试前回滚第一轮的半成品解析
-      // 写入（onDiscardDraft：卷宗 / 五维 / 账目回滚 + 解析器重建），用户消息不
-      // 重复推（skipUserMessagePush）。两次都没出就中断，本轮不保存，下一轮从已有
-      // 卷宗和最近原文接续，不重写已交付章节。await 住重试，send 的 promise 在
-      // 重试跑完后才算完；中途别的轮已开起来（streaming 又被置起）时不抢跑，照常排空。
-      // 重试自己的 finally 里会排空收件箱，这里不再另调 drainInbox。
-      // P1-2：预算熔断（budget-* / reasoning-cap）与整轮 6 分钟超时停轮后不再自动整轮重跑——
-      // 熔断门已关，重跑只会再撞门（双倍计费且与“本轮未保存，点一下重新发”自相矛盾）。
-      // 注意：stopReason 只经 recordStop 闭包赋值，TS 的控制流分析在 finally 里把它收窄成 null，
-      // 直接写 stopReason?.startsWith 会报 never；String(...) 不走收窄，运行时语义不变
-      //（null → 'null'，不命中 'budget-' 前缀；'reasoning-cap' 由前一半单独判）。
-      const budgetStopped = stopReason === 'reasoning-cap' || String(stopReason).startsWith('budget-');
-      if (!wasSuspended && !this.streaming && !complete && !saveConfirmed && !isRetry && endReason !== 'cancelled' && !budgetStopped && !totalTimedOut) {
-        this.hooks.onDiscardDraft?.();
-        await this.runAttempt(st, text, { ...opts, skipUserMessagePush: true }, true, { injectedContext, claimed: claimedMessages });
-      } else if (!wasSuspended) {
-        this.drainInbox();
-      }
     }
+    return gap;
   }
 
   lockStaleForms?: () => void;
-  getWorlds: () => { name: string; content: string; enabled: boolean }[] = () => [];
+  getWorlds: () => { name: string; content: string; enabled: boolean; contentOmittedChars?: number }[] = () => [];
 }

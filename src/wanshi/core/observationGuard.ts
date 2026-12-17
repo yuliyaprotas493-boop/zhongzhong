@@ -5,7 +5,7 @@
 const SILENCE_MARKERS = /没说话|不说话|沉默|一言不发|只看|看了一眼|望了一眼|观望|等着|等候|站着|坐着|愣住|发呆/;
 const ACTION_VERBS = /去|走|跑|进|出|离开|回家|买|卖|给|拿|取|交|付|打|追|问|说|答|喊|叫|求|找|查|做|干|递|接|收|藏|躲|逃|砍|练|修|炼|闭关|突破|告诉|解释|商量|谈判/;
 
-export const OBSERVATION_GUARD_TEXT = '本轮玩家输入只是观察、沉默或等待，未授权任何新行动：不写主角离场、交易、撒谎、承诺或重大行动；只写他看到的、听到的、想到的和当下的反应。';
+export const OBSERVATION_GUARD_TEXT = '本轮玩家输入只是观察、沉默或等待，未授权任何新行动：不写主角离场、交易、撒谎、承诺或重大行动；只写他看到的、听到的、想到的和当下的反应；可以呈现已有信息与可逆的局部观察，不得因此执行世界行动。';
 
 export function isObservationOnlyInput(input: string): boolean {
   const text = (input ?? '').trim();
