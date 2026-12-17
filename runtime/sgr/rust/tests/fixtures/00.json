@@ -1,0 +1,288 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "touch": "zhou",
+    "listen": "room"
+  },
+  "root": {
+    "type": "Container",
+    "props": {
+      "padding": 20,
+      "maxWidth": 760,
+      "surface": "plain",
+      "border": "subtle"
+    },
+    "children": [
+      {
+        "type": "Column",
+        "props": {
+          "gap": 14
+        },
+        "children": [
+          {
+            "type": "Title",
+            "props": {
+              "text": "停电第九天 · 病房",
+              "level": 2,
+              "tone": "muted"
+            }
+          },
+          {
+            "type": "Caption",
+            "props": {
+              "text": "把指尖移到一处，再把耳朵贴近一处。这里只让你碰到此刻，不替你决定下一步。"
+            }
+          },
+          {
+            "type": "Divider",
+            "props": {
+              "orientation": "horizontal",
+              "space": 4,
+              "tone": "muted"
+            }
+          },
+          {
+            "type": "Label",
+            "props": {
+              "text": "指尖"
+            }
+          },
+          {
+            "type": "Radio",
+            "props": {
+              "name": "touch",
+              "layout": "wrap",
+              "value": {
+                "state": "touch"
+              },
+              "options": [
+                {
+                  "label": "老周的额头",
+                  "value": "zhou"
+                },
+                {
+                  "label": "药柜的玻璃",
+                  "value": "cabinet"
+                },
+                {
+                  "label": "门把手",
+                  "value": "door"
+                },
+                {
+                  "label": "窗上的灰",
+                  "value": "window"
+                }
+              ]
+            }
+          },
+          {
+            "type": "Stack",
+            "props": {
+              "align": "start"
+            },
+            "children": [
+              {
+                "type": "Quote",
+                "props": {
+                  "text": "皮肤烫得发紧，脉搏顶着指腹。他的呼吸每停一下，病房就像跟着停一下。",
+                  "source": "老周"
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "touch"
+                    },
+                    {
+                      "literal": "zhou"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "Quote",
+                "props": {
+                  "text": "玻璃是凉的，裂缝边缘有胶布翘起的毛边。里面的药少到不需要再数，只剩谁先用、谁先等的问题。",
+                  "source": "药柜"
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "touch"
+                    },
+                    {
+                      "literal": "cabinet"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "Quote",
+                "props": {
+                  "text": "金属把冷得发涩。门缝下只有一线灰白，没有影子，也没有声音。",
+                  "source": "门"
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "touch"
+                    },
+                    {
+                      "literal": "door"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "Quote",
+                "props": {
+                  "text": "灰被擦出几道旧痕。街道被弃车堵住，喊水站的人已经走远，或者只是换了个地方喊。",
+                  "source": "窗"
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "touch"
+                    },
+                    {
+                      "literal": "window"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "type": "Divider",
+            "props": {
+              "orientation": "horizontal",
+              "space": 4,
+              "tone": "muted"
+            }
+          },
+          {
+            "type": "Label",
+            "props": {
+              "text": "耳朵"
+            }
+          },
+          {
+            "type": "Radio",
+            "props": {
+              "name": "listen",
+              "layout": "wrap",
+              "value": {
+                "state": "listen"
+              },
+              "options": [
+                {
+                  "label": "病房",
+                  "value": "room"
+                },
+                {
+                  "label": "楼道",
+                  "value": "stairs"
+                },
+                {
+                  "label": "窗外",
+                  "value": "street"
+                }
+              ]
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "老周的呼吸像一只漏气的风箱。远处有铁皮被风碰响，除此之外，只有自己的心跳。"
+            },
+            "when": {
+              "op": "eq",
+              "args": [
+                {
+                  "ref": "listen"
+                },
+                {
+                  "literal": "room"
+                }
+              ]
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "没有脚步。楼道的安静比脚步更难判断：那个人可能走了，也可能正贴着墙等。"
+            },
+            "when": {
+              "op": "eq",
+              "args": [
+                {
+                  "ref": "listen"
+                },
+                {
+                  "literal": "stairs"
+                }
+              ]
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "风从空楼之间穿过。水站的喊声没有再出现，留下的只有车辆、铁皮和不知从哪一层传来的回音。"
+            },
+            "when": {
+              "op": "eq",
+              "args": [
+                {
+                  "ref": "listen"
+                },
+                {
+                  "literal": "street"
+                }
+              ]
+            }
+          },
+          {
+            "type": "Divider",
+            "props": {
+              "orientation": "horizontal",
+              "space": 4,
+              "tone": "muted"
+            }
+          },
+          {
+            "type": "Inspect",
+            "props": {
+              "label": "病房里能确认的东西",
+              "note": "只列眼前已经知道的，不把猜测算进去。",
+              "detail": "药只够三个人一周；老周持续高热；城西水站的喊话没有姓名、时间和凭证；楼道昨夜有过两次脚步；诊所里目前只有阿棠还能正常走动。",
+              "color": "灰白",
+              "texture": "粗糙",
+              "shape": "不规则",
+              "regions": [
+                "药柜",
+                "病床",
+                "门",
+                "窗"
+              ],
+              "views": [
+                "近看",
+                "触摸",
+                "听"
+              ]
+            }
+          },
+          {
+            "type": "Caption",
+            "props": {
+              "text": "你可以继续碰，也可以直接告诉我：回到故事后，阿棠先做什么。"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

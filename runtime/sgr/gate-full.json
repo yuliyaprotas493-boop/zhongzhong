@@ -1,0 +1,28 @@
+{
+  "scope": "SGR standalone full gate; not production integration",
+  "productionApproved": false,
+  "complete": true,
+  "requestedScopePassed": false,
+  "steps": [
+    {
+      "name": "Cargo.lock",
+      "status": "blocked",
+      "error": "resolve and review lockfile before full gate"
+    },
+    {
+      "name": "cargo",
+      "status": "blocked",
+      "error": "required executable absent"
+    },
+    {
+      "name": "rustc",
+      "status": "blocked",
+      "error": "required executable absent"
+    },
+    {
+      "name": "wasm-pack",
+      "status": "blocked",
+      "error": "required executable absent"
+    }
+  ]
+}

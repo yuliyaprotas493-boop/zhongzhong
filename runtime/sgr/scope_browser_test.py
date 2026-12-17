@@ -1,0 +1,10 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+import json
+root=Path(__file__).parent;html=(root/'scope-demo.html').read_text();results=[]
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ for width in (375,900):
+  page=b.new_page(viewport={'width':width,'height':850});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.set_content(html);page.click('#start');page.wait_for_function('!document.querySelector("#fault").disabled');page.click('#fault');page.wait_for_function('document.querySelector("#impact").textContent==="3 / 3000"');page.click('#edit');page.click('#retry');page.wait_for_function('[...document.querySelectorAll(".state")][0].textContent==="已完成" && [...document.querySelectorAll(".state")][4].textContent==="已完成"');r=page.evaluate('''()=>{const {supervisor:s,leases:l,entries:e}=__r20;return {states:l.map(x=>s.nodes.get(x.domain).status),workers:e.map(x=>x.b.failed),pending:s.pending(l[1]).map(String),inert:[...document.querySelectorAll('.out')].map(x=>x.inert),liveCount:[...s.nodes.values()].filter(x=>x.status==='live').length,note:document.querySelector('#note').textContent,count:document.querySelector('#count').textContent,healthy:[document.querySelectorAll('.out')[0].textContent,document.querySelectorAll('.out')[4].textContent]}}''');checks=[r['states']==['live','faulted','blocked','blocked','live'],r['workers']==[False,True,True,True,False],r['inert']==[False,True,True,True,False],r['pending']==['1'],r['liveCount']==2997,'拒绝未核对重启' in r['note'],r['count']=='1',r['healthy'][0].endswith('远处有人唱起了歌。'),r['healthy'][1].endswith('行囊核对完成。'),not errors];assert all(checks),(r,errors,checks);results.append({'width':width,'assertions':len(checks),'result':r});page.close()
+ b.close()
+print(json.dumps({'scope':'actual Chromium Worker/Host/DOM with synthetic bridge and JS supervision reference; no Rust','assertions':sum(r['assertions'] for r in results),'results':results},ensure_ascii=False,indent=2))

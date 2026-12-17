@@ -1,0 +1,36 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_bridge_free: (a: number, b: number) => void;
+export const __wbg_historygeometry_free: (a: number, b: number) => void;
+export const bridge_ack: (a: number, b: bigint, c: bigint) => [number, number];
+export const bridge_append: (a: number, b: bigint, c: bigint, d: number, e: number, f: number) => [number, number];
+export const bridge_begin: (a: number, b: number, c: number, d: number, e: number) => [bigint, number, number];
+export const bridge_cancel: (a: number, b: bigint) => [number, number];
+export const bridge_close: (a: number, b: bigint, c: bigint, d: number) => [number, number];
+export const bridge_edit: (a: number, b: number, c: bigint, d: number) => [number, number];
+export const bridge_feedback: (a: number, b: number, c: number, d: number) => void;
+export const bridge_finish: (a: number, b: bigint, c: bigint) => [number, number];
+export const bridge_model_record: (a: number, b: bigint, c: number, d: number) => [number, number, number, number];
+export const bridge_model_records: (a: number, b: bigint, c: number, d: number) => [number, number, number, number];
+export const bridge_mount: (a: number, b: bigint, c: bigint, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
+export const bridge_new: (a: bigint, b: number, c: number, d: number, e: number) => [number, number, number];
+export const bridge_profile: (a: number) => [number, number];
+export const bridge_pull: (a: number, b: bigint, c: bigint) => [number, number, number, number];
+export const historygeometry_anchor: (a: number, b: bigint) => [number, number];
+export const historygeometry_height: (a: number, b: number) => [number, number, number];
+export const historygeometry_len: (a: number) => number;
+export const historygeometry_locate: (a: number, b: bigint) => number;
+export const historygeometry_measure: (a: number, b: number, c: number) => [number, number];
+export const historygeometry_new: () => number;
+export const historygeometry_prefix: (a: number, b: number) => bigint;
+export const historygeometry_push: (a: number, b: number) => [number, number, number];
+export const historygeometry_restore: (a: number, b: number, c: number) => [bigint, number, number];
+export const historygeometry_total: (a: number) => bigint;
+export const historygeometry_window: (a: number, b: bigint, c: bigint, d: bigint) => [number, number];
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __externref_table_dealloc: (a: number) => void;
+export const __wbindgen_start: () => void;

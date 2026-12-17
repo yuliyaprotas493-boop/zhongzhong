@@ -6,6 +6,7 @@
 // 兜底现抽仍按性别过滤，滤空时不编新身份、原样保留。
 import type { Genre } from '../text/genres';
 import { getIdentityPool } from '../text/identityPools';
+import { drawUniform } from './random/draw';
 
 // 女性专用身份词（入宫身份池已删，用于校验旧存档里已有的身份）
 export const FEMALE_ONLY_IDENTITY_KEYWORDS = [
@@ -61,7 +62,15 @@ export function validateCreationAnswers(
     const oppositeKeywords = gender === '男' ? FEMALE_ONLY_IDENTITY_KEYWORDS : gender === '女' ? MALE_ONLY_IDENTITY_KEYWORDS : null;
     const candidates = oppositeKeywords ? pool.options.filter(o => !containsKeyword(o, oppositeKeywords)) : [...pool.options];
     const list = candidates.length ? candidates : [...pool.options];
-    const value = list[Math.floor(Math.random() * list.length)];
+    const value = drawUniform({
+      streamId: 'character',
+      eventId: 'creation-fallback:' + genre.id,
+      attemptId: '0',
+      branchId: 'main',
+      conditionKey: list.join('\u0001'),
+      candidates: list,
+      ruleVersion: 'creation-fallback-v1',
+    }).outcome;
     return { answers, identity: { field: pool.field, value } };
   }
   const gender = normalizeGender(answers['性别']);
@@ -74,7 +83,15 @@ export function validateCreationAnswers(
     ? pool.options.filter(o => !containsKeyword(o, oppositeKeywords) && o !== drawnIdentity.value)
     : [];
   let replacement: string | null = sameGender.length
-    ? sameGender[Math.floor(Math.random() * sameGender.length)]
+    ? drawUniform({
+        streamId: 'character',
+        eventId: 'creation-conflict:' + genre.id + ':' + drawnIdentity.value,
+        attemptId: '0',
+        branchId: 'main',
+        conditionKey: sameGender.join('\u0001'),
+        candidates: sameGender,
+        ruleVersion: 'creation-conflict-v1',
+      }).outcome
     : null;
   if (!replacement) return { answers, identity: drawnIdentity };
   const other = gender === '男' ? '女子' : '男子';

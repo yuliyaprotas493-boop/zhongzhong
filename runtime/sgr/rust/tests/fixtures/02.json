@@ -1,0 +1,628 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "view": "body",
+    "行动": ""
+  },
+  "root": {
+    "type": "Column",
+    "props": {
+      "gap": 12,
+      "padding": 16,
+      "surface": "muted",
+      "maxWidth": 720
+    },
+    "children": [
+      {
+        "type": "Title",
+        "props": {
+          "text": "现场勘查台",
+          "level": 2
+        }
+      },
+      {
+        "type": "Caption",
+        "props": {
+          "text": "先翻看，再决定第一步。查看物件不会自动取证，也不会替你移动、拆封或询问。"
+        }
+      },
+      {
+        "type": "Row",
+        "props": {
+          "gap": 8,
+          "wrap": true
+        },
+        "children": [
+          {
+            "type": "Button",
+            "props": {
+              "label": "尸体与烟",
+              "size": "small",
+              "action": {
+                "type": "updateLocalState",
+                "key": "view",
+                "value": "body"
+              }
+            }
+          },
+          {
+            "type": "Button",
+            "props": {
+              "label": "门锁与钥匙",
+              "size": "small",
+              "action": {
+                "type": "updateLocalState",
+                "key": "view",
+                "value": "lock"
+              }
+            }
+          },
+          {
+            "type": "Button",
+            "props": {
+              "label": "值班记录",
+              "size": "small",
+              "action": {
+                "type": "updateLocalState",
+                "key": "view",
+                "value": "log"
+              }
+            }
+          },
+          {
+            "type": "Button",
+            "props": {
+              "label": "地面痕迹",
+              "size": "small",
+              "action": {
+                "type": "updateLocalState",
+                "key": "view",
+                "value": "ground"
+              }
+            }
+          },
+          {
+            "type": "Button",
+            "props": {
+              "label": "周启明陈述",
+              "size": "small",
+              "action": {
+                "type": "updateLocalState",
+                "key": "view",
+                "value": "manager"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "Container",
+        "when": {
+          "op": "eq",
+          "args": [
+            {
+              "ref": "view"
+            },
+            {
+              "literal": "body"
+            }
+          ]
+        },
+        "props": {
+          "padding": 12,
+          "border": true,
+          "surface": "plain"
+        },
+        "children": [
+          {
+            "type": "Inspect",
+            "props": {
+              "label": "魏国良的左手",
+              "note": "半截烟仍夹在食指与中指之间",
+              "detail": "滤嘴有齿痕，烟纸基本干燥；靠近滤嘴处有两道浅平行压痕。来源、形成时间与是否死后摆放均未知。",
+              "color": "#c9b38c",
+              "texture": "paper",
+              "shape": "cylinder"
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "右侧颞部裂口可能来自跌倒撞击，也可能来自钝器打击。肉眼不能定论，法医尚未到场。"
+            }
+          }
+        ]
+      },
+      {
+        "type": "Container",
+        "when": {
+          "op": "eq",
+          "args": [
+            {
+              "ref": "view"
+            },
+            {
+              "literal": "lock"
+            }
+          ]
+        },
+        "props": {
+          "padding": 12,
+          "border": true,
+          "surface": "plain"
+        },
+        "children": [
+          {
+            "type": "Inspect",
+            "props": {
+              "label": "配电房铁门锁",
+              "note": "无撬痕，锁舌边缘有一道较亮细痕",
+              "detail": "亮痕可能来自近期钥匙插入，也可能只是长期磨损。必须与两把钥匙的齿形、残留物和实际持有人核对。",
+              "color": "#70757a",
+              "texture": "metal",
+              "shape": "rectangular"
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "死者腰间有一把钥匙；另一把据周启明称锁在厂办抽屉。两把钥匙都尚未完成核验。"
+            }
+          }
+        ]
+      },
+      {
+        "type": "Container",
+        "when": {
+          "op": "eq",
+          "args": [
+            {
+              "ref": "view"
+            },
+            {
+              "literal": "log"
+            }
+          ]
+        },
+        "props": {
+          "padding": 12,
+          "border": true,
+          "surface": "plain"
+        },
+        "children": [
+          {
+            "type": "Inspect",
+            "props": {
+              "label": "值班记录本",
+              "note": "最后一行：二点四十分，听见狗叫",
+              "detail": "记录只能证明魏国良在相应时段写过这五个字，不能证明声音确为狗叫。下方压有一张钱顺署名的交班便签。",
+              "color": "#d9d2bd",
+              "texture": "paper",
+              "shape": "book"
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "厂内没有犬舍。墙外仓库、民房、金属声或发动机声都仍是并行解释。"
+            }
+          }
+        ]
+      },
+      {
+        "type": "Container",
+        "when": {
+          "op": "eq",
+          "args": [
+            {
+              "ref": "view"
+            },
+            {
+              "literal": "ground"
+            }
+          ]
+        },
+        "props": {
+          "padding": 12,
+          "border": true,
+          "surface": "plain"
+        },
+        "children": [
+          {
+            "type": "Inspect",
+            "props": {
+              "label": "灰泥中的半枚鞋印",
+              "note": "鞋尖朝向配电房，边缘已被雨水泡软",
+              "detail": "纹路细密，目前不能确认尺码、鞋型或持有人。它与尸体脚下的蹭痕位置相邻，但二者是否属于同一次移动仍待勘验。",
+              "color": "#5f5a52",
+              "texture": "rough",
+              "shape": "footprint"
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "这是当前最容易被降雨改变的痕迹之一。保护它不等于认定它属于凶手。"
+            }
+          }
+        ]
+      },
+      {
+        "type": "Container",
+        "when": {
+          "op": "eq",
+          "args": [
+            {
+              "ref": "view"
+            },
+            {
+              "literal": "manager"
+            }
+          ]
+        },
+        "props": {
+          "padding": 12,
+          "border": true,
+          "surface": "plain"
+        },
+        "children": [
+          {
+            "type": "Quote",
+            "props": {
+              "text": "我三点零五分到厂里。昨晚跳闸，我不放心，过来看看。老魏已经倒在这儿了，我马上报警。",
+              "source": "周启明，凌晨现场初步陈述"
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "他主动补充：厂办钥匙没有离开抽屉，监控已经坏了半年。两次补充均未核实。"
+            }
+          }
+        ]
+      },
+      {
+        "type": "Divider",
+        "props": {
+          "orientation": "horizontal",
+          "space": 8
+        }
+      },
+      {
+        "type": "Title",
+        "props": {
+          "text": "初查对照",
+          "level": 3
+        }
+      },
+      {
+        "type": "DataGrid",
+        "props": {
+          "columns": [
+            {
+              "key": "来源",
+              "label": "来源"
+            },
+            {
+              "key": "内容",
+              "label": "内容"
+            },
+            {
+              "key": "状态",
+              "label": "状态"
+            }
+          ],
+          "rows": [
+            {
+              "来源": "报案记录",
+              "内容": "03:07 周启明报警",
+              "状态": "已记"
+            },
+            {
+              "来源": "值班记录",
+              "内容": "02:40 听见狗叫",
+              "状态": "来源待核"
+            },
+            {
+              "来源": "周启明",
+              "内容": "03:05 到厂后发现尸体",
+              "状态": "口述待核"
+            },
+            {
+              "来源": "周启明",
+              "内容": "监控已坏半年",
+              "状态": "口述待核"
+            },
+            {
+              "来源": "现场",
+              "内容": "配电房锁无撬痕",
+              "状态": "已观察"
+            }
+          ],
+          "dense": true,
+          "caption": "口述与记录不能互相替代，核实前保留并行解释。"
+        }
+      },
+      {
+        "type": "Title",
+        "props": {
+          "text": "先走哪条线",
+          "level": 3
+        }
+      },
+      {
+        "type": "Caption",
+        "props": {
+          "text": "选择一个方向。确认前不会替你行动；也可以在下方直接写自己的做法。"
+        }
+      },
+      {
+        "type": "Column",
+        "props": {
+          "gap": 8
+        },
+        "children": [
+          {
+            "type": "Container",
+            "props": {
+              "padding": 10,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "先封存尸体、烟头与门边微量物"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "优先保住可能随雨水和搬动消失的理化痕迹，但门锁、鞋印与周启明的陈述会继续等待。"
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "选择这条线",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "行动",
+                    "value": "先封存尸体、烟头与门边微量物，优先送检"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "padding": 10,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "先勘验门锁、两把钥匙与厂办抽屉"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "尽快确认门是否由钥匙打开，但外围鞋印可能继续被雨冲淡。"
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "选择这条线",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "行动",
+                    "value": "先勘验配电房门锁、两把钥匙与厂办抽屉"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "padding": 10,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "先核值班记录、停电与监控状态"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "从二点四十分与三点零五分之间寻找可验证时点，可能暴露陈述矛盾，也可能只是一场普通跳闸。"
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "选择这条线",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "行动",
+                    "value": "先核查值班记录、停电时间与监控状态"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "padding": 10,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "先沿“狗叫”查墙外住户、仓库与夜间行人"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "可能找到独立听见者，也可能证明那并非狗叫；现场物证将交由许棠继续保护。"
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "选择这条线",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "行动",
+                    "value": "先沿狗叫查墙外住户、仓库与夜间行人"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "padding": 10,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "先询问周启明的到场、钥匙与监控说法"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "趁他尚未与厂办人员统一口径，先固定原话；他的陈述可能成为线索，也可能把调查带向错误方向。"
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "选择这条线",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "行动",
+                    "value": "先询问周启明凌晨到场、钥匙和监控说法"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "padding": 10,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "先保护外围鞋印与雨水易失痕迹"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "把当前最脆弱的痕迹留在现场，代价是尸体、钥匙和口供的首次处理继续延后。"
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "选择这条线",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "行动",
+                    "value": "先保护外围鞋印与雨水易失痕迹"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "padding": 10,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "暂不固定顺序，等法医到场统一勘验"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "避免首轮判断偏置，但雨势正在加重，部分痕迹可能无法原样保留。"
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "选择这条线",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "行动",
+                    "value": "暂不固定顺序，等法医到场后统一勘验"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Textarea",
+        "props": {
+          "name": "行动",
+          "value": {
+            "state": "行动"
+          },
+          "placeholder": "或者写下你自己的行动",
+          "rows": 3,
+          "maxLength": 300
+        }
+      },
+      {
+        "type": "Button",
+        "props": {
+          "label": "确认行动",
+          "tone": "accent",
+          "disabled": {
+            "op": "eq",
+            "args": [
+              {
+                "ref": "行动"
+              },
+              {
+                "literal": ""
+              }
+            ]
+          },
+          "action": {
+            "type": "submitIntent",
+            "value": "确认行动"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,296 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>种种 · R20 依赖隔离</title><style>
+:root{color-scheme:light dark;--paper:#f7f7f2;--ink:#26352d;--muted:#6c7970;--line:#d8ded5;--accent:#426f5b}*{box-sizing:border-box}body{background:var(--paper);color:var(--ink);margin:0;font:15px/1.65 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:24px 18px 50px}h1{font-size:24px;line-height:1.25;margin:5px 0 12px}small,footer{color:var(--muted);font-size:12px}.controls{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}button{background:transparent;color:inherit;border:1px solid var(--line);border-radius:9px;padding:8px 12px;font:inherit;font-size:13px}button:disabled{opacity:.4}button.primary{background:var(--accent);color:white}section{padding:12px 0;border-top:1px solid var(--line)}.head{display:flex;justify-content:space-between;gap:8px}.state{font-size:12px;color:var(--muted)}.state[data-failed=true]{color:#b65d42}.out{min-height:36px}.out p{margin:4px 0;white-space:pre-wrap}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:10px 0 20px}.metrics strong{display:block;font-size:27px;font-weight:550}.metrics small{display:block}.group{padding:12px 14px;border-left:2px solid var(--line);margin-bottom:12px}.note{font-size:13px;min-height:44px}footer{padding-top:12px;border-top:1px solid var(--line)}@media(prefers-color-scheme:dark){:root{--paper:#202823;--ink:#e2e9de;--muted:#a4b2a8;--line:#445249;--accent:#466f59}}</style><main><small>SGR / R20 · 依赖感知监督</small><h1>故障沿依赖停止，而不是沿应用扩散</h1><small>真实 Worker 与 DOM · 合成桥接器 · JS 契约参考实现</small><div class="controls"><button id="start" class="primary">启动五个会话</button><button id="fault" disabled>注入地图写后卡死</button><button id="retry" disabled>尝试未核对重启</button><button id="edit">玩家操作 +1</button><button id="reset">重置</button></div><div class="metrics"><div><small>受隔离域 / 注册域</small><strong id="impact">0 / 3000</strong></div><div><small>玩家独立操作</small><strong id="count">0</strong></div></div><div id="lanes"></div><p id="note" class="note" aria-live="polite">路径规划与区域事件依赖地图；文学与行囊独立。其余 2995 个是无 Worker 的逻辑登记域。</p><footer>地图发生真实 Worker 无限循环后，监督器冻结地图及两个依赖会话，不重放未知写入。重置只清理实验数据；没有真实存档恢复。Rust 尚未编译，监督器为 JS 参考实现。</footer></main><script type="module">
+// Adapter capability negotiation. Unknown additive bits ignored; version exact.
+// Missing profile is never silently accepted. Legacy adapter requires explicit opt-in.
+const FEATURES=Object.freeze({stream:1,boolState:2,rich:4,history:8});
+const PROFILE=Object.freeze({major:1,minor:0,features:15});
+function negotiate(peer,required=7){
+ if(!Number.isInteger(required)||required<0||required>15)throw Error('unknown required feature');
+ if(!peer||peer.major!==PROFILE.major||peer.minor!==PROFILE.minor)throw Error('incompatible profile version');
+ if(!Number.isSafeInteger(peer.features)||peer.features<0||peer.features>0xffffffff)throw Error('invalid features');
+ const common=peer.features&PROFILE.features;
+ if((common&required)!==required)throw Error('missing required capability');
+ return common;
+}
+
+// SGR R10 experimental DOM receiver. No model HTML, CSS, scripts or action eval.
+// A packet is preflighted against a small overlay, then applied synchronously.
+// Unexpected DOM exception is fail-stop: never ACK, discard this projection.
+const tags={Group:'section',Row:'div',Column:'div',Text:'p',Title:'h3',Caption:'small',Quote:'blockquote',Emphasis:'strong',Label:'span',Toggle:'label',Table:'table',TableHead:'tr',TableRow:'tr',TableHeader:'th',TableCell:'td',Chart:'div',Bar:'div',Map:'div',MapPoint:'button',MapRoute:'div',Choice:'div',Option:'button',Range:'label',Stat:'div'};
+const containers=new Set(['Group','Row','Column','Table','TableHead','TableRow','Chart','Map','Choice']);
+const isId=x=>Number.isInteger(x)&&x>0&&x<=0xffffffff;
+const decimal=x=>typeof x==='string'&&/^(0|[1-9]\d{0,19})$/.test(x)&&BigInt(x)<=18446744073709551615n;
+const must=(v,msg='invalid packet')=>{if(!v)throw new Error(msg)};
+
+const richLeaves=new Set(['Bar','MapPoint','MapRoute','Option','Range','Stat']);
+const restricted={TableHead:'Table',TableRow:'Table',TableHeader:'TableHead',TableCell:'TableRow',Bar:'Chart',MapPoint:'Map',MapRoute:'Map',Option:'Choice'};
+const specialized=new Set(['Table','TableHead','TableRow','Chart','Map','Choice']);
+const textOK=x=>typeof x==='string'&&x.length>0&&x.length<=160;
+const finite=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
+function validData(kind,d){
+ if(!richLeaves.has(kind)) return d===undefined||d===null;
+ if(!d||typeof d!=='object'||Array.isArray(d))return false;
+ const keys={Bar:['label','value','max'],MapPoint:['label','note','x','y'],MapRoute:['x1','y1','x2','y2'],Option:['label'],Range:['label','min','max','value'],Stat:['label','value','unit']}[kind];
+ if(Object.keys(d).length!==keys.length||!keys.every(k=>Object.hasOwn(d,k)))return false;
+ switch(kind){
+ case 'Bar':return textOK(d.label)&&finite(d.max,1,1000000)&&finite(d.value,0,d.max);
+ case 'MapPoint':return textOK(d.label)&&textOK(d.note)&&finite(d.x,8,92)&&finite(d.y,8,92);
+ case 'MapRoute':return ['x1','y1','x2','y2'].every(k=>finite(d[k],0,100));
+ case 'Option':return textOK(d.label);
+ case 'Range':return textOK(d.label)&&Number.isInteger(d.min)&&Number.isInteger(d.max)&&finite(d.min,0,1000)&&finite(d.max,d.min+1,1000)&&Number.isInteger(d.value)&&finite(d.value,d.min,d.max);
+ case 'Stat':return textOK(d.label)&&finite(d.value,0,1000000)&&textOK(d.unit);
+ }
+}
+function elText(tag,cls,text){const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;}
+// Per-parent selection index; never scan all sibling elements on input.
+const selectedByParent=new WeakMap();
+function selectLocal(parent,el){
+ const prior=selectedByParent.get(parent);
+ if(prior===el)return;
+ if(prior)prior.setAttribute('aria-pressed','false');
+ el.setAttribute('aria-pressed','true');selectedByParent.set(parent,el);
+}
+function localNote(el,message){const scope=el.closest('[data-sgr-scope]');const note=scope?scope.querySelector('[data-sgr-note]'):el.ownerDocument.querySelector('#local-note');if(note)note.textContent=message;}
+function setupRich(n,p,parent){
+ const e=n.el,d=p.data;
+ if(p.kind==='TableHeader'){e.scope='col';return false;}
+ if(p.kind==='Map'){e.setAttribute('aria-label','示意路线图');return true;}
+ if(p.kind==='Choice'){e.setAttribute('role','group');e.setAttribute('aria-label','本地行动草稿');return true;}
+ if(!richLeaves.has(p.kind))return false;
+ if(p.kind==='Bar'){
+  const top=document.createElement('div');top.className='bar-label';top.append(elText('span','',d.label),elText('span','bar-number',`${d.value}/${d.max}`));
+  const track=document.createElement('div');track.className='bar-track';const fill=document.createElement('div');fill.className='bar-fill';fill.style.width=`${100*d.value/d.max}%`;track.append(fill);e.append(top,track);e.setAttribute('role','img');e.setAttribute('aria-label',`${d.label} ${d.value}/${d.max}`);
+ }else if(p.kind==='MapRoute'){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),line=document.createElementNS(ns,'line');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');for(const k of ['x1','y1','x2','y2'])line.setAttribute(k,String(d[k]));line.setAttribute('vector-effect','non-scaling-stroke');svg.append(line);e.append(svg);
+ }else if(p.kind==='MapPoint'){
+  e.type='button';e.style.left=`${d.x}%`;e.style.top=`${d.y}%`;e.append(elText('i','map-dot',''),elText('span','map-label',d.label));e.setAttribute('aria-pressed','false');e.addEventListener('click',()=>{selectLocal(parent,e);localNote(e,`${d.label} · ${d.note}`);});
+ }else if(p.kind==='Option'){
+  e.type='button';e.textContent=d.label;e.setAttribute('aria-pressed','false');e.addEventListener('click',()=>{selectLocal(parent,e);localNote(e,`行动草稿：${d.label}（未提交剧情）`);});
+ }else if(p.kind==='Range'){
+  const top=document.createElement('div');top.className='range-top';const val=elText('output','range-value',String(d.value));top.append(elText('span','',d.label),val);const input=document.createElement('input');input.type='range';input.min=d.min;input.max=d.max;input.value=d.value;n.initialRange=String(d.value);input.setAttribute('aria-label',d.label);input.addEventListener('input',()=>{val.value=input.value;});e.append(top,input);
+ }else if(p.kind==='Stat'){
+  const value=elText('strong','stat-value',String(d.value));const unit=elText('span','stat-unit',d.unit);const line=document.createElement('div');line.append(value,unit);e.append(elText('small','stat-label',d.label),line);
+ }
+ return true;
+}
+
+class Projection {
+  constructor(root,epoch,edit=()=>{}){must(decimal(epoch)&&epoch!=='0');this.root=root;this.epoch=epoch;this.cursor=0n;this.generations=new Map();this.cells=new Map();this.bindings=new Map();this.edit=edit;this.broken=false;}
+  receive(packet){
+    must(!this.broken,'projection failed');const {stamp}=packet;must(stamp?.epoch===this.epoch&&decimal(stamp.seq),'epoch/stamp');const seq=BigInt(stamp.seq);if(seq<=this.cursor)return 'duplicate';must(seq===this.cursor+1n,'gap');
+    // This adapter covers generation-local trees + local boolean cells only.
+    must(packet.topology===null,'persistent topology adapter not installed');must(Array.isArray(packet.frames)&&Array.isArray(packet.state));
+    // Same-node append-only hot path. Validate the entire packet before writes.
+    // Mixed packets retain the original transactional overlay.
+    if(packet.state.length===0&&packet.frames.length===1){
+      const f=packet.frames[0];
+      if(decimal(f.generation)&&f.generation!=='0'&&Array.isArray(f.patches)&&f.patches.length&&f.patches[0].op==='append'){
+        const id=f.patches[0].id;
+        let same=true,delta='',units=0;
+        for(const p of f.patches){
+          if(p.op!=='append'||p.id!==id){same=false;break;}
+          must(typeof p.text==='string'&&p.text.length>0,'append');
+          units+=p.text.length;must(units<=2000,'append');delta+=p.text;
+        }
+        if(same){
+          const g=this.generations.get(f.generation),n=g?.nodes.get(id);
+          must(g?.status==='active'&&n&&!n.closed&&!containers.has(n.kind)&&n.kind!=='Toggle'&&!richLeaves.has(n.kind)&&n.units+units<=2000,'append');
+          try{n.text.appendData(delta);n.units+=units;this.cursor=seq;return 'applied';}
+          catch(e){this.broken=true;throw e;}
+        }
+      }
+    }
+    const shadows=new Map(),cellChanges=new Map();
+    const shadow=g=>{if(!shadows.has(g)){const old=this.generations.get(g);shadows.set(g,{old,status:old?.status??'active',nodes:new Map(),seen:old?.nodes.size??0,open:old?.open??0});}return shadows.get(g)};
+    const get=(s,id)=>s.nodes.get(id)??s.old?.nodes.get(id);
+    const touch=(s,id)=>{const n=get(s,id);must(n,'unknown node');if(!s.nodes.has(id))s.nodes.set(id,{...n});return s.nodes.get(id)};
+    for(const c of packet.state){must(isId(c.field)&&c.owner==='Player'&&typeof c.value==='boolean'&&decimal(c.version)&&!cellChanges.has(c.field),'unsupported cell');const old=this.cells.get(c.field);must(!old||BigInt(c.version)>BigInt(old.version),'stale cell');cellChanges.set(c.field,c)}
+    for(const f of packet.frames){must(decimal(f.generation)&&f.generation!=='0'&&Array.isArray(f.patches));const s=shadow(f.generation);for(const p of f.patches){must(s.status==='active','terminal generation');if(p.op==='mount'){
+      must(isId(p.id)&&!get(s,p.id)&&Object.hasOwn(tags,p.kind)&&++s.seen<=120,'mount');let depth=1;
+      if(p.parent!==null){must(isId(p.parent));const n=touch(s,p.parent);must(containers.has(n.kind)&&!n.closed,'parent');must(restricted[p.kind]?restricted[p.kind]===n.kind:!specialized.has(n.kind),'typed parent');n.openChildren++;depth=n.depth+1;}else must(!restricted[p.kind],'required parent');must(depth<=10);must(validData(p.kind,p.data),'typed data');
+      if(p.kind==='Toggle'){const b=p.binding;must(b&&isId(b.field)&&typeof b.label==='string'&&b.label.length>0&&b.label.length<=200&&typeof b.value==='boolean'&&decimal(b.version),'binding');}else must(p.binding===null,'binding');
+      s.open++;s.nodes.set(p.id,{kind:p.kind,parent:p.parent,depth,closed:false,openChildren:0,units:0,binding:p.binding});
+    }else if(p.op==='append'){const n=touch(s,p.id);must(!n.closed&&!containers.has(n.kind)&&n.kind!=='Toggle'&&!richLeaves.has(n.kind)&&typeof p.text==='string'&&p.text.length>0&&n.units+p.text.length<=2000,'append');n.units+=p.text.length;
+    }else if(p.op==='close'){const n=touch(s,p.id);must(!n.closed&&n.openChildren===0,'close');n.closed=true;s.open--;if(n.parent!==null)touch(s,n.parent).openChildren--;
+    }else if(p.op==='commit'){must(s.seen>0&&s.open===0,'unfinished');s.status='committed';
+    }else if(p.op==='abort'){s.status='aborted';}else throw new Error('unknown patch');}}
+    try{
+      for(const c of cellChanges.values()){this.cells.set(c.field,c);this.refresh(c.field)}
+      for(const f of packet.frames){let g=this.generations.get(f.generation);if(!g){const el=document.createElement('article');el.dataset.generation=f.generation;this.root.append(el);g={el,nodes:new Map(),status:'active',open:0};this.generations.set(f.generation,g)}
+        for(const p of f.patches){if(p.op==='mount'){
+          const el=document.createElement(tags[p.kind]);el.className='sgr-'+p.kind.toLowerCase();el.dataset.id=String(p.id);const n={...shadows.get(f.generation).nodes.get(p.id),el};
+          if(p.kind==='Toggle'){const b=p.binding;const input=document.createElement('input');input.type='checkbox';input.disabled=true;el.append(input,document.createTextNode(b.label));n.input=input;const old=this.cells.get(b.field);if(!old||BigInt(old.version)<BigInt(b.version))this.cells.set(b.field,{field:b.field,value:b.value,version:b.version});(this.bindings.get(b.field)??this.bindings.set(b.field,new Set()).get(b.field)).add(n);input.addEventListener('change',()=>{const c=this.cells.get(b.field);input.checked=c.value;if(g.status==='committed')this.edit(b.field,c.version,!c.value)});this.refresh(b.field);}
+          else {const handled=setupRich(n,p,p.parent===null?g.el:g.nodes.get(p.parent).el);if(!handled&&!containers.has(p.kind)){n.text=document.createTextNode('');el.append(n.text)}}
+          g.nodes.set(p.id,n);(p.parent===null?g.el:g.nodes.get(p.parent).el).append(el);
+        }else if(p.op==='append'){g.nodes.get(p.id).text.appendData(p.text)}else if(p.op==='commit'){g.status='committed';for(const n of g.nodes.values())if(n.input)n.input.disabled=false;}else if(p.op==='abort'){g.status='aborted';for(const n of g.nodes.values())if(n.binding){const set=this.bindings.get(n.binding.field);set?.delete(n);if(set?.size===0)this.bindings.delete(n.binding.field)}g.nodes.clear();g.el.remove();}}
+      }
+      for(const [id,s] of shadows){const g=this.generations.get(id);g.open=s.open;if(g.status==='aborted')continue;for(const [nid,m] of s.nodes){const n=g.nodes.get(nid);Object.assign(n,{closed:m.closed,openChildren:m.openChildren,units:m.units});}}
+      this.cursor=seq;return 'applied';
+    }catch(e){this.broken=true;throw e}
+  }
+  // Local presentation drafts only; authoritative bound toggles are not archived here.
+  snapshotDrafts(){
+    const drafts=[];
+    for(const [generation,g] of this.generations){
+      must(g.status==='committed','archive requires committed generations');
+      for(const [id,n] of g.nodes){
+        must(!n.binding,'bound state needs host authority');
+        if((n.kind==='Option'||n.kind==='MapPoint')&&n.el.getAttribute('aria-pressed')==='true')drafts.push({generation,id,kind:n.kind});
+        if(n.kind==='Range'&&n.el.querySelector('input').value!==n.initialRange)drafts.push({generation,id,kind:n.kind,value:n.el.querySelector('input').value});
+      }
+    }return drafts;
+  }
+  restoreDrafts(drafts){
+    for(const d of drafts){const g=this.generations.get(d.generation),n=g?.nodes.get(d.id);must(g?.status==='committed'&&n?.kind===d.kind,'draft identity');
+      if(d.kind==='Option'||d.kind==='MapPoint')selectLocal(n.parent===null?g.el:g.nodes.get(n.parent).el,n.el);
+      else if(d.kind==='Range'){const input=n.el.querySelector('input');must(typeof d.value==='string'&&/^[0-9]+$/.test(d.value)&&Number(d.value)>=Number(input.min)&&Number(d.value)<=Number(input.max),'draft value');input.value=d.value;n.el.querySelector('output').value=input.value;}
+      else throw new Error('unsupported draft');
+    }
+  }
+  refresh(field){const c=this.cells.get(field);for(const n of this.bindings.get(field)??[])n.input.checked=c.value;}
+}
+
+// Transport batching only; Rust retains semantic authority. No model JSON parsing here.
+async function feedRecords(chunks,submit,{signal,maxRecords=16,maxBytes=65536}={}){
+  const decoder=new TextDecoder('utf-8',{fatal:true});let tail='',count=0;const enc=new TextEncoder();
+  const check=()=>{if(signal?.aborted)throw new Error('cancelled')};
+  async function dispatch(lines){let batch=[],bytes=0;for(const line of lines){check();if(!line.trim())continue;const n=enc.encode(line).length;if(n>24576)throw new Error('record limit');if(batch.length&&(batch.length>=maxRecords||bytes+n+1>maxBytes)){await submit(batch);count+=batch.length;batch=[];bytes=0;}batch.push(line);bytes+=n+1;}if(batch.length){await submit(batch);count+=batch.length;}}
+  for await(const chunk of chunks){check();if(!(chunk instanceof Uint8Array)||chunk.length>65536)throw new Error('chunk limit');tail+=decoder.decode(chunk,{stream:true});const lines=tail.split('\n');tail=lines.pop();if(enc.encode(tail).length>24576)throw new Error('record limit');await dispatch(lines);}
+  tail+=decoder.decode();await dispatch([tail]);check();return BigInt(count);
+}
+
+// Bounds a stuck next(), not the total lifetime of a long healthy generation.
+// Closing an uncooperative iterator is best effort. Host must also abort real fetch.
+async function* boundedChunks(source,{signal,idleMs=30000}={}){
+ if(!Number.isFinite(idleMs)||idleMs<1||idleMs>300000)throw Error('source idle budget');
+ const it=source[Symbol.asyncIterator]?.()??source[Symbol.iterator]();let done=false;
+ try{for(;;){if(signal?.aborted)throw Error('cancelled');let timer,listener;
+   const alarm=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('source idle deadline')),idleMs);listener=()=>reject(Error('cancelled'));signal?.addEventListener('abort',listener,{once:true});if(signal?.aborted)listener();});
+   let result;try{result=await Promise.race([Promise.resolve().then(()=>it.next()),alarm]);}finally{clearTimeout(timer);signal?.removeEventListener('abort',listener);}
+   if(result.done){done=true;return;}yield result.value;
+ }}finally{if(!done){try{Promise.resolve(it.return?.()).catch(()=>{});}catch{}}}
+}
+
+// Trusted host only. One authoritative session per dedicated Worker.
+// A missing response is an unknown outcome, never permission to replay a write.
+
+const METHODS=['begin','mount','model_record','model_records','append','close','finish','cancel','edit','pull','ack','feedback'];
+const MAX_STRING=32*1024*1024;
+class WorkerBridge {
+  constructor(worker,epoch,{timeoutMs=3000}={}){
+    if(typeof epoch!=='bigint'||epoch<=0n||epoch>18446744073709551615n||!Number.isFinite(timeoutMs)||timeoutMs<10||timeoutMs>60000)throw Error('worker configuration');
+    this.worker=worker;this.epoch=String(epoch);this.timeoutMs=timeoutMs;this.id=0;this.pending=null;this.failed=false;this.onFault=()=>{};this.profileValue=null;
+    worker.onmessage=e=>this.receive(e.data);worker.onerror=e=>{e.preventDefault?.();this.fail(Error('worker crashed'))};worker.onmessageerror=()=>this.fail(Error('worker message error'));
+  }
+  static async open(worker,epoch,fields,values,options={}){
+    let b;const signal=options.signal;const abort=()=>b?.fail(Error('worker init cancelled'));try{b=new WorkerBridge(worker,epoch,options);signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)throw Error('worker init cancelled');const initTimeoutMs=options.initTimeoutMs??15000;if(!Number.isFinite(initTimeoutMs)||initTimeoutMs<10||initTimeoutMs>60000)throw Error('init budget');const raw=JSON.parse(await b.call('init',[fields,values],initTimeoutMs));const common=negotiate(raw,0)&~FEATURES.history; // geometry uses a separate adapter, not this RPC
+      const profile={major:raw.major,minor:raw.minor,features:common};negotiate(profile,options.required??7);b.profileValue=JSON.stringify(profile);return b;
+    }catch(e){if(b)b.fail(e);else try{worker.terminate()}catch{}throw e;}finally{signal?.removeEventListener('abort',abort);}
+  }
+  profile(){if(this.failed||!this.profileValue)throw Error('worker unavailable');return this.profileValue;}
+  fail(error){if(this.failed)return;this.failed=true;const p=this.pending;this.pending=null;if(p){clearTimeout(p.timer);p.reject(error)}try{this.worker.terminate()}catch{}try{this.onFault(error)}catch{} }
+  dispose(){this.fail(Error('worker disposed'));}
+  receive(m){if(this.failed)return;const p=this.pending;
+    if(!p||!m||m.epoch!==this.epoch||m.id!==p.id||typeof m.ok!=='boolean'||(m.ok&&!Object.hasOwn(m,'value'))||(!m.ok&&typeof m.error!=='string')){this.fail(Error('invalid worker receipt'));return;}
+    if(!m.ok){this.fail(Error('worker command outcome unknown: '+m.error.slice(0,200)));return;}
+    const v=m.value;if((p.method==='begin'&&(typeof v!=='bigint'||v<=0n||v>18446744073709551615n))||(['ack','feedback'].includes(p.method)?v!==undefined:p.method!=='begin'&&(typeof v!=='string'||v.length>MAX_STRING))){this.fail(Error('invalid worker result'));return;}
+    clearTimeout(p.timer);this.pending=null;p.resolve(v);
+  }
+  call(method,args,deadline=this.timeoutMs){if(this.failed)return Promise.reject(Error('worker quarantined'));if(this.pending)return Promise.reject(Error('worker busy'));if(this.id===Number.MAX_SAFE_INTEGER){this.fail(Error('request id exhausted'));return Promise.reject(Error('request id exhausted'));}
+    const id=++this.id;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>this.fail(Error('worker deadline: outcome unknown')),deadline);this.pending={id,method,resolve,reject,timer};try{this.worker.postMessage({epoch:this.epoch,id,method,args})}catch(e){this.fail(e)}});
+  }
+}
+for(const method of METHODS)Object.defineProperty(WorkerBridge.prototype,method,{value:function(...args){return this.call(method,args)}});
+
+
+
+
+// Shared admission budget. Bounds accepted task count, NOT CPU time or heap bytes.
+// Shrinking never revokes accepted work. New work waits for outstanding permits to drain.
+class TaskBudget {
+  #used=0; #ordinary=0; #capacity; #reserve;
+  constructor(capacity=128,reserve=8){this.resize(capacity,reserve)}
+  resize(capacity,reserve){if(!Number.isInteger(capacity)||capacity<2||capacity>4096||!Number.isInteger(reserve)||reserve<1||reserve>=capacity)throw Error('shared budget');this.#capacity=capacity;this.#reserve=reserve;}
+  get stats(){return {used:this.#used,ordinary:this.#ordinary,capacity:this.#capacity,reserve:this.#reserve}}
+  acquire(control=false){if(this.#used>=this.#capacity||(!control&&this.#ordinary>=this.#capacity-this.#reserve))return null;this.#used++;if(!control)this.#ordinary++;let released=false;return ()=>{if(released)return;released=true;this.#used--;if(!control)this.#ordinary--;};}
+}
+const DEFAULT_TASK_BUDGET=new TaskBudget();
+// Single ordered session. Async bridge supports a dedicated Worker; synchronous
+// bridges remain usable for tests/legacy embedding but cannot isolate a hang.
+class Host {
+  constructor(bridge,root,epoch,{required=FEATURES.stream|FEATURES.boolState|FEATURES.rich,maxSteps=120,timeoutMs=10000,maxQueue=32,sourceIdleMs=30000,sharedBudget=DEFAULT_TASK_BUDGET}={}){
+    if(!Number.isInteger(maxSteps)||maxSteps<1||maxSteps>10000||!Number.isFinite(timeoutMs)||timeoutMs<=0||!Number.isInteger(maxQueue)||maxQueue<2||maxQueue>256||!Number.isFinite(sourceIdleMs)||sourceIdleMs<1||sourceIdleMs>300000)throw Error('host budget');
+    if(sharedBudget!==null&&!(sharedBudget instanceof TaskBudget))throw Error('shared budget adapter');this.sharedBudget=sharedBudget;this.admissionGuard=null;
+    this.capabilities=negotiate(JSON.parse(bridge.profile()),required);this.bridge=bridge;this.epoch=BigInt(epoch);this.maxSteps=maxSteps;this.timeoutMs=timeoutMs;this.maxQueue=maxQueue;this.sourceIdleMs=sourceIdleMs;this.failed=false;this.onError=console.error;this.tail=Promise.resolve();this.queued=0;
+    if('onFault' in bridge)bridge.onFault=e=>this.quarantine(e);
+    this.p=new Projection(root,String(epoch),(field,version,value)=>{this.invoke(()=>bridge.edit(field,BigInt(version),value),{control:true}).catch(e=>this.report(e))});
+  }
+  report(e){try{this.onError(e)}catch{}}
+  assertLive(){if(this.failed)throw Error('session quarantined');if(this.admissionGuard&&!this.admissionGuard()){const e=Error('stale host lease');this.quarantine(e);throw e;}}
+  quarantine(e){if(this.failed)return;this.failed=true;this.p.root.inert=true;this.bridge.dispose?.();this.report(e);}
+  budget(){return {steps:0,deadline:performance.now()+this.timeoutMs};}
+  check(b,signal){this.assertLive();if(signal?.aborted)throw Error('cancelled');if(++b.steps>this.maxSteps||performance.now()>b.deadline)throw Error('retry budget exhausted');}
+  wait(){return new Promise(resolve=>setTimeout(resolve,16));}
+  // Reserve one admission slot for player control/cancellation. FIFO within accepted work.
+  turn(fn,{control=false}={}){try{this.assertLive()}catch(e){return Promise.reject(e)}if(this.queued>=this.maxQueue-(control?0:1))return Promise.reject(Error('host queue full'));
+    const release=this.sharedBudget?.acquire(control);if(this.sharedBudget&&!release)return Promise.reject(Error('shared queue full'));
+    this.queued++;const next=this.tail.then(()=>{this.assertLive();return fn()});this.tail=next.catch(()=>{});return next.finally(()=>{this.queued--;release?.()});}
+  async _drain(){this.assertLive();try{
+    const b=JSON.parse(await this.bridge.pull(this.epoch,this.p.cursor));this.assertLive();const start=performance.now();
+    if(!Array.isArray(b.packets)||b.packets.length>64||b.latest?.epoch!==String(this.epoch)||typeof b.latest.seq!=='string'||!/^\d{1,20}$/.test(b.latest.seq))throw Error('invalid pull receipt');
+    const latest=BigInt(b.latest.seq);if(latest<this.p.cursor||latest>18446744073709551615n)throw Error('invalid journal head');
+    for(const p of b.packets){if(BigInt(p.stamp.seq)>latest)throw Error('packet ahead of head');this.p.receive(p);}
+    const elapsed=Math.min(4294967295,Math.round((performance.now()-start)*1000));
+    if(b.packets.length)await this.bridge.ack(this.epoch,this.p.cursor);
+    await this.bridge.feedback(elapsed,globalThis.navigator?.scheduling?.isInputPending?.()??false,this.p.cursor<latest);this.assertLive();return this.p.cursor<latest;
+  }catch(e){this.quarantine(e);throw e;}}
+  drain(){return this.turn(()=>this._drain());}
+  async _flush(b){try{for(;;){this.check(b);if(!await this._drain())return;await this.wait();}}catch(e){this.quarantine(e);throw e;}}
+  flush(b=this.budget()){return this.turn(()=>this._flush(b));}
+  async invoke(fn,{signal,control=false}={}){const b=this.budget();for(;;){const r=await this.turn(async()=>{this.check(b,signal);let r;try{r=JSON.parse(await fn());this.assertLive();if(typeof r.ok!=='boolean'||typeof r.pressure!=='boolean'||(r.ok&&r.pressure))throw Error('invalid command receipt');}catch(e){this.quarantine(e);throw e;}await this._flush(b);return r;},{control});if(r.ok)return r;if(!r.pressure)throw Error(r.error);await this.wait();}}
+  async submitRecords(g,lines,signal){let offset=0;const b=this.budget();while(offset<lines.length){const r=await this.turn(async()=>{this.check(b,signal);let r;try{r=JSON.parse(await this.bridge.model_records(g,lines.slice(offset).join('\n')));this.assertLive();const n=r.accepted;if(!Number.isInteger(n)||n<0||n>lines.length-offset||typeof r.ok!=='boolean'||typeof r.pressure!=='boolean'||(r.ok&&(r.pressure||n!==lines.length-offset))||(!r.ok&&n===lines.length-offset))throw Error('invalid batch receipt');offset+=n;}catch(e){this.quarantine(e);throw e;}await this._flush(b);return r;});if(r.ok)return;if(!r.pressure)throw Error(r.error);await this.wait();}}
+  async begin(reads=[],grants=[],signal){return this.turn(async()=>{if(signal?.aborted)throw Error('cancelled');try{const g=await this.bridge.begin(Uint32Array.from(reads),Uint32Array.from(grants));this.assertLive();return g;}catch(e){this.quarantine(e);throw e;}});}
+  async runModel(chunks,{reads=[],signal}={}){this.assertLive();if(signal?.aborted)throw Error('cancelled');const g=await this.begin(reads,[],signal);
+    try{const seq=await feedRecords(boundedChunks(chunks,{signal,idleMs:this.sourceIdleMs}),lines=>this.submitRecords(g,lines,signal),{signal});await this.invoke(()=>this.bridge.finish(g,seq),{signal});return g;}
+    catch(e){if(!this.failed){try{await this.invoke(()=>this.bridge.cancel(g),{control:true})}catch(cancelError){this.quarantine(cancelError)}}throw e;}
+  }
+}
+
+
+// R20 EXPERIMENT ONLY: executable reference for the Rust supervision contract.
+// Not a durable transaction authority, not a production fallback for Rust.
+class ScopeSupervisor {
+  constructor(){this.nodes=new Map();this.plans=new WeakMap()}
+  register(id,deps=[],revision=0n){if(this.nodes.has(id)||new Set(deps).size!==deps.length)throw Error('duplicate');if(!Number.isInteger(id)||id<1||id>0xffffffff||this.nodes.size>=4096||deps.length>32)throw Error('limit');if(typeof revision!=='bigint'||revision<0n||revision>18446744073709551615n)throw Error('revision');for(const d of deps)if(this.nodes.get(d)?.status!=='live')throw Error('dependency');const n={epoch:1n,status:'live',deps:[...deps],children:new Set(),pending:new Set(),next:0n,revision};this.nodes.set(id,n);for(const d of deps)this.nodes.get(d).children.add(id);return this.lease(id)}
+  lease(id){const n=this.nodes.get(id);if(!n)throw Error('unknown');return Object.freeze({domain:id,epoch:n.epoch})}
+  live(l){const n=this.nodes.get(l.domain);return !!n&&n.epoch===l.epoch&&n.status==='live'}
+  assert(l){if(!this.live(l))throw Error('stale');return this.nodes.get(l.domain)}
+  admit(l){const n=this.assert(l);if(n.pending.size>=64||n.next===18446744073709551615n)throw Error('limit');const number=++n.next;n.pending.add(number);return Object.freeze({lease:l,number})}
+  settle(op,outcome){const n=this.assert(op.lease);if(!validOutcome(outcome))throw Error('evidence');if(!n.pending.delete(op.number))throw Error('unknown');if(outcome.committed!==undefined&&outcome.committed>n.revision)n.revision=outcome.committed}
+  fault(l){this.assert(l);const queue=[l.domain],seen=new Set(queue),affected=[];let edges=0;for(let i=0;i<queue.length;i++){const id=queue[i],n=this.nodes.get(id);if(n.status!=='live')continue;n.status=id===l.domain?'faulted':'blocked';affected.push(this.lease(id));for(const child of n.children){edges++;if(!seen.has(child)){seen.add(child);queue.push(child)}}}return {affected,visited:queue.length,edges}}
+  // Opaque, one-use plans belong to this supervisor. Candidate metadata is trusted host input.
+  #fence(id){const n=this.nodes.get(id);if(!n||n.status!=='live')throw Error('stale');if(n.pending.size)throw Error('pending');return {domain:id,epoch:n.epoch,revision:n.revision,next:n.next}}
+  #snapshot(root,bound){this.assert(root);if(!Number.isInteger(bound)||bound<1||bound>4096)throw Error('limit');const seen=new Set([root.domain]),q=[root.domain];for(let i=0;i<q.length;i++)for(const child of this.nodes.get(q[i]).children)if(!seen.has(child)){seen.add(child);if(seen.size>bound)throw Error('impact');q.push(child)}const members=new Map(),upstream=new Map();for(const id of [...seen].sort((a,b)=>a-b)){members.set(id,this.#fence(id));for(const d of this.nodes.get(id).deps)if(!seen.has(d))upstream.set(d,this.#fence(d))}return {members,upstream}}
+  prepareChange(root,bound){const snap=this.#snapshot(root,bound),token=Object.freeze({members:Object.freeze([...snap.members.values()].map(f=>Object.freeze({domain:f.domain,epoch:f.epoch})))});this.plans.set(token,{root:Object.freeze({...root}),bound,...snap});return token}
+  commitChange(token,candidates){const plan=this.plans.get(token);if(!plan)throw Error('unknown plan');this.plans.delete(token);const now=this.#snapshot(plan.root,plan.bound);const same=(a,b)=>a.size===b.size&&[...a].every(([id,f])=>{const n=b.get(id);return n&&n.epoch===f.epoch&&n.revision===f.revision&&n.next===f.next});if(!same(plan.members,now.members)||!same(plan.upstream,now.upstream))throw Error('changed');if(!(candidates instanceof Map)||candidates.size!==plan.members.size)throw Error('evidence');const next=[];for(const [id,f] of plan.members){const c=candidates.get(id);if(!c||c.restoredRevision!==f.revision)throw Error('evidence');negotiate(c.peer,c.required);if(f.epoch===18446744073709551615n)throw Error('exhausted');next.push(Object.freeze({domain:id,epoch:f.epoch+1n}))}for(const l of next)this.nodes.get(l.domain).epoch=l.epoch;return next}
+  pending(l){const n=this.nodes.get(l.domain);if(!n||n.epoch!==l.epoch)throw Error('stale');return [...n.pending]}
+  reopen(l,revision,outcomes){const n=this.nodes.get(l.domain);if(!n||n.epoch!==l.epoch||n.status==='live')throw Error('stale');if(n.deps.some(d=>this.nodes.get(d).status!=='live'))throw Error('dependency');if(!(outcomes instanceof Map)||outcomes.size!==n.pending.size||[...n.pending].some(o=>!outcomes.has(o)))throw Error('pending');if(typeof revision!=='bigint'||revision<n.revision||revision>18446744073709551615n||[...outcomes.values()].some(o=>!validOutcome(o)||(o.committed!==undefined&&o.committed>revision)))throw Error('evidence');if(n.epoch===18446744073709551615n)throw Error('exhausted');n.epoch++;n.status='live';n.revision=revision;n.pending.clear();return this.lease(l.domain)}
+}
+function validOutcome(o){return !!o&&typeof o==='object'&&(o.notApplied===true&&o.committed===undefined||o.notApplied===undefined&&typeof o.committed==='bigint'&&o.committed>=0n&&o.committed<=18446744073709551615n)}
+// Adapter for real R19 Host instances. Scope decisions happen before any callbacks.
+// Explicitly attach after Worker/Host creation; no automatic restart or write replay.
+class ScopeGroup {
+  constructor(supervisor){this.supervisor=supervisor;this.hosts=new Map()}
+  attach(l,host){if(!this.supervisor.live(l)||host.failed)throw Error('attach');const old=this.hosts.get(l.domain);if(old){if(this.supervisor.live(old.lease))throw Error('attach');this.hosts.delete(l.domain);old.host.quarantine(Error('stale host lease'))}host.admissionGuard=()=>this.supervisor.live(l);this.hosts.set(l.domain,{lease:l,host});const report=host.onError;host.onError=e=>{if(host.failed&&this.supervisor.live(l))this.isolate(l,e);try{report(e)}catch{}}}
+  isolate(l,error){const impact=this.supervisor.fault(l);for(const a of impact.affected){const entry=this.hosts.get(a.domain);if(entry?.lease.epoch===a.epoch){this.hosts.delete(a.domain);entry.host.quarantine(Error(a.domain===l.domain?'scope fault: '+error.message:'dependency unavailable: '+l.domain))}}return impact}
+}
+
+const source="// Shared RPC endpoint. Production injects only the actual Rust constructor.\nfunction installEndpoint(scope,createBridge){\n const allowed=new Set(['begin','mount','model_record','model_records','append','close','finish','cancel','edit','pull','ack','feedback']);\n let bridge,epoch,last=0,busy=false,poisoned=false;\n scope.onmessage=async ({data:m})=>{\n  if(poisoned)return;\n  if(busy||!m||!Number.isSafeInteger(m.id)||m.id!==last+1||typeof m.epoch!=='string'||!/^[1-9]\\d{0,19}$/.test(m.epoch)||BigInt(m.epoch)>18446744073709551615n||!Array.isArray(m.args)||m.args.length>8||(epoch&&m.epoch!==epoch)){poisoned=true;scope.close();return;}\n  busy=true;last=m.id;epoch=m.epoch;\n  try{let value;if(m.method==='init'&&!bridge){const [fields,values]=m.args;if(m.args.length!==2||!(fields instanceof Uint32Array)||!(values instanceof Uint8Array)||fields.length>256||fields.length!==values.length)throw Error('invalid init');bridge=await createBridge(BigInt(epoch),fields,values);value=bridge.profile();}\n    else{if(!bridge||!allowed.has(m.method))throw Error('invalid method');value=bridge[m.method](...m.args);}\n    if(typeof value==='string'&&value.length>32*1024*1024)throw Error('response limit');\n    scope.postMessage({epoch,id:m.id,ok:true,value});\n  }catch(e){poisoned=true;scope.postMessage({epoch,id:m.id,ok:false,error:String(e).slice(0,200)});}\n  finally{busy=false;}\n };\n}\n\n// TEST ONLY. Synthetic bridge with actual worker execution, no Rust semantics.\nfunction makeFixture(epoch){\n let seq=0n,gen=0n,packets=[],active=new Set();const stamp=()=>({epoch:String(epoch),seq:String(seq)});\n const emit=(g,patches)=>{seq++;packets.push({stamp:stamp(),frames:[{generation:String(g),patches}],state:[],dirtyViews:[],dirtyNodes:[],topology:null});};\n const ok=()=>JSON.stringify({ok:true,pressure:false,latest:stamp()});\n return {\n  profile:()=>JSON.stringify({major:1,minor:0,features:15}),\n  begin(){gen++;active.add(gen);return gen;},\n  model_records(g,lines){const records=lines.split('\\n').map(JSON.parse);for(const r of records){if(r.fault==='hang'){while(true){/* deliberate infinite computation in isolated test Worker */}}if(r.fault==='close'){self.close();return;}if(r.fault==='throw')throw Error('injected failure');if(r.fault==='bad-reply')return '{';if(r.fault==='gap'){seq++;}if(r.fault==='after-write'){emit(g,r.patches);while(true){}}if(!active.has(g))throw Error('generation');emit(g,r.patches);}return JSON.stringify({ok:true,pressure:false,accepted:records.length});},\n  finish(g){active.delete(g);emit(g,[{op:'commit'}]);return ok();},cancel(g){active.delete(g);emit(g,[{op:'abort'}]);return ok();},\n  pull(e,after){return JSON.stringify({packets:packets.filter(p=>BigInt(p.stamp.seq)>after),latest:stamp()});},ack(e,n){packets=packets.filter(p=>BigInt(p.stamp.seq)>n);},feedback(){},\n };\n}\n\ninstallEndpoint(self,makeFixture);";const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+const desc=[['文学正文',[],['黄昏时他抵达了渡口。','水声从桥下传来。','一盏灯亮在岸边。','他在石阶上坐下。','远处有人唱起了歌。']],['地图信息',[],['河道向东。','北岸有旧桥。','两处渡船停泊。','路径正在补全。','地图记录完成。']],['路径规划',[2],['起点：渡口。','沿河北行。','穿过石桥。','绕开泥泞路段。','路径规划完成。']],['区域事件',[2],['码头人烟稀少。','北岸有灯火。','渔人正在收网。','有人等船。','区域记录完成。']],['行囊记录',[],['干粮两份。','水壶一只。','铜钱二十枚。','一件半干的斗篷。','行囊核对完成。']]];
+const $=s=>document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),record=patches=>JSON.stringify({patches});let supervisor,group,leases=[],entries=[],epoch=0n,run=0,count=0;
+function reset(){run++;for(const e of entries)e?.b.dispose();entries=[];supervisor=new ScopeSupervisor();group=new ScopeGroup(supervisor);leases=desc.map((d,i)=>supervisor.register(i+1,d[1]));for(let i=6;i<=3000;i++)supervisor.register(i);$('#lanes').replaceChildren();for(const d of desc){const s=document.createElement('section');s.innerHTML='<div class="head"><strong></strong><span class="state">待启动</span></div><small class="deps"></small><div class="out"></div>';s.querySelector('strong').textContent=d[0];s.querySelector('.deps').textContent=d[1].length?'依赖地图信息':'独立会话';$('#lanes').append(s)}$('#start').disabled=false;$('#fault').disabled=$('#retry').disabled=true;$('#impact').textContent='0 / 3000';$('#count').textContent=String(count=0);$('#note').textContent='路径规划与区域事件依赖地图；文学与行囊独立。其余 2995 个是无 Worker 的逻辑登记域。';}
+function update(){const n=leases.filter(l=>!supervisor.live(l)).length;$('#impact').textContent=n+' / 3000';if(n){$('#note').textContent='仅冻结地图及其依赖；未知写入等待唯一权威核对。';$('#retry').disabled=false;}}
+async function lane(i,token){const el=$('#lanes').children[i],state=el.querySelector('.state'),l=leases[i];let b,h;try{b=await WorkerBridge.open(new Worker(url),++epoch,new Uint32Array(),new Uint8Array(),{timeoutMs:350});if(token!==run){b.dispose();return}h=new Host(b,el.querySelector('.out'),BigInt(b.epoch));const e=entries[i]={b,h,fault:false};h.onError=err=>{if(token!==run)return;state.dataset.failed='true';state.textContent='已隔离';update()};group.attach(l,h);const g=await h.begin();await h.submitRecords(g,[record([{op:'mount',id:1,parent:null,kind:'Text',binding:null}])]);state.textContent='生成中';for(const t of desc[i][2]){await wait(500);if(token!==run||!supervisor.live(l))return;let op;if(e.fault){op=supervisor.admit(l);await h.submitRecords(g,[JSON.stringify({fault:'after-write',patches:[{op:'append',id:1,text:t}]})]);supervisor.settle(op,{committed:1n})}else await h.submitRecords(g,[record([{op:'append',id:1,text:t}])]);}await h.submitRecords(g,[record([{op:'close',id:1}])]);await h.invoke(()=>b.finish(g,0n));if(supervisor.live(l))state.textContent='已完成';}catch(err){if(token===run){if(supervisor.live(l)){group.isolate(l,err)}if(b&&!b.failed){if(h)h.quarantine(err);else b.dispose()}state.dataset.failed='true';state.textContent='已隔离';update();}}}
+$('#start').onclick=()=>{$('#start').disabled=true;const token=run;for(let i=0;i<5;i++)lane(i,token);const poll=setInterval(()=>{if(token!==run){clearInterval(poll);return}if([...document.querySelectorAll('.state')].every(s=>s.textContent==='生成中')){$('#fault').disabled=false;clearInterval(poll)}},20);setTimeout(()=>clearInterval(poll),5000)};
+$('#fault').onclick=()=>{if(entries[1]&&supervisor.live(leases[1])){entries[1].fault=true;$('#fault').disabled=true}};$('#retry').onclick=()=>{try{supervisor.reopen(leases[1],0n,new Map());$('#note').textContent='错误：不应通过'}catch(e){$('#note').textContent='拒绝未核对重启：'+(e.message==='pending'?'存在结果未知的写入，须先核对。':e.message)}};$('#edit').onclick=()=>$('#count').textContent=String(++count);$('#reset').onclick=reset;reset();window.__r20={get supervisor(){return supervisor},get leases(){return leases},get entries(){return entries}};window.addEventListener('pagehide',()=>{for(const e of entries)e?.b.dispose();URL.revokeObjectURL(url)});
+</script></html>

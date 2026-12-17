@@ -1,0 +1,108 @@
+@layer foundation, components, layout, reading, product, selection, dock, skin;
+@layer foundation {
+:root{
+  --paper-rgb: 246,244,239;
+  --surface-rgb: 255,253,249;
+  --ink-rgb: 43,40,37;
+  --muted-rgb: 122,113,102;
+  --line-rgb: 228,222,211;
+  --accent-rgb: 154,75,39;
+  --red-rgb: 184,36,49;
+  --shade-rgb: 22,24,27;
+  --hi-rgb: 255,255,255;
+  --green-rgb: 55,122,101;
+  --green-deep: #286c54;
+  --corner-control:12px;--corner-card:18px;--corner-sheet:26px;
+  --soft: rgba(var(--accent-rgb),.08);
+  --stroke: #182a5017;
+  --cg-ink: rgb(var(--ink-rgb));
+  --cg-muted: rgb(var(--muted-rgb));
+  --cg-surface: rgb(var(--surface-rgb));
+  --cg-bg: rgb(var(--paper-rgb));
+  --cg-bg2: #efece4;
+  --cg-line: rgb(var(--line-rgb));
+  --cg-line2: #d8d0c2;
+  --cg-ink2: #4a443d;
+  --cg-seal: rgb(var(--accent-rgb));
+  --cg-surface2: #f4f1ea;
+  --sans: system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  --serif-reading:"Noto Serif SC","Songti SC","Noto Serif CJK SC",SimSun,serif;
+  --num:"Noto Sans SC",ui-sans-serif,system-ui,sans-serif;
+  /* 单一语义字号刻度（排版规范表）：其余旧刻度只许别名指向这里 */
+  --t-display:26px;--t-display-lh:1.25;
+  --t-title:20px;--t-title-lh:1.35;
+  --t-head:17px;--t-head-lh:1.4;
+  --t-body:15px;--t-body-lh:1.6;
+  --t-reading:16px;--t-reading-lh:1.8;/* 阅读默认档，用户偏好走 --reading-size/--reading-leading */
+  --t-sub:13px;--t-sub-lh:1.55;
+  --t-cap:12px;--t-cap-lh:1.5;
+  --t-mini:11px;--t-mini-lh:1.4;
+  /* 字距刻度：正文 0，标签/眉题才放宽；标题收紧。旧散值只许别名到这里 */
+  --track-tight:-.01em;--track-normal:0;--track-wide:.04em;--track-label:.08em;--track-eyebrow:.12em;
+  --weight-regular:400;--weight-medium:500;--weight-semibold:600;
+  /* GenUI 语义排版令牌：模型可选语义字号/字重，具体刻度由宿主和阅读偏好统一。
+     原语 CSS 不再写死排版数值；阅读偏好只影响 reading 档，不放大控件文字。 */
+  --g-font:var(--sans);
+  --g-title-size:max(var(--t-title),calc(var(--reading-size,var(--t-reading)) + 4px));--g-title-lh:var(--t-title-lh);--g-title-weight:var(--weight-semibold);
+  --g-head-size:max(var(--t-head),calc(var(--reading-size,var(--t-reading)) + 1px));--g-head-lh:var(--t-head-lh);--g-head-weight:var(--weight-semibold);
+  --g-subhead-size:max(var(--t-body),var(--reading-size,var(--t-reading)));--g-subhead-lh:1.45;--g-subhead-weight:var(--weight-semibold);
+  --g-text-size:var(--reading-size,var(--t-reading));--g-text-lh:var(--reading-leading,var(--t-reading-lh));
+  --g-text-small:max(var(--t-sub),calc(var(--g-text-size) - 2px));--g-text-lead:calc(var(--g-text-size) + 2px);
+  --g-value-normal:max(var(--g-value-size),var(--g-text-size));--g-value-focus:max(var(--g-head-size),calc(var(--g-text-size) + 6px));
+  --g-caption-size:var(--t-sub);--g-caption-lh:1.5;
+  --g-label-size:var(--t-sub);--g-label-lh:1.5;--g-label-weight:var(--weight-medium);
+  --g-value-size:var(--t-body);--g-value-lh:1.45;--g-value-weight:var(--weight-semibold);
+  --g-control-size:var(--t-body);--g-control-lh:1.5;--g-control-weight:var(--weight-medium);
+  --g-table-size:var(--t-sub);--g-table-lh:1.55;
+  --g-measure:42rem;--para-gap:.65em;--g-paragraph-gap:var(--para-gap);
+  /* 长列表离屏跳过渲染的占位高度：浏览器记住真实高度后以 auto 为准。 */
+  --list-row-intrinsic:4.5rem;--list-card-intrinsic:9rem;--g-list-row-intrinsic:3rem;
+  /* 动效单一源头（2026-12-15 收敛）：时长+缓动只在这里定义，
+     styles.css/mist.css 的旧名只许别名指向这里，不再各自定义。
+     弹簧为阻尼振子采样 linear()：press ζ.62 过冲 8%（缩放语境≈.2%）、
+     pop ζ.55 过冲 13%、sheet ζ.86 近临界无跳、gentle ζ.78 过冲 2%。
+     时长与曲线成对：改时长等于改弹簧刚度，不许拆开乱配。 */
+  --ease-out:cubic-bezier(0.23,1,0.32,1);
+  --ease-in-out:cubic-bezier(0.77,0,0.175,1);
+  --ease-drawer:cubic-bezier(0.32,0.72,0,1);
+  --spring-press:linear(0,0.088,0.285,0.51,0.716,0.877,0.988,1.052,1.08,1.082,1.071,1.053,1.034,1.018,1.006,0.999,0.994,0.993,0.993,0.995,0.996,0.998,0.999,1,1);
+  --spring-pop:linear(0,0.112,0.355,0.623,0.851,1.009,1.096,1.126,1.117,1.088,1.054,1.024,1.002,0.989,0.984,0.985,0.988,0.992,0.996,0.999,1.001,1.002,1.002,1.002,1);
+  --spring-sheet:linear(0,0.046,0.153,0.284,0.418,0.543,0.652,0.742,0.815,0.871,0.914,0.945,0.967,0.983,0.993,0.999,1.002,1.004,1.005,1.005,1.004,1.004,1.003,1.003,1);
+  --spring-gentle:linear(0,0.056,0.184,0.34,0.495,0.634,0.749,0.84,0.907,0.955,0.986,1.005,1.015,1.019,1.02,1.018,1.015,1.012,1.009,1.006,1.004,1.003,1.001,1.001,1);
+  --dur-press:90ms;--dur-release:430ms;--dur-pop:570ms;--dur-menu:250ms;--dur-modal:450ms;--dur-sheet:450ms;--dur-gentle:550ms;
+  --paper: var(--cg-bg);
+  --ink: var(--cg-ink);
+  --accent: var(--cg-seal);
+  --surface: var(--cg-surface);
+  --muted: var(--cg-muted);
+  --line: var(--cg-line);
+  --faint: #8a7f70;
+  --text-2: #4a443d;
+  --ink-2: #3d3833;
+  --universal-paper: var(--paper);
+  --universal-surface: var(--surface);
+  --universal-ink: var(--ink);
+  --universal-muted: var(--muted);
+  --universal-accent: var(--accent);
+}
+body{margin:0}
+.start-view,.start-view *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.start-view{display:flex;flex-direction:column;width:100%;height:100dvh;min-height:0;overflow:auto;font-family:var(--sans);color:var(--ink);background:var(--paper)}
+.start-view>*{flex-shrink:0}
+.start-view[aria-busy=true]{pointer-events:none;cursor:progress}
+.start-view[aria-busy=true]::before{position:absolute;top:0;content:"";height:2px;width:100%;background:var(--accent);transform-origin:left;animation:launch 1s ease-out}
+@keyframes launch{from{transform:scaleX(.05)}to{transform:scaleX(1)}}
+.launch-retry{position:fixed;inset:12% 10% auto;padding:15px;background:white;border:1px solid var(--stroke);border-radius:15px}
+/* 语义排版类：新界面只许用这组，不再写死字号/行高/字距 */
+.t-display{font-size:var(--t-display);line-height:var(--t-display-lh);letter-spacing:var(--track-tight);font-weight:var(--weight-semibold)}
+.t-title{font-size:var(--t-title);line-height:var(--t-title-lh);letter-spacing:var(--track-tight);font-weight:var(--weight-semibold)}
+.t-head{font-size:var(--t-head);line-height:var(--t-head-lh);font-weight:var(--weight-medium)}
+.t-body{font-size:var(--t-body);line-height:var(--t-body-lh)}
+.t-reading{font-size:var(--reading-size,var(--t-reading));line-height:var(--reading-leading,var(--t-reading-lh))}
+.t-sub{font-size:var(--t-sub);line-height:var(--t-sub-lh);color:var(--muted)}
+.t-cap{font-size:var(--t-cap);line-height:var(--t-cap-lh);color:var(--muted)}
+.t-mini{font-size:var(--t-mini);line-height:var(--t-mini-lh);color:var(--muted)}
+.t-eyebrow{font-size:var(--t-cap);line-height:var(--t-cap-lh);letter-spacing:var(--track-eyebrow);color:var(--muted)}
+.t-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+body{text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;font-kerning:normal}
+}

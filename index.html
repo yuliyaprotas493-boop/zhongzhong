@@ -3,11 +3,168 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#f4f1e9" />
+    <meta name="theme-color" content="#f6f4ef" />
+    <style>html{background:#f6f4ef}body{margin:0}#app{min-height:100dvh}@keyframes zz-boot-pulse{0%,100%{opacity:.25}50%{opacity:1}}</style>
     <title>种种</title>
   </head>
   <body>
     <div id="app"></div>
+    <script>
+      // 启动看门狗：入口 chunk 本身 404/挂起时，chunk 内的重试代码永远执行不到，
+      // 只能靠这段内联脚本。慢网/VPN 下关键 chunk 下一分钟很正常，旧版 12 秒判
+      // 失败是误判根源。现在：#app 外骨架报真实阶段+已等待秒数（不编假百分比），
+      // 入口没执行就自动穿透缓存重试（限 2 次），等满 75 秒且 15 秒无资源进度
+      // （或入口明确报错）才判失败，并说清卡在哪个阶段/文件。
+      // 数值与 src/bootResilience.ts 镜像，tests/boot-watchdog.mjs 核对一致。
+      (function () {
+        var FAIL_MS = 75000, RETRY_AT = [18000, 40000], STALE_MS = 10000, NO_PROGRESS_MS = 15000;
+        var LABELS = { entry: '正在载入界面程序', checking: '正在确认你的存档', home: '正在载入界面', runtime: '正在载入书写模块', mounted: '载入完成' };
+        var startedAt = Date.now(), retries = 0, lastRetryAt = 0, entryErrored = false, failedFile = '', lastProgressAt = 0, stopped = false;
+        var boot = window.__zzBoot = window.__zzBoot || {};
+        boot.startedAt = startedAt;
+
+        // 条件预载：老用户（有存档键）预载书写模块链，新用户预载首页链，
+        // 与入口 chunk 并行下载，消掉串行瀑布。清单由构建插件注入，不写死 hash；
+        // engine/genres 不预载，挂载后 idle 再下，不抢首屏带宽。
+        try {
+          var chunks = window.__zzBootChunks || {};
+          var hasSave = ['wanshi.save.v1', 'wanshi.saves.v1', 'wanshi.settings.v1', 'wanshi.apis.v1']
+            .some(function (k) { return !!localStorage.getItem(k); });
+          ((hasSave ? chunks.runtime : chunks.home) || []).forEach(function (href) {
+            var link = document.createElement('link');
+            if (/\.css($|\?)/.test(href)) { link.rel = 'preload'; link.as = 'style'; }
+            else link.rel = 'modulepreload';
+            link.crossOrigin = 'anonymous';
+            link.href = href;
+            document.head.appendChild(link);
+          });
+        } catch (e) { /* 预载失败不拦启动，正常 import 还会再取 */ }
+
+        // 骨架放在 #app 外：Vue 挂载清空/填充 #app 都不会和它打架，
+        // #app 有子节点即视为挂载成功，骨架撤下。
+        var box = document.createElement('div');
+        box.id = 'zz-boot-loading';
+        box.setAttribute('role', 'status');
+        box.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#f6f4ef;color:#292620;font:16px system-ui,sans-serif;padding:24px;text-align:center;box-sizing:border-box';
+        var dot = document.createElement('div');
+        dot.style.cssText = 'width:10px;height:10px;border-radius:999px;background:#b8a888;animation:zz-boot-pulse 1.6s ease-in-out infinite';
+        var stageEl = document.createElement('div');
+        var detailEl = document.createElement('div');
+        detailEl.style.cssText = 'color:#7a7264;font-size:14px;line-height:1.6;max-width:320px';
+        box.append(dot, stageEl, detailEl);
+        document.body.appendChild(box);
+
+        var mountObserver, progressObserver, timer;
+        // 资源进度：有文件陆续下完就说明网络在爬，不判失败。
+        try {
+          progressObserver = new PerformanceObserver(function (list) {
+            list.getEntries().forEach(function () { lastProgressAt = Date.now(); });
+          });
+          progressObserver.observe({ type: 'resource', buffered: true });
+        } catch (e) { /* 旧浏览器无 PerformanceObserver，退回纯计时 */ }
+
+        function entryScript() { return document.querySelector('script[type="module"][src]'); }
+        function basename(url) { try { return new URL(url).pathname.split('/').filter(Boolean).pop() || ''; } catch (e) { return ''; } }
+        function noteEntryError(event) {
+          var target = event && event.target;
+          var url = target && (target.src || target.href);
+          if (!url) return;
+          failedFile = basename(url);
+          boot.failedFile = failedFile;
+          boot.failedUrl = url;
+          var entry = entryScript();
+          if (entry && basename(entry.src) === failedFile) entryErrored = true;
+        }
+        window.addEventListener('error', noteEntryError, true);
+
+        // A populated #app is the same mount signal as the slow-path
+        // watchdog. Do not hold the first usable frame for another tick.
+        function retire() {
+          stopped = true;
+          if (timer !== undefined && typeof clearInterval === 'function') clearInterval(timer);
+          if (mountObserver) mountObserver.disconnect();
+          if (progressObserver && progressObserver.disconnect) progressObserver.disconnect();
+          if (window.removeEventListener) window.removeEventListener('error', noteEntryError, true);
+        }
+        function mounted() {
+          if (stopped) return true;
+          var app = document.getElementById('app');
+          if (!app || !app.childElementCount) return false;
+          retire();
+          box.remove();
+          return true;
+        }
+
+        function retryEntry() {
+          var entry = entryScript();
+          if (!entry) return;
+          retries++; lastRetryAt = Date.now(); entryErrored = false;
+          boot.note = '网络较慢，正在自动重试（第 ' + retries + ' 次）';
+          // 先 cache:reload 刷掉可能坏掉的缓存副本，再以新地址重新执行入口。
+          // main.ts 有单飞守卫，原入口迟到执行也不会双挂载。
+          var bust = entry.src.split('?')[0] + '?_r=' + retries + '&_v=' + Date.now();
+          var inject = function () {
+            if (mounted()) return;
+            var s = document.createElement('script');
+            s.type = 'module'; s.src = bust;
+            document.body.appendChild(s);
+          };
+          try { fetch(entry.src, { cache: 'reload' }).then(inject, inject); } catch (e) { inject(); }
+        }
+
+        function fail(elapsedSec) {
+          retire();
+          var stage = LABELS[boot.stage] || LABELS.entry;
+          stageEl.textContent = '载入没有完成';
+          detailEl.textContent = '卡在「' + stage.replace(/^正在/, '') + '」'
+            + (failedFile ? '（文件 ' + failedFile + '）' : '')
+            + '，已等待 ' + elapsedSec + ' 秒并自动重试 ' + retries + ' 次仍没成功，'
+            + '可能是网络或缓存问题。存档没有被动过，换个网络或轻点重试通常能恢复。';
+          dot.style.display = 'none';
+          var b = document.createElement('button');
+          b.textContent = '轻点重试';
+          b.style.cssText = 'min-height:48px;padding:0 28px;border-radius:999px;border:1px solid #e7e0d2;background:#fff;color:#292620;font:16px system-ui,sans-serif;cursor:pointer';
+          b.onclick = function () {
+            try { sessionStorage.removeItem('zz-boot-auto-reloads'); } catch (e) {}
+            var go = function () {
+              var u = new URL(location.href);
+              u.searchParams.set('_v', String(Date.now()));
+              location.replace(u.href);
+            };
+            // _v 只穿透 HTML，坏 chunk 缓存要靠 cache:reload 单独刷。
+            if (boot.failedUrl) { try { fetch(boot.failedUrl, { cache: 'reload' }).then(go, go); return; } catch (e) {} }
+            go();
+          };
+          box.appendChild(b);
+        }
+
+        function tick() {
+          if (mounted()) return;
+          var now = Date.now(), elapsed = now - startedAt, elapsedSec = Math.floor(elapsed / 1000);
+          var heartbeatAge = boot.heartbeat ? now - boot.heartbeat : null;
+          stageEl.textContent = (LABELS[boot.stage] || LABELS.entry) + '…';
+          detailEl.textContent = '已等待 ' + elapsedSec + ' 秒'
+            + (boot.note ? '。' + boot.note : '')
+            + (elapsed >= 15000 && !boot.note ? '。网络较慢时可能需要一分钟，请不要关闭页面' : '');
+          // 启动程序活着（心跳新鲜）：它自己负责重试与判失败，看门狗只报进度。
+          if (heartbeatAge !== null && heartbeatAge <= STALE_MS) return;
+          var noProgress = !lastProgressAt || now - lastProgressAt > NO_PROGRESS_MS;
+          if (elapsed >= FAIL_MS && (entryErrored || noProgress)) { fail(elapsedSec); return; }
+          if (heartbeatAge === null && retries < RETRY_AT.length) {
+            var spaced = !lastRetryAt || now - lastRetryAt >= 10000;
+            if (elapsed >= RETRY_AT[retries] || (entryErrored && elapsed >= 3000 && spaced)) retryEntry();
+          }
+        }
+        tick();
+        if (!stopped) {
+          timer = setInterval(tick, 500);
+          try {
+            mountObserver = new MutationObserver(mounted);
+            mountObserver.observe(document.getElementById('app'), { childList: true });
+          } catch (e) { mountObserver = null; /* old WebViews still poll */ }
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,0 +1,200 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>种种 · 雾渡 / SGR R16</title><style>
+:root{color-scheme:light dark;--bg:#f8f7f3;--ink:#252d29;--muted:#737b73;--line:#dce0d6;--accent:#426d5c;--wash:#e8ede3;--map:#e6ebe0;--water:#c7dbdb;--paper:#fdfcf8}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 system-ui,sans-serif}main{max-width:740px;margin:auto;padding:24px 20px 90px}header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}h1{font-size:23px;letter-spacing:.12em;font-weight:550;margin:0}small,.meta{font-size:12px;color:var(--muted)}.controls{display:flex;gap:6px;flex-wrap:wrap;margin:13px 0}button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer;font-size:13px}button.primary{background:var(--accent);color:white;border-color:transparent}button:disabled{opacity:.38;cursor:default}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}#status{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}#out article{margin:16px 0;display:flow-root}#out article:empty{display:none}.sgr-column:empty,.sgr-row:empty,.sgr-choice:empty,.sgr-chart:empty,.sgr-table:empty{display:none}p,h3,blockquote{margin:0}h3{font-size:17px;font-weight:600;letter-spacing:.03em}.sgr-column,.sgr-group{display:grid;gap:10px}.sgr-row{display:flex;gap:22px;flex-wrap:wrap;align-items:baseline}.sgr-text{font-size:16px;white-space:pre-wrap}.sgr-caption{font-size:12px}.sgr-stat strong{font-size:27px;font-weight:500;line-height:1.2;letter-spacing:-.03em}.stat-unit{margin-left:5px;font-size:12px;color:var(--muted)}.sgr-map{height:214px;position:relative;isolation:isolate;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 20% 18%,var(--paper),transparent 60%),repeating-linear-gradient(25deg,transparent 0 23px,#809b7310 24px 25px),var(--map)}.sgr-map:before{content:'';position:absolute;width:34%;height:150%;top:-30%;left:47%;background:var(--water);border-radius:42%;transform:rotate(23deg);opacity:.8;z-index:-1}.sgr-maproute,.sgr-maproute svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}.sgr-maproute line{stroke:var(--accent);stroke-width:1.6;stroke-dasharray:4 4;opacity:.7}.sgr-mappoint{position:absolute;transform:translate(-50%,-50%);border:0;display:grid;justify-items:center;gap:2px;padding:4px;white-space:nowrap;font-size:11px}.map-dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px #78947d33}.map-label{background:var(--paper);padding:0 4px;border-radius:3px}.sgr-mappoint[aria-pressed=true] .map-dot{box-shadow:0 0 0 7px #809e8055}.sgr-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;text-align:left}.sgr-table th{font-size:11px;color:var(--muted);font-weight:500}.sgr-table th,.sgr-table td{padding:7px 5px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.sgr-chart{display:grid;gap:8px}.bar-label{display:flex;justify-content:space-between;font-size:12px}.bar-number{font-variant-numeric:tabular-nums;color:var(--muted)}.bar-track{height:7px;background:var(--wash);border-radius:9px;overflow:hidden}.bar-fill{height:100%;background:var(--accent);border-radius:9px}.sgr-choice{display:flex;flex-wrap:wrap;gap:6px}.sgr-option{padding:7px 12px}.sgr-option[aria-pressed=true]{background:var(--wash);border-color:var(--accent);color:var(--accent)}.sgr-range{display:block;max-width:100%}.range-top{display:flex;justify-content:space-between;font-size:13px}.sgr-range input{width:100%;accent-color:var(--accent);margin:6px 0}.sgr-toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--accent)}.sgr-toggle input{accent-color:var(--accent)}#local-note{font-size:12px;color:var(--accent);min-height:24px;margin-top:8px;overflow-wrap:anywhere}.note{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;margin-top:22px}@media(prefers-color-scheme:dark){:root{--bg:#1f2622;--ink:#e8e9df;--muted:#a5afa2;--line:#414b43;--accent:#93b9a1;--wash:#35423a;--map:#37483e;--water:#425e60;--paper:#29332d}button.primary{color:#17241b}}@media(max-width:420px){main{padding:18px 15px 60px}.sgr-row{gap:14px}.sgr-map{height:190px}}
+</style><main><header><h1>种种 · 雾渡</h1><small>SGR / R16</small></header><p class="meta">统一组件语义 · 局部选择 · 极速与慢读双模式 · 浏览器实验 · 非模型/WASM 实测</p><div class="controls"><button id="start" class="primary">极速生成</button><button id="inspect">慢读 / 交互</button><button id="pause" disabled>暂停传输</button><button id="duplicate" disabled>重复投递</button><button id="reset">重置</button></div><div id="status" role="status"></div><div id="local-note" role="status">可在生成过程中操作地图、选择与滑块（仅本地草稿）。</div><section id="out" aria-label="小说与组件"></section><p class="note">极速模式用于压测回放；慢读模式用于体验连续交互。地图为虚构示意。图表、表格及剧情均为固定实验数据；此处不调用模型，不执行真实游戏行动。组件按独立增量创建，而非预先渲染后用动画揭示。</p></main><script type="module">
+// SGR R10 experimental DOM receiver. No model HTML, CSS, scripts or action eval.
+// A packet is preflighted against a small overlay, then applied synchronously.
+// Unexpected DOM exception is fail-stop: never ACK, discard this projection.
+const tags={Group:'section',Row:'div',Column:'div',Text:'p',Title:'h3',Caption:'small',Quote:'blockquote',Emphasis:'strong',Label:'span',Toggle:'label',Table:'table',TableHead:'tr',TableRow:'tr',TableHeader:'th',TableCell:'td',Chart:'div',Bar:'div',Map:'div',MapPoint:'button',MapRoute:'div',Choice:'div',Option:'button',Range:'label',Stat:'div'};
+const containers=new Set(['Group','Row','Column','Table','TableHead','TableRow','Chart','Map','Choice']);
+const isId=x=>Number.isInteger(x)&&x>0&&x<=0xffffffff;
+const decimal=x=>typeof x==='string'&&/^(0|[1-9]\d{0,19})$/.test(x)&&BigInt(x)<=18446744073709551615n;
+const must=(v,msg='invalid packet')=>{if(!v)throw new Error(msg)};
+
+const richLeaves=new Set(['Bar','MapPoint','MapRoute','Option','Range','Stat']);
+const restricted={TableHead:'Table',TableRow:'Table',TableHeader:'TableHead',TableCell:'TableRow',Bar:'Chart',MapPoint:'Map',MapRoute:'Map',Option:'Choice'};
+const specialized=new Set(['Table','TableHead','TableRow','Chart','Map','Choice']);
+const textOK=x=>typeof x==='string'&&x.length>0&&x.length<=160;
+const finite=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
+function validData(kind,d){
+ if(!richLeaves.has(kind)) return d===undefined||d===null;
+ if(!d||typeof d!=='object'||Array.isArray(d))return false;
+ const keys={Bar:['label','value','max'],MapPoint:['label','note','x','y'],MapRoute:['x1','y1','x2','y2'],Option:['label'],Range:['label','min','max','value'],Stat:['label','value','unit']}[kind];
+ if(Object.keys(d).length!==keys.length||!keys.every(k=>Object.hasOwn(d,k)))return false;
+ switch(kind){
+ case 'Bar':return textOK(d.label)&&finite(d.max,1,1000000)&&finite(d.value,0,d.max);
+ case 'MapPoint':return textOK(d.label)&&textOK(d.note)&&finite(d.x,8,92)&&finite(d.y,8,92);
+ case 'MapRoute':return ['x1','y1','x2','y2'].every(k=>finite(d[k],0,100));
+ case 'Option':return textOK(d.label);
+ case 'Range':return textOK(d.label)&&Number.isInteger(d.min)&&Number.isInteger(d.max)&&finite(d.min,0,1000)&&finite(d.max,d.min+1,1000)&&Number.isInteger(d.value)&&finite(d.value,d.min,d.max);
+ case 'Stat':return textOK(d.label)&&finite(d.value,0,1000000)&&textOK(d.unit);
+ }
+}
+function elText(tag,cls,text){const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;}
+// Per-parent selection index; never scan all sibling elements on input.
+const selectedByParent=new WeakMap();
+function selectLocal(parent,el){
+ const prior=selectedByParent.get(parent);
+ if(prior===el)return;
+ if(prior)prior.setAttribute('aria-pressed','false');
+ el.setAttribute('aria-pressed','true');selectedByParent.set(parent,el);
+}
+function localNote(el,message){const scope=el.closest('[data-sgr-scope]');const note=scope?scope.querySelector('[data-sgr-note]'):el.ownerDocument.querySelector('#local-note');if(note)note.textContent=message;}
+function setupRich(n,p,parent){
+ const e=n.el,d=p.data;
+ if(p.kind==='TableHeader'){e.scope='col';return false;}
+ if(p.kind==='Map'){e.setAttribute('aria-label','示意路线图');return true;}
+ if(p.kind==='Choice'){e.setAttribute('role','group');e.setAttribute('aria-label','本地行动草稿');return true;}
+ if(!richLeaves.has(p.kind))return false;
+ if(p.kind==='Bar'){
+  const top=document.createElement('div');top.className='bar-label';top.append(elText('span','',d.label),elText('span','bar-number',`${d.value}/${d.max}`));
+  const track=document.createElement('div');track.className='bar-track';const fill=document.createElement('div');fill.className='bar-fill';fill.style.width=`${100*d.value/d.max}%`;track.append(fill);e.append(top,track);e.setAttribute('role','img');e.setAttribute('aria-label',`${d.label} ${d.value}/${d.max}`);
+ }else if(p.kind==='MapRoute'){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),line=document.createElementNS(ns,'line');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');for(const k of ['x1','y1','x2','y2'])line.setAttribute(k,String(d[k]));line.setAttribute('vector-effect','non-scaling-stroke');svg.append(line);e.append(svg);
+ }else if(p.kind==='MapPoint'){
+  e.type='button';e.style.left=`${d.x}%`;e.style.top=`${d.y}%`;e.append(elText('i','map-dot',''),elText('span','map-label',d.label));e.setAttribute('aria-pressed','false');e.addEventListener('click',()=>{selectLocal(parent,e);localNote(e,`${d.label} · ${d.note}`);});
+ }else if(p.kind==='Option'){
+  e.type='button';e.textContent=d.label;e.setAttribute('aria-pressed','false');e.addEventListener('click',()=>{selectLocal(parent,e);localNote(e,`行动草稿：${d.label}（未提交剧情）`);});
+ }else if(p.kind==='Range'){
+  const top=document.createElement('div');top.className='range-top';const val=elText('output','range-value',String(d.value));top.append(elText('span','',d.label),val);const input=document.createElement('input');input.type='range';input.min=d.min;input.max=d.max;input.value=d.value;n.initialRange=String(d.value);input.setAttribute('aria-label',d.label);input.addEventListener('input',()=>{val.value=input.value;});e.append(top,input);
+ }else if(p.kind==='Stat'){
+  const value=elText('strong','stat-value',String(d.value));const unit=elText('span','stat-unit',d.unit);const line=document.createElement('div');line.append(value,unit);e.append(elText('small','stat-label',d.label),line);
+ }
+ return true;
+}
+
+class Projection {
+  constructor(root,epoch,edit=()=>{}){must(decimal(epoch)&&epoch!=='0');this.root=root;this.epoch=epoch;this.cursor=0n;this.generations=new Map();this.cells=new Map();this.bindings=new Map();this.edit=edit;this.broken=false;}
+  receive(packet){
+    must(!this.broken,'projection failed');const {stamp}=packet;must(stamp?.epoch===this.epoch&&decimal(stamp.seq),'epoch/stamp');const seq=BigInt(stamp.seq);if(seq<=this.cursor)return 'duplicate';must(seq===this.cursor+1n,'gap');
+    // This adapter covers generation-local trees + local boolean cells only.
+    must(packet.topology===null,'persistent topology adapter not installed');must(Array.isArray(packet.frames)&&Array.isArray(packet.state));
+    // Same-node append-only hot path. Validate the entire packet before writes.
+    // Mixed packets retain the original transactional overlay.
+    if(packet.state.length===0&&packet.frames.length===1){
+      const f=packet.frames[0];
+      if(decimal(f.generation)&&f.generation!=='0'&&Array.isArray(f.patches)&&f.patches.length&&f.patches[0].op==='append'){
+        const id=f.patches[0].id;
+        let same=true,delta='',units=0;
+        for(const p of f.patches){
+          if(p.op!=='append'||p.id!==id){same=false;break;}
+          must(typeof p.text==='string'&&p.text.length>0,'append');
+          units+=p.text.length;must(units<=2000,'append');delta+=p.text;
+        }
+        if(same){
+          const g=this.generations.get(f.generation),n=g?.nodes.get(id);
+          must(g?.status==='active'&&n&&!n.closed&&!containers.has(n.kind)&&n.kind!=='Toggle'&&!richLeaves.has(n.kind)&&n.units+units<=2000,'append');
+          try{n.text.appendData(delta);n.units+=units;this.cursor=seq;return 'applied';}
+          catch(e){this.broken=true;throw e;}
+        }
+      }
+    }
+    const shadows=new Map(),cellChanges=new Map();
+    const shadow=g=>{if(!shadows.has(g)){const old=this.generations.get(g);shadows.set(g,{old,status:old?.status??'active',nodes:new Map(),seen:old?.nodes.size??0,open:old?.open??0});}return shadows.get(g)};
+    const get=(s,id)=>s.nodes.get(id)??s.old?.nodes.get(id);
+    const touch=(s,id)=>{const n=get(s,id);must(n,'unknown node');if(!s.nodes.has(id))s.nodes.set(id,{...n});return s.nodes.get(id)};
+    for(const c of packet.state){must(isId(c.field)&&c.owner==='Player'&&typeof c.value==='boolean'&&decimal(c.version)&&!cellChanges.has(c.field),'unsupported cell');const old=this.cells.get(c.field);must(!old||BigInt(c.version)>BigInt(old.version),'stale cell');cellChanges.set(c.field,c)}
+    for(const f of packet.frames){must(decimal(f.generation)&&f.generation!=='0'&&Array.isArray(f.patches));const s=shadow(f.generation);for(const p of f.patches){must(s.status==='active','terminal generation');if(p.op==='mount'){
+      must(isId(p.id)&&!get(s,p.id)&&Object.hasOwn(tags,p.kind)&&++s.seen<=120,'mount');let depth=1;
+      if(p.parent!==null){must(isId(p.parent));const n=touch(s,p.parent);must(containers.has(n.kind)&&!n.closed,'parent');must(restricted[p.kind]?restricted[p.kind]===n.kind:!specialized.has(n.kind),'typed parent');n.openChildren++;depth=n.depth+1;}else must(!restricted[p.kind],'required parent');must(depth<=10);must(validData(p.kind,p.data),'typed data');
+      if(p.kind==='Toggle'){const b=p.binding;must(b&&isId(b.field)&&typeof b.label==='string'&&b.label.length>0&&b.label.length<=200&&typeof b.value==='boolean'&&decimal(b.version),'binding');}else must(p.binding===null,'binding');
+      s.open++;s.nodes.set(p.id,{kind:p.kind,parent:p.parent,depth,closed:false,openChildren:0,units:0,binding:p.binding});
+    }else if(p.op==='append'){const n=touch(s,p.id);must(!n.closed&&!containers.has(n.kind)&&n.kind!=='Toggle'&&!richLeaves.has(n.kind)&&typeof p.text==='string'&&p.text.length>0&&n.units+p.text.length<=2000,'append');n.units+=p.text.length;
+    }else if(p.op==='close'){const n=touch(s,p.id);must(!n.closed&&n.openChildren===0,'close');n.closed=true;s.open--;if(n.parent!==null)touch(s,n.parent).openChildren--;
+    }else if(p.op==='commit'){must(s.seen>0&&s.open===0,'unfinished');s.status='committed';
+    }else if(p.op==='abort'){s.status='aborted';}else throw new Error('unknown patch');}}
+    try{
+      for(const c of cellChanges.values()){this.cells.set(c.field,c);this.refresh(c.field)}
+      for(const f of packet.frames){let g=this.generations.get(f.generation);if(!g){const el=document.createElement('article');el.dataset.generation=f.generation;this.root.append(el);g={el,nodes:new Map(),status:'active',open:0};this.generations.set(f.generation,g)}
+        for(const p of f.patches){if(p.op==='mount'){
+          const el=document.createElement(tags[p.kind]);el.className='sgr-'+p.kind.toLowerCase();el.dataset.id=String(p.id);const n={...shadows.get(f.generation).nodes.get(p.id),el};
+          if(p.kind==='Toggle'){const b=p.binding;const input=document.createElement('input');input.type='checkbox';input.disabled=true;el.append(input,document.createTextNode(b.label));n.input=input;const old=this.cells.get(b.field);if(!old||BigInt(old.version)<BigInt(b.version))this.cells.set(b.field,{field:b.field,value:b.value,version:b.version});(this.bindings.get(b.field)??this.bindings.set(b.field,new Set()).get(b.field)).add(n);input.addEventListener('change',()=>{const c=this.cells.get(b.field);input.checked=c.value;if(g.status==='committed')this.edit(b.field,c.version,!c.value)});this.refresh(b.field);}
+          else {const handled=setupRich(n,p,p.parent===null?g.el:g.nodes.get(p.parent).el);if(!handled&&!containers.has(p.kind)){n.text=document.createTextNode('');el.append(n.text)}}
+          g.nodes.set(p.id,n);(p.parent===null?g.el:g.nodes.get(p.parent).el).append(el);
+        }else if(p.op==='append'){g.nodes.get(p.id).text.appendData(p.text)}else if(p.op==='commit'){g.status='committed';for(const n of g.nodes.values())if(n.input)n.input.disabled=false;}else if(p.op==='abort'){g.status='aborted';for(const n of g.nodes.values())if(n.binding){const set=this.bindings.get(n.binding.field);set?.delete(n);if(set?.size===0)this.bindings.delete(n.binding.field)}g.nodes.clear();g.el.remove();}}
+      }
+      for(const [id,s] of shadows){const g=this.generations.get(id);g.open=s.open;if(g.status==='aborted')continue;for(const [nid,m] of s.nodes){const n=g.nodes.get(nid);Object.assign(n,{closed:m.closed,openChildren:m.openChildren,units:m.units});}}
+      this.cursor=seq;return 'applied';
+    }catch(e){this.broken=true;throw e}
+  }
+  // Local presentation drafts only; authoritative bound toggles are not archived here.
+  snapshotDrafts(){
+    const drafts=[];
+    for(const [generation,g] of this.generations){
+      must(g.status==='committed','archive requires committed generations');
+      for(const [id,n] of g.nodes){
+        must(!n.binding,'bound state needs host authority');
+        if((n.kind==='Option'||n.kind==='MapPoint')&&n.el.getAttribute('aria-pressed')==='true')drafts.push({generation,id,kind:n.kind});
+        if(n.kind==='Range'&&n.el.querySelector('input').value!==n.initialRange)drafts.push({generation,id,kind:n.kind,value:n.el.querySelector('input').value});
+      }
+    }return drafts;
+  }
+  restoreDrafts(drafts){
+    for(const d of drafts){const g=this.generations.get(d.generation),n=g?.nodes.get(d.id);must(g?.status==='committed'&&n?.kind===d.kind,'draft identity');
+      if(d.kind==='Option'||d.kind==='MapPoint')selectLocal(n.parent===null?g.el:g.nodes.get(n.parent).el,n.el);
+      else if(d.kind==='Range'){const input=n.el.querySelector('input');must(typeof d.value==='string'&&/^[0-9]+$/.test(d.value)&&Number(d.value)>=Number(input.min)&&Number(d.value)<=Number(input.max),'draft value');input.value=d.value;n.el.querySelector('output').value=input.value;}
+      else throw new Error('unsupported draft');
+    }
+  }
+  refresh(field){const c=this.cells.get(field);for(const n of this.bindings.get(field)??[])n.input.checked=c.value;}
+}
+
+const out=document.querySelector('#out'),start=document.querySelector('#start'),pause=document.querySelector('#pause'),duplicate=document.querySelector('#duplicate'),status=document.querySelector('#status');let epoch=0,projection,journal,index,running,offline,aborted,version,route,raf=0,sourceStart=0,sourceDuration=420; const metrics={apply:[],batches:[],first:null,last:null,start:null};
+const f=(g,...patches)=>({generation:String(g),patches}),m=(id,kind,parent=null,data=null)=>({op:'mount',id,kind,parent,binding:null,data}),a=(id,text)=>({op:'append',id,text}),c=id=>({op:'close',id}),end={op:'commit'};
+const leaf=(id,kind,parent,data)=>[m(id,kind,parent,data),c(id)],txt=(id,kind,parent,text)=>[m(id,kind,parent),a(id,text),c(id)];
+const row=(id,values,header=false)=>[m(id,header?'TableHead':'TableRow',3),...values.flatMap((v,i)=>txt(id+i+1,header?'TableHeader':'TableCell',id,v)),c(id)];
+const point=(id,label,note,x,y)=>leaf(id,'MapPoint',3,{label,note,x,y});const line=(id,x1,y1,x2,y2)=>leaf(id,'MapRoute',3,{x1,y1,x2,y2});const bar=(id,label,value)=>leaf(id,'Bar',3,{label,value,max:10});
+const script=[
+ [f(2,m(1,'Column'),...txt(2,'Caption',1,'雾渡 · 黎明前'),m(3,'Text',1),a(3,'雾很低，河对岸的屋顶只剩下模糊的轮廓。'))],
+ [f(2,a(3,' 船夫把缆绳绕上木桩，说今日水势不稳。'))],
+ [f(3,m(1,'Column'),...txt(2,'Title',1,'渡口与山路'),m(3,'Map',1),...point(4,'旧渡口','你现在的位置',22,72))],
+ [f(3,...line(5,22,72,28,22),...point(6,'北岸山路','可绕行，不必乘船',28,22))],
+ [f(4,m(1,'Column'),...txt(2,'Title',1,'随身物资'),m(3,'Row',1),...leaf(4,'Stat',3,{label:'钱',value:36,unit:'文'}))],
+ [f(5,m(1,'Column'),...txt(2,'Title',1,'行动草稿'),m(3,'Choice',1),...leaf(4,'Option',3,{label:'沿岸观察'})),f(3,...line(7,22,72,79,65),...point(8,'对岸茶棚','有一盏未熄的灯',79,65))],
+ [f(5,...leaf(5,'Option',3,{label:'向船夫问路'})),f(4,...leaf(5,'Stat',3,{label:'干粮',value:2,unit:'日'}))],
+ [f(5,...leaf(6,'Option',3,{label:'留在渡口'}),c(3),...leaf(7,'Range',1,{label:'愿意等待的时间（分钟）',min:0,max:60,value:15}),c(1),end)],
+ [f(6,m(1,'Column'),...txt(2,'Title',1,'渡船风险估计'),m(3,'Chart',1),...bar(4,'水势',8)),f(4,...leaf(6,'Stat',3,{label:'体力',value:72,unit:'%'}),c(3),c(1),end)],
+ [f(7,m(1,'Column'),...txt(2,'Title',1,'路线比较'),m(3,'Table',1),...row(4,['路线','耗时','条件'],true)),f(6,...bar(5,'能见度风险',6))],
+ [f(7,...row(8,['北岸山路','45 分钟','可步行'])),f(2,a(3,' 他抬头看了一眼山路，收紧了斗篷。'))],
+ [f(7,...row(12,['渡船','20 分钟','需船夫应允'])),f(6,...bar(6,'等待不确定性',7))],
+ [f(7,...row(16,['原地等待','不定','避开水势'])),f(3,c(3),c(1),end)],
+ [f(7,c(3),c(1),end),f(6,c(3),c(1),end),f(2,a(3,' 他并没有急着作决定。'),c(3),c(1),end)]
+];
+// Split only the synthetic replay source, never authoritative transport packets.
+// Each text slice is a complete Unicode code point sequence; typed leaves stay atomic.
+function splitFrame(frame){
+ const units=[];let group=[];
+ const push=()=>{if(group.length){units.push({generation:frame.generation,patches:group});group=[]}};
+ for(const p of frame.patches){
+  if(p.op==='append' && [...p.text].length>7){
+   const chars=Array.from(p.text);
+   for(let i=0;i<chars.length;i+=4){group.push({...p,text:chars.slice(i,i+4).join('')});push()}
+  }else{group.push(p);if(p.op==='close'||p.op==='commit'){
+    // Keep table rows and their cells as one coherent unit below.
+    if(!frame.patches.some(x=>x.op==='mount'&&['TableRow','TableHead'].includes(x.kind)))push();
+  }}
+ }push();return units;
+}
+// Table rows and their children are intentionally indivisible in this replay.
+const timeline=script.flatMap(frames=>frames.flatMap(frame=>frame.patches.some(x=>x.op==='mount'&&['TableRow','TableHead'].includes(x.kind))?[frame]:splitFrame(frame)));
+// Coalesce ONLY source-side synthetic frames before assigning a reliable sequence.
+// No received authoritative packet is merged, split, or discarded.
+function pack(frames){const packed=[];for(const f of frames){let last=packed.at(-1);if(!last||last.generation!==f.generation){last={generation:f.generation,patches:[]};packed.push(last)}for(const p of f.patches){const prev=last.patches.at(-1);if(p.op==='append'&&prev?.op==='append'&&prev.id===p.id)last.patches[last.patches.length-1]={...prev,text:prev.text+p.text};else last.patches.push(p)}}return packed}
+const weights=timeline.map(f=>f.patches.some(p=>p.op==='append')?55:f.patches.some(p=>p.op==='mount')?40:0);let elapsed=0;const due=weights.map(w=>{const v=elapsed;elapsed+=w;return v});const span=due.at(-1)||1;
+function emit(frames=[],state=[]){journal.push({stamp:{epoch:String(epoch),seq:String(journal.length+1)},frames,state,topology:null})}
+function schedule(){if(!raf&&(running||(!offline&&projection.cursor<BigInt(journal.length))))raf=requestAnimationFrame(frameTick)}
+function frameTick(now){raf=0;
+ // Absolute source deadlines prevent accumulated timer drift. rAF coordinates
+ // source release and receipt in the same frame; nothing waits for a full batch.
+ if(running){const ready=[];let consumed=0;while(index<timeline.length&&due[index]/span*sourceDuration<=now-sourceStart&&consumed<12){const f=timeline[index++];consumed++;if(f.generation!=='6'||!aborted)ready.push(f)}if(ready.length)emit(pack(ready));if(index===timeline.length)running=false;}
+ drain();schedule();
+}
+function drain(){if(offline){render();return}const t=performance.now();let n=0;
+ while(projection.cursor<BigInt(journal.length)&&n<4&&(n===0||performance.now()-t<3)){
+  const a=performance.now();projection.receive(journal[Number(projection.cursor)]);const b=performance.now();metrics.apply.push(b-a);if(metrics.start!==null){metrics.first??=b;metrics.last=b}n++;
+ }if(n)metrics.batches.push({ms:performance.now()-t,n});render();
+}
+function render(){const text=`${running?'生成中':index?(projection.cursor<BigInt(journal.length)?'补偿传输中':'生成结束'):'待生成'} · ${offline?'传输暂停':'连接正常'} · 增量 ${projection.cursor}/${journal.length}${aborted?' · 渡船风险分支已撤回':''}`;if(status.textContent!==text)status.textContent=text;const label=offline?'恢复传输':'暂停传输';if(pause.textContent!==label)pause.textContent=label;pause.disabled=!running&&!offline&&projection.cursor===BigInt(journal.length);duplicate.disabled=projection.cursor===0n;start.disabled=running||index>0;document.querySelector("#inspect").disabled=start.disabled}
+function init(){cancelAnimationFrame(raf);raf=0;epoch++;out.replaceChildren();journal=[];index=0;running=false;offline=false;aborted=false;version=0;route=false;Object.assign(metrics,{apply:[],batches:[],first:null,last:null,start:null});document.querySelector('#local-note').textContent='可在生成过程中操作地图、选择与滑块（仅本地草稿）。';projection=new Projection(out,String(epoch),(field,v,value)=>{if(v!==String(version))return;route=value;version++;const frames=[];if(route&&running&&!aborted){aborted=true;frames.push(f(6,{op:'abort'}))}const immediate=!offline&&projection.cursor===BigInt(journal.length);emit(frames,[{field:1,owner:'Player',version:String(version),value:route}]);if(immediate){drain()}render();schedule()});emit([f(1,{...m(1,'Toggle'),binding:{field:1,label:'不考虑渡船（撤回相关风险分支）',value:false,version:'0'}},c(1),end)]);render();schedule()}
+function begin(duration){if(running||index)return;running=true;aborted=route;sourceDuration=duration;sourceStart=metrics.start=performance.now();schedule();render()}
+start.onclick=()=>begin(420);document.querySelector('#inspect').onclick=()=>begin(6000);pause.onclick=()=>{offline=!offline;if(!offline)schedule();render()};duplicate.onclick=()=>{if(projection.cursor>0n)projection.receive(journal[Number(projection.cursor)-1]);render()};document.querySelector('#reset').onclick=init;init();window.__r16={projection:()=>projection,journal:()=>journal,metrics,timeline:()=>timeline,pack,Projection};
+</script></html>

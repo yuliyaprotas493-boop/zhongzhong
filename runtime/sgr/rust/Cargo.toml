@@ -1,0 +1,15 @@
+[package]
+name = "sgr_stream"
+version = "0.11.0"
+edition = "2021"
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+wire = ["dep:serde_json", "dep:wasm-bindgen"]
+
+[dependencies]
+serde_json = {version = "1", optional = true}
+wasm-bindgen = {version = "0.2", optional = true}
