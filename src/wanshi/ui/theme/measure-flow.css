@@ -1,0 +1,461 @@
+/* 阅读流覆盖入 skin 层（排在最后，保持原未分层级联） */
+@layer skin {
+/* Measure Flow: one reading order; comparison/objects/media borrow width, never prose. */
+.feed .assistant-group {
+  --flow-reading: 42rem;
+  --flow-break: 0px;
+}
+.feed .assistant-group > [data-block-id]:has(> :is(.prose,.chapter,.story-record)),
+.feed .assistant-group > .prose {
+  inline-size: min(100%, var(--flow-reading));
+  margin-inline: auto;
+}
+.feed .assistant-group .prose-para {
+  line-break: strict;
+  text-autospace: normal;
+  overflow-wrap: break-word;
+}
+.feed .assistant-group > .story-composition[data-purpose="reading"]:not(:has(.composition-rail,.g-media,.g-scene,.g-inspect,.g-field)),
+.feed .assistant-group > .story-composition[data-purpose="group"]:not(:has(.g-datagrid,.composition-rail,.g-field,.g-button,.g-media)) {
+  inline-size:min(100%,var(--flow-reading));
+  margin-inline:auto;
+}
+.feed .assistant-group > .story-composition[data-purpose="reading"],
+.feed .assistant-group > .story-composition[data-purpose="group"],
+.feed .assistant-group > .story-composition[data-purpose="comparison"] {
+  margin-block: var(--flow-break);
+}
+.feed .assistant-group .g-sequence[data-series] {
+  margin: 0;
+  padding-inline-start: 1.4em;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li {
+  padding-block: .53em;
+  padding-inline-start: .25em;
+  border-block-end: 1px solid var(--line);
+  min-width: 0;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li:last-child { border-block-end: none; }
+.feed .assistant-group .g-sequence[data-series="records"] .g-text {
+  font-size: var(--reading-size,var(--t-reading));
+  text-wrap: wrap;
+}
+.feed .assistant-group .g-sequence[data-series="records"] .g-caption {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--t-sub);
+  line-height: 1.5;
+  text-align: start;
+}
+.feed .assistant-group .g-sequence[data-series="records"] .g-column {
+  gap: .15em;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li > .g-column:has(> .g-text:is([data-copy="term"],[data-copy="phrase"]) + .g-caption):not(:has(> .g-field)) {
+  display:block;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li > .g-column:has(> .g-text:is([data-copy="term"],[data-copy="phrase"]) + .g-caption) > :is(.g-text,.g-caption) {
+  display:inline;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li > .g-column > .g-text:is([data-copy="term"],[data-copy="phrase"]) + .g-caption::before {
+  content: ' · ';
+}
+@container (min-width: 38rem) {
+  .feed .assistant-group .g-sequence[data-series="records"] > li > .g-column:has(> h3.g-title:first-child + .g-text:is([data-copy="term"],[data-copy="phrase"]):last-child):not(:has(> .g-field, > .g-button, > .g-media, > .g-text:is([data-copy="term"],[data-copy="phrase"]) + .g-caption)) {
+    display: grid;
+    grid-template-columns: minmax(8em, 1fr) minmax(0, 2.15fr);
+    column-gap: .875em;
+    align-items: baseline;
+  }
+}
+/* One shared optical edge: native scrolling remains in control. No cell is replaced or hidden. */
+.composition-rail {
+  position:relative; min-inline-size:0; inline-size:100%; max-inline-size:100%;
+  --rail-start:0px; --rail-end:0px;
+}
+.composition-rail[data-rail-start] { --rail-start:18px; }
+.composition-rail[data-rail-end] { --rail-end:18px; }
+.composition-rail > [role=region] {
+  box-sizing:border-box; min-inline-size:0; max-inline-size:100%;
+  overflow-x:auto; overscroll-behavior-x:contain; touch-action:auto;
+  scrollbar-width:thin;
+  -webkit-mask-image:linear-gradient(to right,transparent 0, #000 var(--rail-start), #000 calc(100% - var(--rail-end)), transparent 100%);
+  mask-image:linear-gradient(to right,transparent 0, #000 var(--rail-start), #000 calc(100% - var(--rail-end)), transparent 100%);
+}
+.composition-rail:not([data-rail-start]):not([data-rail-end]) > [role=region],
+.composition-rail > [role=region]:focus-visible { -webkit-mask-image:none; mask-image:none; }
+@media (forced-colors:active), (prefers-reduced-transparency:reduce) {
+  .composition-rail[data-rail-start] > [role=region], .composition-rail[data-rail-end] > [role=region] { -webkit-mask-image:none; mask-image:none; scrollbar-width:auto; }
+}
+.composition-rail > [role=region]:focus-visible { outline: 2px solid currentColor; outline-offset:-2px; }
+.composition-rail > .g-comparison-tall { max-block-size:min(27rem,65dvh); overflow-y:auto; }
+.feed .g-composition .composition-rail .g-table :is(th,td) {
+  position:static;
+  line-height:inherit;
+  white-space: normal;
+  text-wrap: wrap;
+  overflow-wrap:anywhere;
+  font-size:inherit;
+}
+.feed .g-composition .composition-rail .g-table td[data-number] { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.feed .g-composition .composition-rail .g-table tbody th { font-weight:500; }
+
+.feed .g-composition .composition-rail .g-table :is(th,td):first-child { background:transparent; }
+.feed .g-composition .composition-rail > .g-comparison-tall .g-table thead th {
+  position:sticky;
+  inset-block-start:0;
+  z-index:1;
+  background:var(--paper);
+  box-shadow:inset 0 -1px var(--line);
+}
+.feed .g-composition .composition-rail .g-table caption {
+  text-align:start;
+  caption-side:top;
+  font-size:inherit;
+}
+.feed .g-composition .g-datagrid-source { font-size:max(.9375rem,var(--body-size,1rem)); }
+.composition-rail .g-scrollarea > * { flex:0 0 auto; }
+.composition-rail .g-scrollarea { display:flex; align-items:start; gap: .75rem; }
+.composition-rail .g-scrollarea > :is(.g-text,.g-column,.g-container) {
+  inline-size:clamp(10rem, 64%, 26rem);
+  overflow-wrap:anywhere;
+}
+.g-media-strip {display:flex; align-items:start; gap:clamp(.6rem,2cqi,1.2rem); scroll-snap-type:x proximity; }
+.g-media-strip > * { scroll-snap-align:start; }
+.g-flow-gallery {margin:0; color:var(--ink); min-width:0;}
+.g-flow-gallery > ul, .g-media-strip {
+  margin:0; padding:0; list-style:none;
+}
+.g-flow-gallery .g-flow-plate {
+  margin:0;
+  inline-size:100%;
+  max-inline-size:100%;
+}
+.g-flow-gallery .g-flow-plate img {
+  display:block;
+  inline-size:100%;
+  block-size:auto;
+  max-block-size: min(56dvh, 29rem);
+  object-fit:contain;
+  object-position: left center;
+}
+.g-flow-gallery .g-flow-plate:only-child { max-inline-size:37rem; }
+.g-flow-gallery .g-media-strip > div {
+  flex:0 0 min(70%, 21rem);
+  min-width:0;
+}
+.g-flow-gallery .g-media-strip > div[data-orientation="portrait"] { flex-basis:min(51%, 12rem); }
+.g-flow-gallery .g-media-strip > div[data-orientation="square"] { flex-basis:min(62%, 16rem); }
+.g-flow-gallery figcaption, .g-flow-gallery .g-flow-missing {
+  padding-block:.2em .35em;
+  line-height:1.55;
+  font-size: var(--t-sub);
+  overflow-wrap:break-word;line-break:strict;text-autospace:normal;
+}
+.g-flow-gallery .g-flow-plate button {
+  display:block;
+  width:100%;
+  padding:0;
+  min-height:44px;
+  border:0;
+  background:transparent;
+  text-align:start;
+  color:inherit;
+  cursor:zoom-in;
+}
+/* Failed decoding keeps the original slot so later text stays put. */
+.g-flow-plate button.g-plate-failed {position:relative;cursor:default;}
+.g-plate-failed img,.g-flow-plate img.g-plate-awaiting {visibility:hidden;}
+.g-plate-error-note {position:absolute;inset:0;display:grid;place-items:center;padding:4px;color:var(--muted);font-size:var(--t-cap);text-align:center;pointer-events:none;}
+.g-flow-gallery .g-flow-plate button:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+.g-flow-gallery dialog {
+  box-sizing:border-box;
+  width:min(calc(100% - 2rem),64rem);
+  max-height:calc(100dvh - 2rem);
+  overflow:auto;
+  padding:clamp(1rem, 3vw, 2rem);
+  border:1px solid var(--line);
+  background:var(--paper);
+  color:var(--ink);
+}
+.g-flow-gallery dialog {opacity:0;transform:scale(.98) translateY(8px);transition:opacity 200ms var(--ease-out),transform 260ms var(--ease-drawer),display 260ms allow-discrete,overlay 260ms allow-discrete;}
+.g-flow-gallery dialog[open] {opacity:1;transform:none;}
+@starting-style {.g-flow-gallery dialog[open] {opacity:0;transform:scale(.98) translateY(8px);}}
+.g-flow-gallery dialog::backdrop {background:rgba(var(--ink-rgb),.62);transition:background-color 220ms var(--ease-out),display 260ms allow-discrete,overlay 260ms allow-discrete;}
+@starting-style {.g-flow-gallery dialog[open]::backdrop {background:rgba(var(--ink-rgb),0);}}
+.g-flow-gallery dialog > button { min-height:44px; min-width:44px; margin-block-end: .75rem; }
+.g-flow-gallery dialog img { display:block; max-width:100%; max-height:72dvh; object-fit:contain; }
+@media (prefers-reduced-motion:reduce) { .g-media-strip { scroll-snap-type:none; } }
+
+/* Small groups use a ratio-aware grid; long descriptions use the full reading lane.
+   Large sets retain a scroll rail. No CSS reordering and no cropping. */
+.g-flow-gallery[data-gallery-layout="grid"] > ul {
+  display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:8px;
+  align-items:start;
+}
+.g-flow-gallery[data-gallery-layout="grid"] > ul > li {grid-column:span var(--gallery-span,12);min-width:0;}
+.g-flow-gallery[data-gallery-layout="grid"] .g-flow-plate img {
+  max-block-size: min(36dvh, 15rem); object-position:center;
+  border-radius:6px;
+}
+.g-flow-gallery[data-gallery-layout="grid"] .g-flow-plate:only-child {max-inline-size:none;}
+.g-flow-gallery[data-gallery-layout="grid"] .g-flow-plate figcaption {line-height:1.45;overflow-wrap:anywhere;}
+.g-flow-gallery[data-gallery-layout="list"] > ul {display:grid;gap:12px;}
+.g-flow-gallery[data-gallery-layout="list"] .g-flow-plate {
+  display:grid;grid-template-columns:minmax(0,min(32%,8rem)) minmax(0,1fr);gap:12px;align-items:start;
+  max-inline-size:none;
+}
+.g-flow-gallery[data-gallery-layout="list"] .g-flow-plate img {max-block-size:10rem;object-position:top center;border-radius:6px;}
+.g-flow-gallery[data-gallery-layout="list"] .g-flow-plate figcaption {padding:0;}
+.g-flow-gallery[data-gallery-layout="list"] .g-flow-plate figcaption strong {display:block;}
+/* A description is content, not a thumbnail label. It gets the whole reading lane. */
+.g-flow-gallery[data-gallery-layout="list"] .g-flow-plate[data-copy="prose"] {
+  display:flex;flex-direction:column;gap:8px;align-items:stretch;
+}
+.g-flow-gallery[data-gallery-layout="list"] .g-flow-plate[data-copy="prose"] > button {
+  width:fit-content;max-width:100%;align-self:flex-start;
+}
+.g-flow-gallery[data-gallery-layout="list"] .g-flow-plate[data-copy="prose"] img {
+  inline-size:auto;max-inline-size:100%;max-block-size:min(30dvh,12rem);object-position:left center;
+}
+.g-flow-gallery .g-flow-plate[data-copy="prose"] figcaption {line-height:1.75;white-space:pre-line;}
+
+.g-flow-gallery[data-gallery-layout="rail"] .g-media-strip {gap:8px;align-items:start;}
+.g-flow-gallery[data-gallery-layout="rail"] .g-flow-plate img {max-block-size:13rem;object-position:top center;border-radius:6px;}
+/* Keep the default reading rhythm, remove layout-created blank gutters. */
+.feed .assistant-group > .story-composition {margin-block:0;background:transparent;border:0;box-shadow:none;padding:0;overflow:visible;}
+.feed .dtable.composition-rail {padding:0;background:transparent;border:0;box-shadow:none;}
+.feed .g-composition .g-text[data-copy=prose] {text-wrap:wrap; text-align:start;}
+.feed .g-composition .g-button-description {font-size:var(--t-sub);line-height:1.55;}
+.feed .g-composition .g-grid > .g-column:has(> .g-text[data-copy=prose]) {display:flex;flex-direction:column;align-items:stretch;}
+
+/* The legacy table shares the same optical and keyboard behavior. */
+.feed .dtable.composition-rail table {inline-size:100%;min-inline-size:max-content;border-collapse:separate;border-spacing:0;}
+.feed .dtable.composition-rail :is(th,td) {max-inline-size:18em;min-inline-size:3.5em;white-space:normal;overflow-wrap:anywhere;text-align:start;font-size:max(.9375rem,var(--body-size,1rem));line-height:1.55;padding:.4em .6em;}
+.feed .dtable.composition-rail td[data-number] {white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums;}
+.feed .dtable.composition-rail .g-comparison-tall thead th {position:sticky;inset-block-start:0;background:var(--paper);z-index:1;}
+/* Unframed input groups follow the prose, rather than drawing a second panel. */
+.feed .g-composition .g-column:has(> .g-field) {padding:0;background:transparent;border-radius:0;}
+.feed .g-options[data-glide] {justify-content:flex-start;}
+.feed .g-composition .g-field:has(> .g-options) {margin-inline:0;max-width:none;padding-block:0;gap:4px;}
+.feed .g-composition .g-field > .g-field-label:has(+ .g-options) {justify-self:start;text-align:start;margin:0;max-width:100%;}
+.feed .g-composition .g-field:has(> .g-options) + .g-field:has(> .g-options) {margin-block-start:4px;}
+.feed .g-composition .g-field > .g-field-label:has(+ [data-glide=multi])::after {position:static;display:inline;margin-inline-start:8px;}
+.feed .g-composition :is(.g-row,.g-flow) > .g-field:not(:has(.g-options)) {flex:1 1 9em;min-width:0;}
+.feed .g-composition .g-grid > :is(.composition-rail,.g-datagrid-wrap) {grid-column:1/-1;}
+.feed .g-composition :is(.g-row,.g-flow) > :is(.composition-rail,.g-datagrid-wrap) {flex:1 1 100%;min-width:0;}
+/* Override the older column fallback only when the author permits a flowing row. */
+.feed .g-composition .g-options:is([data-flow=auto],[data-flow=row],.g-layout-row) {
+  flex-direction:row;flex-wrap:wrap;align-items:stretch;justify-content:flex-start;gap:6px;
+}
+.feed .g-composition .g-options:is([data-flow=auto],[data-flow=row],.g-layout-row) > [data-measure=full] {flex:1 1 100%;max-width:100%;}
+.feed .g-composition .g-options:is([data-flow=auto],[data-flow=row],.g-layout-row) > [data-measure=brief] {min-height:44px;}
+.feed .g-composition .g-field > .g-field-label:has(+ .g-options) {align-self:flex-start;margin-inline:0;}
+.feed .assistant-group .prose {padding:0;background:transparent;box-shadow:none;}
+
+/* Field placement is content-led; never squeeze long choices into a side cell. */
+@container (min-width: 38rem) {
+  .feed .g-composition .g-column > .g-field[data-field-kind=input][data-copy=term]:not(:has(> input[placeholder=""])) {
+    grid-template-columns:minmax(0,8em) minmax(0,1fr); align-items:center; gap:8px;
+  }
+}
+
+/* Paged image sets: one stable viewing stage, one small native scrubber.
+   No overlay, no autoplay, no crop, no independent cards. */
+.g-paged-gallery {container-type:inline-size;min-inline-size:0;max-inline-size:100%;inline-size:100%;}
+.g-paged-gallery > .g-page-rail {display:flex;position:relative;gap:0;overflow:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-behavior:auto;scrollbar-width:none;touch-action:auto;align-items:flex-start;direction:ltr;}
+.g-page-rail::-webkit-scrollbar {display:none;}
+.g-page-rail > .g-page-slide {flex:0 0 100%;min-inline-size:0;margin:0;scroll-snap-align:start;}
+.g-paged-gallery[data-media-pages] > .g-page-rail {block-size:min(52dvh,26rem);block-size:clamp(min(140px,38dvh),calc(100cqi / var(--page-ratio,1.25)),min(52dvh,26rem));align-items:stretch;overflow-y:hidden;}
+.g-paged-gallery[data-media-pages] .g-page-slide {height:100%;display:flex;align-items:center;justify-content:center;min-block-size:0;overflow:hidden;}
+.g-page-photo {display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-inline-size:0;min-block-size:0;border:0;padding:0;background:transparent;color:inherit;cursor:zoom-in;overflow:hidden;}
+.g-paged-gallery[data-media-pages] .g-page-slide img {display:block;max-inline-size:100%;max-block-size:100%;object-fit:contain;object-position:center;}
+.g-paged-gallery[data-media-pages] .g-page-slide > figure {display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:0;overflow:hidden;}
+.g-page-nav {display:flex;gap:10px;align-items:center;min-width:0;min-height:44px;}
+.g-page-scrubber {flex:1;position:relative;min-width:0;height:44px;display:grid;align-items:center;}
+.g-page-segments {display:flex;gap:3px;width:100%;pointer-events:none;}
+.g-page-segments > span {flex:1;min-width:0;height:3px;border-radius:999px;background:color-mix(in srgb,var(--ink) 13%,transparent);}
+.g-page-segments > span[data-page-state=seen] {background:color-mix(in srgb,var(--ink) 42%,transparent);}
+.g-page-segments > span[data-page-state=current] {background:var(--ink);}
+.g-page-scrubber > input {position:absolute;inset:0;width:100%;height:44px;margin:0;opacity:0;cursor:pointer;touch-action:pan-y;}
+.g-page-scrubber:focus-within {outline:2px solid var(--ink);outline-offset:-5px;border-radius:5px;}
+.g-page-scrubber > input:disabled {cursor:default;}
+.g-page-count {font:inherit;font-size:var(--t-sub);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.g-page-caption-slot {display:grid;min-inline-size:0;}
+.g-page-caption-slot > .g-page-caption {grid-area:1 / 1;}
+.g-page-caption-slot > .is-unshown {visibility:hidden;pointer-events:none;}
+.g-page-caption {margin:0;line-height:1.55;font-size:var(--t-sub);overflow-wrap:break-word;line-break:strict;text-autospace:normal;}
+@media (forced-colors:active) {.g-page-segments > span {background:GrayText;}.g-page-segments > span[data-page-state=current] {background:Highlight;forced-color-adjust:none;}}
+.g-page-photo > img {inline-size:100%;block-size:100%;min-inline-size:0;min-block-size:0;}
+
+/* Editorial composition: protect authored order and reading settings. Only long
+   prose and meaningful captions claim the full lane. Short labels remain compact. */
+.feed .assistant-group .prose-para {text-align:start;text-wrap:wrap;letter-spacing:normal;}
+/* caption 永远走 UI 刻度（--t-sub），不随阅读偏好放大；只有叙事长文走阅读档 */
+.feed .g-composition .g-text[data-copy="prose"] {
+  font-family:var(--sans,inherit);font-size:var(--reading-size,var(--t-reading));line-height:var(--reading-leading,var(--t-reading-lh));
+  color:var(--ink);white-space:pre-line;text-wrap:wrap;text-align:start;letter-spacing:normal;
+}
+.feed .g-composition :is(.g-grid,.g-row,.g-flow) > :is(.g-column,.g-container,.g-card):has(:is(.g-text,.g-caption)[data-copy="prose"]),
+.feed .g-composition :is(.g-grid,.g-row,.g-flow) > .g-caption[data-copy="prose"] {
+  grid-column:1/-1;flex:1 1 100%;min-inline-size:0;max-inline-size:100%;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li:has([data-copy="prose"]) {
+  border-block-end:0;padding-block:.4em;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li > .g-column:has([data-copy="prose"]) {
+  display:flex;flex-direction:column;align-items:stretch;gap:.25em;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li > .g-column:has([data-copy="prose"]) > .g-caption {
+  grid-column:auto;display:block;
+}
+.feed .assistant-group .g-sequence[data-series="records"] > li > .g-column:has([data-copy="prose"]) > .g-caption::before {content:none;}
+/* Host-supplied image grids use the available lane; never create postage-stamp columns. */
+.g-host-image-grid {display:grid;gap:8px;min-inline-size:0;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(104px,calc((100% - (var(--host-columns,3) - 1)*8px)/var(--host-columns,3)))),1fr));}
+.g-host-image-grid > * {min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;}
+
+/* Named records read like short entries, not bullets. Keep ordered lists and
+   ordinary text lists as authored, with explicit list semantics in the renderer. */
+.feed .assistant-group ul.g-sequence[data-series="records"]:has(> li > .g-column > .g-title) {list-style:none;padding-inline-start:0;}
+.feed .assistant-group ul.g-sequence[data-series="records"]:has(> li > .g-column > .g-title) > li {padding-inline-start:0;}
+
+/* Mature browser interaction foundations: native top layer, stable photo viewer,
+   and a compact semantic dock. No new visual language or business actions. */
+dialog.g-native-modal {transition:display 300ms allow-discrete,overlay 300ms allow-discrete;}
+dialog.g-native-modal .g-popup-content {opacity:0;transform:translateY(24px);transition:opacity 220ms var(--ease-out),transform 300ms var(--ease-drawer);}
+dialog.g-native-modal.g-placement-center .g-popup-content {transform:scale(.98) translateY(8px);}
+dialog.g-native-modal[open] .g-popup-content {opacity:1;transform:none;}
+@starting-style {dialog.g-native-modal[open] .g-popup-content {opacity:0;transform:translateY(24px);} dialog.g-native-modal.g-placement-center[open] .g-popup-content {transform:scale(.98) translateY(8px);}}
+dialog.g-native-modal::backdrop {transition:background-color 240ms var(--ease-out),display 300ms allow-discrete,overlay 300ms allow-discrete;}
+@starting-style {dialog.g-native-modal[open]::backdrop {background:rgba(var(--ink-rgb),0);}}
+dialog.g-native-modal[open] {position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;background:transparent;color:var(--ink);overflow:hidden;}
+dialog.g-native-modal::backdrop {background:rgba(var(--ink-rgb),.4);}
+dialog.g-native-modal[data-modal-fallback] {background:rgba(var(--ink-rgb),.4);}
+dialog.g-native-modal .g-popup-content {max-height:min(90dvh,100%);overscroll-behavior:contain;padding-block-end:calc(var(--space-4) + env(safe-area-inset-bottom,0px));overflow-wrap:anywhere;}
+.g-flow-gallery dialog[open] {border-radius:12px;padding:12px;}
+.g-viewer-bar {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;}
+.g-viewer-bar > strong {min-width:0;overflow-wrap:anywhere;}
+.g-viewer-bar button {min-height:44px;min-width:44px;background:transparent;color:var(--ink);border:0;border-radius:8px;padding:0 10px;font:inherit;cursor:pointer;}
+.g-viewer-bar button:disabled {opacity:.35;cursor:default;}
+.g-viewer-stage {height:min(64dvh,38rem);display:grid;place-items:center;min-width:0;}
+.g-flow-gallery .g-viewer-stage img {width:100%;height:100%;max-height:100%;min-height:0;object-fit:contain;}
+.g-flow-gallery dialog > p {margin:8px 0 0;line-height:1.7;overflow-wrap:anywhere;}
+/* Preserve readable labels and hit areas without a second floating capsule. */
+@media(max-width:1023px){
+ .app {--nav-height:49px;--nav-edge:var(--safe-bottom);}
+ .game-shell>.tabbar {width:100%;max-width:none;border-radius:0;border:0;border-top:1px solid var(--line);background:var(--surface);box-shadow:none;padding:2px 8px;}
+ .game-shell>.tabbar .tab-btn {border-radius:8px;min-height:44px;min-width:44px;}
+ .game-shell>.tabbar .tab-btn.on {background:color-mix(in srgb,var(--ink) 7%,var(--surface));color:var(--ink);}
+ .game-shell>.tabbar .tab-btn svg {width:20px;height:20px;}
+ .tab-pane .composer-wrap {padding-block:4px;}
+ .tab-pane .composer {min-height:52px;padding-block:4px;background:var(--surface);border-color:var(--line);box-shadow:none;}
+}
+/* Do not force light chrome in a dark/colored reading theme. */
+@media(min-width:1024px){.game-shell>.tabbar {background:var(--surface);border-inline-end:1px solid var(--line);}}
+.story-drawer,.pr-menu {background:var(--surface);color:var(--ink);border-color:var(--line);}
+.feed .g-chart-scroll {overflow-x:auto;max-inline-size:100%;overscroll-behavior-x:contain;}
+@media(forced-colors:active){.composition-rail::before,.composition-rail::after {display:none;}.game-shell>.tabbar .tab-btn.on {outline:1px solid Highlight;}}
+/* Host gallery uses measured width instead of the schema's desktop hint. */
+.g-host-gallery {container-type:inline-size;min-width:0;max-width:100%;}
+.g-host-gallery :is(figure,li) {min-width:0;max-width:100%;overflow-wrap:anywhere;}
+.g-host-masonry {column-width:160px;column-count:3;column-gap:8px;}
+.g-host-masonry > div {break-inside:avoid;margin-block-end:8px;}
+.g-host-justified {display:flex;flex-wrap:wrap;align-items:start;gap:8px;}
+.g-host-justified > div {min-inline-size:min(100%,104px);max-inline-size:100%;}
+.g-host-bento,.g-host-compare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px;}
+.g-host-image-list {list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px;}
+.g-host-image-list > li > figure {max-inline-size:min(100%,20rem);}
+.g-host-lightbox img {max-block-size:72dvh;object-fit:contain;}
+@container (max-width:320px){.g-host-compare,.g-host-bento {grid-template-columns:1fr;}}
+.tab-pane .composer textarea {color:var(--ink);}
+.tab-pane .composer :is(.pr-ph,textarea::placeholder) {color:var(--muted);}
+.tab-pane .composer:focus-within {border-color:var(--muted);}
+.tab-pane .composer .send-btn:not(:disabled) {background:var(--ink);color:var(--paper);}
+.tab-pane .composer .send-btn:disabled {background:var(--surface);color:var(--muted);}
+@media(max-width:1023px){
+ :is(body.dock-collapsed,.app.dock-collapsed) .tab-pane .composer-wrap {padding-block:4px;}
+ .game-shell>.tabbar .tab-label {font-size:var(--t-cap);line-height:1.2;}
+ .game-shell>.tabbar .tab-btn {gap:2px;}
+}
+/* The input dock floats over the reading stream on desktop too. Reuse the
+ * reading paper on the dock itself so a clipped line cannot bleed through
+ * either edge, without changing the scrollport or its measured clearance. */
+.tab-pane .composer-wrap {background:var(--paper);}
+@media(max-width:1023px){
+ .tab-pane .composer {border:1px solid color-mix(in srgb,var(--ink) 15%,var(--paper));}
+ .game-shell>.tabbar {background:var(--paper);}
+}
+.g-viewer-stage {grid-template-rows:minmax(0,1fr);}
+
+/* useAnimations original asset geometry. No legacy active fill or stroke overlays. */
+.game-shell>.tabbar .ua-asset-wrap{display:grid;place-items:center;width:24px;height:24px;line-height:0;pointer-events:none;}
+.game-shell>.tabbar .tab-btn svg.ua-asset{width:28px;height:28px;overflow:visible;fill:none;stroke:currentColor;stroke-width:2;}
+.game-shell>.tabbar .tab-btn.on svg.ua-asset :is(g,path){fill:none;stroke:currentColor;}
+
+/* Content-aware composition lanes. Full-span descendants do not inflate the
+   minimum track of their compact siblings. No wrappers or DOM reparenting. */
+.g-composition .g-grid[data-layout-group] {
+  --adaptive-columns:min(var(--g-count,1),var(--adaptive-count,1));
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,max(var(--adaptive-track,96px),calc((100% - (var(--adaptive-columns) - 1)*var(--g-gap,0px))/var(--adaptive-columns)))),1fr));
+  grid-auto-flow:row;
+}
+.g-composition .g-grid[data-layout-group] > [data-layout-lane]:not([data-layout-lane="full"]) {grid-column:auto;min-inline-size:0;max-inline-size:100%;}
+.g-composition .g-grid[data-layout-group] > [data-layout-lane="full"] {grid-column:1/-1;min-inline-size:0;max-inline-size:100%;}
+.g-composition :is(.g-row,.g-flow)[data-layout-group] > [data-layout-lane="full"] {flex:1 1 100%;min-inline-size:0;max-inline-size:100%;}
+.g-composition :is(.g-row,.g-flow)[data-layout-group] > [data-layout-lane="wide"] {flex:1 1 var(--adaptive-min,160px);min-inline-size:0;max-inline-size:100%;}
+.g-composition :is(.g-row,.g-flow)[data-layout-group] > :is(.g-column,.g-container,.g-card)[data-layout-lane="compact"] {flex:1 1 var(--adaptive-min,96px);min-inline-size:0;max-inline-size:100%;}
+.g-composition :is(.g-row,.g-flow)[data-layout-group] > .g-field[data-layout-lane="compact"] {flex:1 1 var(--adaptive-min,144px);min-inline-size:0;}
+/* A nested lane may be much narrower than the message container. The lane owns
+   its minimum; content can wrap, only explicit rails scroll. */
+.g-composition :is(.g-row,.g-flow)[data-layout-group] > [data-layout-lane] {min-inline-size:0;max-inline-size:100%;box-sizing:border-box;}
+.g-composition :is(.g-row,.g-flow)[data-layout-group] > .g-grow:not([data-layout-lane="full"]) {flex:var(--g-grow,1) 1 min(100%,var(--adaptive-min,96px));}
+.g-composition :is(.g-scene-wrap,.g-inspect-wrap,.g-media)[data-layout-lane] {min-inline-size:0;max-inline-size:100%;box-sizing:border-box;}
+.g-composition .g-grid[data-layout-group][data-layout-mixed] > .g-grow:not([data-layout-lane="full"]) {flex-grow:var(--g-grow,1);}
+
+/* Meaningful sentences remain readable, including labels inside a record. */
+.feed .g-composition :is(.g-text,.g-emphasis,.g-button-description)[data-layout-lane="full"],
+.feed .g-composition [data-layout-record] > .g-text {
+  font-size:var(--reading-size,var(--t-reading));line-height:var(--reading-leading,var(--t-reading-lh));color:var(--ink);
+  white-space:pre-wrap;text-align:start;text-wrap:wrap;overflow-wrap:break-word;line-break:strict;text-autospace:normal;
+}
+.feed .g-composition [data-layout-record] > .g-title {text-align:start;text-wrap:wrap;}
+/* An ordered list stays ordered; only actual named records drop bullets. */
+.feed .g-composition ul:is(.g-sequence,.g-list)[data-layout-records] {list-style:none;padding-inline-start:0;margin-block:0;}
+.feed .g-composition ul[data-layout-records] > li {min-inline-size:0;padding-inline-start:0;}
+.feed .g-composition [data-layout-record] {max-inline-size:100%;}
+/* Never align a title/body pair into two narrow columns when a record needs a reading lane. */
+.feed .g-composition .g-sequence[data-series="records"] > li > [data-layout-record][data-layout-lane="full"] {display:flex;flex-direction:column;align-items:stretch;gap:.25em;}
+.feed .g-composition [data-layout-record] > .g-caption::before {content:none;}
+
+/* Mixed-size grids use each item's own minimum, not a global maximum.
+   Uniform comparison grids retain aligned tracks. The flow is source-ordered. */
+.g-composition .g-grid[data-layout-group][data-layout-mixed] {display:flex;flex-wrap:wrap;}
+.g-composition .g-grid[data-layout-group][data-layout-mixed] > [data-layout-lane]:not([data-layout-lane="full"]) {
+  flex:1 1 min(100%,max(var(--adaptive-min,96px),var(--adaptive-child-basis,100%)));
+  min-inline-size:0;max-inline-size:100%;
+}
+.g-composition .g-grid[data-layout-group][data-layout-mixed] > [data-layout-lane="full"] {flex:1 1 100%;}
+/* Explicit column spans opt into source-ordered tracks. Fractional bases are
+   passed as child metadata from the parent, safe in nested grids.
+   Flex wrapping avoids implicit grid columns when a nested container is narrow.
+   When minimum content widths force a wrap, the remaining items fill that row;
+   full reading lanes retain priority. Non-spanned grids keep the existing adaptive behavior. */
+.g-composition .g-grid[data-layout-group][data-layout-spanned] {
+  display:flex;flex-wrap:wrap;
+}
+.g-composition .g-grid[data-layout-group][data-layout-spanned] > [data-layout-lane]:not([data-layout-lane="full"]) {
+  flex:1 1 min(100%,max(var(--adaptive-min,96px),var(--adaptive-child-basis,100%)));
+  min-inline-size:0;max-inline-size:100%;box-sizing:border-box;
+}
+.g-composition .g-grid[data-layout-group][data-layout-spanned] > [data-layout-lane="full"] {flex:1 1 100%;}
+
+.g-composition .g-grid[data-layout-group] > .g-media {grid-column:1/-1;flex:1 1 100%;min-inline-size:0;}
+.g-composition :is(.g-row,.g-flow)[data-layout-group] > .g-media {flex:1 1 100%;min-inline-size:0;}
+
+.feed .g-composition .g-button-wrap[data-layout-lane="full"] .g-button-description {font-size:var(--t-sub);line-height:1.55;color:var(--ink);white-space:pre-wrap;}
+
+.g-composition .g-source-link {color:inherit;text-decoration:underline;text-decoration-thickness:from-font;text-underline-offset:.16em;overflow-wrap:anywhere;word-break:break-word;}
+.g-composition .g-source-link:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
+.g-composition :is(.g-datagrid-source,.g-fchart-source,.g-quote cite) {min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;}
+}

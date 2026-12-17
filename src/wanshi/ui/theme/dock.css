@@ -1,0 +1,94 @@
+@layer dock {
+
+:is(body.dock-collapsed, .app.dock-collapsed) .tabbar {
+  width: 100%;
+  max-width: 100%;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(45px + var(--safe-bottom)); /* 44 触控 + 1 边框 */
+  padding-top: 0;
+  padding-bottom: var(--safe-bottom);
+  border-radius: 0px;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.16);
+  box-shadow: var(--sh-1-up);
+}
+:is(body.dock-collapsed, .app.dock-collapsed) .tabbar .tab-btn {
+  padding: 4px 0;
+  gap: 2px;
+}
+:is(body.dock-collapsed, .app.dock-collapsed) .tabbar .tab-btn svg {
+  width: 16px;
+  height: 16px;
+  transform: scale(0.88);
+}
+:is(body.dock-collapsed, .app.dock-collapsed) .tabbar .tab-label {
+  font-size: var(--t-mini);
+  opacity: 0.85;
+}
+:is(body.dock-collapsed, .app.dock-collapsed) .tab-pane .composer-wrap {
+  /* Desktop has no bottom tab row. */
+  bottom: var(--composer-bottom);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+:is(body.dock-collapsed, .app.dock-collapsed) .composer {
+  width: min(100% - 32px, 400px);
+  margin-inline: auto;
+  /* Cap the corner radius for multiline input so child hit boxes stay inside. */
+  border-radius: 30px;
+  background: var(--surface);
+  border: 1px solid var(--grey-3);
+  box-shadow: none;
+  padding: var(--sp-1) var(--sp-3);
+}
+@media (min-width: 768px) {
+  :is(body.dock-collapsed, .app.dock-collapsed) .tabbar {
+    max-width: 640px;
+    left: 50%;
+    transform: translateX(-50%) translateZ(0);
+    border-left: 1px solid rgba(var(--ink-rgb), 0.14);
+    border-right: 1px solid rgba(var(--ink-rgb), 0.14);
+  }
+}
+@media (min-width: 1024px) {
+  :is(body.dock-collapsed, .app.dock-collapsed) .tab-pane .composer-wrap { bottom: 0; }
+  :is(body.dock-collapsed, .app.dock-collapsed) .tabbar {
+    width: 78px;
+    max-width: 78px;
+    left: 0;
+    right: auto;
+    top: 0;
+    bottom: 0;
+    height: auto;
+    padding: 22px 6px;
+    border-radius: 0;
+    border: 0;
+    border-right: 1px solid var(--line);
+    box-shadow: none;
+    transform: none;
+  }
+}
+@media (min-width: 1024px) {
+  :is(body.dock-collapsed, .app.dock-collapsed) .tabbar .tab-btn {
+    padding: 0;
+    gap: 5px;
+  }
+}
+@media (min-width: 1024px) {
+  :is(body.dock-collapsed, .app.dock-collapsed) .tabbar .tab-btn svg {
+    width: 21px;
+    height: 21px;
+    transform: none;
+  }
+}
+@media (min-width: 1024px) {
+  :is(body.dock-collapsed, .app.dock-collapsed) .tabbar .tab-label {
+    font-size: var(--t-mini);
+    opacity: .9;
+  }
+}
+}

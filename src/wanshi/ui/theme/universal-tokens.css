@@ -1,0 +1,150 @@
+@layer foundation {
+/**
+ * 《种种》通用设计 token（2026-12-10）
+ * 24 个世界共用的视觉语言，不依赖题材特定元素
+ */
+
+:root {
+  --universal-line: var(--line);       /* 分割线 */     /* 操作色 */
+
+  /* 控件层级：主要、次要、危险 */
+  --control-primary-bg: var(--universal-ink);
+  --control-primary-fg: var(--universal-surface);
+  --control-secondary-bg: transparent;
+  --control-secondary-fg: var(--universal-ink);
+  --control-secondary-border: rgba(var(--universal-line-rgb), .18);
+  --control-danger-bg: transparent;
+  --control-danger-fg: var(--universal-accent);
+  --control-danger-border: rgba(var(--universal-accent-rgb), .35);
+
+  /* 间距尺度：4px 递增 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* 字号：别名指向单一语义刻度 --t-*（entry.css） */
+  --text-xs: var(--t-mini);
+  --text-sm: var(--t-cap);
+  --text-base: var(--t-body);
+  --text-md: var(--t-body);
+  --text-lg: var(--t-reading);
+  --text-xl: var(--t-head);
+
+  /* 圆角尺度 */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  /* 过渡 */
+  --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-base: 250ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* 控件最小高度 */
+  --control-height-sm: 38px;
+  --control-height-md: 44px;
+  --control-height-lg: 50px;
+}
+
+/* RGB 值，用于 rgba() */
+:root {
+  --universal-paper-rgb: var(--paper-rgb);
+  --universal-surface-rgb: var(--surface-rgb);
+  --universal-ink-rgb: var(--ink-rgb);
+  --universal-muted-rgb: var(--muted-rgb);
+  --universal-line-rgb: var(--line-rgb);
+  --universal-accent-rgb: var(--accent-rgb);
+}
+
+/* 通用控件基础类 */
+.u-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--transition-base), color var(--transition-base), border-color var(--transition-base), transform var(--dur-press) var(--ease-out), opacity var(--transition-base);
+  user-select: none;
+}
+
+.u-btn-primary {
+  background: var(--control-primary-bg);
+  color: var(--control-primary-fg);
+  border: 1px solid var(--control-primary-bg);
+}
+
+.u-btn-secondary {
+  background: var(--control-secondary-bg);
+  color: var(--control-secondary-fg);
+  border: 1px solid var(--control-secondary-border);
+}
+
+.u-btn-danger {
+  background: var(--control-danger-bg);
+  color: var(--control-danger-fg);
+  border: 1px solid var(--control-danger-border);
+}
+
+.u-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.u-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+/* 通用输入框 */
+.u-input {
+  width: 100%;
+  min-height: var(--control-height-md);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid rgba(var(--universal-line-rgb), .18);
+  border-radius: var(--radius-md);
+  background: var(--universal-surface);
+  color: var(--universal-ink);
+  font-size: var(--text-base);
+  transition: border-color var(--transition-fast);
+}
+
+.u-input:focus {
+  outline: none;
+  border-color: rgba(var(--universal-ink-rgb), .32);
+}
+
+.u-input::placeholder {
+  color: var(--universal-muted);
+}
+
+/* 通用标签 */
+.u-label {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--universal-ink);
+  margin-bottom: var(--space-2);
+}
+
+.u-label-required {
+  color: var(--universal-accent);
+  margin-left: var(--space-1);
+}
+
+/* 通用卡片 */
+.u-card {
+  border: 1px solid rgba(var(--universal-line-rgb), .12);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--universal-paper-rgb), .45);
+  padding: var(--space-4);
+}
+
+
+
+}

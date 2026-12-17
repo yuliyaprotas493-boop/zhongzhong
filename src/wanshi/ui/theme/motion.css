@@ -1,0 +1,82 @@
+/* Motion Design System - 微动效清单 */
+@layer components {
+  /* 按压反馈 */
+  .press { transition: transform var(--dur-release) var(--spring-press); }
+  .press:active {
+    transform: scale(0.97);
+    transition: transform var(--dur-press) var(--ease-out);
+  }
+
+  /* 输入聚焦光晕 */
+  :is(input[type="text"], input[type="url"], textarea):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12);
+    transition: box-shadow 160ms ease-out, outline-color 160ms ease-out;
+  }
+
+  /* 页签内容上浮进入 */
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .rise-in {
+    animation: rise-in var(--dur-menu, 250ms) var(--ease-drawer, ease-out);
+  }
+
+  /* 分组依次出现 */
+  .stagger > * {
+    animation: rise-in var(--dur-menu, 250ms) var(--ease-drawer, ease-out) backwards;
+  }
+  .stagger > *:nth-child(n+7) { animation-delay: 100ms; }
+
+  .stagger > *:nth-child(1) { animation-delay: 0ms; }
+  .stagger > *:nth-child(2) { animation-delay: 20ms; }
+  .stagger > *:nth-child(3) { animation-delay: 40ms; }
+  .stagger > *:nth-child(4) { animation-delay: 60ms; }
+  .stagger > *:nth-child(5) { animation-delay: 80ms; }
+  .stagger > *:nth-child(6) { animation-delay: 100ms; }
+
+  /* 减少动态效果：全局规则单一出处 styles.css（未分层），此处只留组件级 */
+  @media (prefers-reduced-motion: reduce) {
+
+    .press:active {
+      transform: none;
+    }
+
+  }
+}
+
+/* 全局挂载：基础反馈与导航动效落到现有类上 */
+@layer components{
+  /* 按压缩放只走 motion.ts 跟手系统；CSS 再 scale(.97) 会与图标缩放相乘成双重收缩。 */
+  button{transition:background-color 160ms var(--ease-out),color 160ms var(--ease-out)}
+  .shell-pane-loading{display:grid;place-items:center;min-height:40dvh;padding:24px;color:var(--muted);font-size:var(--t-body);text-align:center}
+  .shell-overlay-loading{position:fixed;inset:0;z-index:900;display:grid;place-items:center;background:color-mix(in srgb,var(--paper) 82%,transparent);color:var(--muted);font-size:var(--t-body)}
+  @media (hover:hover) and (pointer:fine){
+    .sd-row:hover .sd-chevron,.settings-row:hover svg:last-child{transform:translateX(2px)}
+    .sd-row svg,.settings-row svg{transition:transform 160ms ease-out}
+  }
+  .tab-pane,.page-pane{animation:rise-in var(--dur-menu,250ms) var(--ease-drawer,ease-out)}
+  /* home↔game 整屏切换淡入（v-if 重挂载即播），不硬切 */
+  .start-view,.game-shell{animation:screen-in 180ms var(--ease-out)}
+  @keyframes screen-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  /* perf：切页动画只播首次进入，复访即时到位（App settledTabs） */
+  .tab-pane.pane-settled,.page-pane.pane-settled{animation:none}
+  .settings-page:first-child .sd-group{animation:rise-in var(--dur-menu,250ms) var(--ease-drawer,ease-out) backwards}
+  .settings-page:first-child .sd-group:nth-child(2){animation-delay:20ms}
+  .settings-page:first-child .sd-group:nth-child(3){animation-delay:40ms}
+  .settings-page:first-child .sd-group:nth-child(4){animation-delay:60ms}
+  .settings-page:first-child .sd-group:nth-child(5){animation-delay:80ms}
+  .settings-page:first-child .sd-group:nth-child(n+6){animation-delay:80ms}
+  @media (prefers-reduced-motion:reduce){
+    .tab-pane,.page-pane,.settings-page .sd-group,.start-view,.game-shell{animation:none}
+  }
+}

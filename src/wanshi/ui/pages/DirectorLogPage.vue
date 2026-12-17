@@ -115,15 +115,19 @@ function versionLine(entry: (typeof overview.value.entries)[number]) {
 </template>
 
 <style scoped>
+@layer components {
+
 .log-content { display: flex; flex-direction: column; gap: 8px; }
 .log-header { display: flex; justify-content: flex-end; }
-.log-summary { margin: 0; color: var(--ink); font-size: 13px; }
+.log-summary { margin: 0; color: var(--ink); font-size: var(--t-sub); }
 .log-entry { margin: 0; padding: 12px; color: var(--ink); overflow-wrap: anywhere; }
 .log-entry > :not(:first-child) { border-top: 0; }
-.log-entry h3, .log-entry p, .log-entry ul { margin: 0; font-size: 13px; }
+.log-entry h3, .log-entry p, .log-entry ul { margin: 0; font-size: var(--t-sub); }
 .log-entry p, .log-entry ul { margin-top: 6px; }
 .log-entry ul { padding-inline-start: 18px; list-style: disc; }
-.log-entry details { margin-top: 6px; font-size: 13px; }
+.log-entry details { margin-top: 6px; font-size: var(--t-sub); }
 .log-entry summary { cursor: pointer; color: var(--ink); }
 .diag-text { white-space: pre-wrap; }
+
+}
 </style>

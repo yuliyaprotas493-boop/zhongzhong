@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {composeSceneObjects,composeSceneMatrix,sceneGroupTransform,transformSceneBounds,SCENE_IDENTITY} from '../src/wanshi/genui/primitives/sceneComposition.ts';
+import {flattenSceneObjects,sceneObjectToString} from '../src/wanshi/genui/primitives/sceneObjectCodec.ts';
+import {renderScene} from '../src/wanshi/genui/primitives/sceneView.ts';
+import {normalizeCompositionSpec} from '../src/wanshi/genui/normalizeComposition.ts';
+import {toCanonicalDocument,validateCanonicalDocument} from '../src/wanshi/inpage/canonical.ts';
+import {indexComposition} from '../src/wanshi/genui/state/scope.ts';
+import {createLocalState} from '../src/wanshi/genui/state/index.ts';
+import {validateCompositionFrame} from '../src/wanshi/genui/renderer/validation.ts';
+const all=(v,tag)=>!v||typeof v!=='object'?[]:[...(v.type===tag?[v]:[]),...(Array.isArray(v.children)?v.children.flatMap(x=>all(x,tag)):[])];
+const flat=(ns)=>ns.flatMap(n=>n.kind==='leaf'?[n]:flat(n.children));
+const matrix=(...f)=>sceneGroupTransform(f.map(String),{}).matrix;
+assert.deepEqual(matrix(10,20,2,3,90),[0,2,-3,0,10,20]);
+assert.deepEqual(composeSceneMatrix(matrix(10,20,2,3,90),matrix(4,5,1,1,0)),[0,2,-3,0,-5,28]);
+assert.deepEqual(transformSceneBounds([0,0,2,3],matrix(10,20,2,3,90)),[1,20,10,24]);
+assert.deepEqual(composeSceneMatrix(SCENE_IDENTITY,matrix(10,20,-1,1,0)),[-1,0,0,1,10,20]);
+for(const f of [['0','0','1'],['0','0','17','1','0'],['1001','0','1','1','0'],['0','0','1','1','$missing'],['0','0','1','1','0','1.1']]) assert.equal(sceneGroupTransform(f,{}),null);
+const objects=['use,blade,50,40,1,1,0','def,blade','group,2,0,1,1,$input1','rect,0,0,8,2,p0','end','end','repeat:3:use,blade,50,40,1,1,mul($i;120)'];
+const c=composeSceneObjects(objects,{input1:20});assert.equal(c.invalid,0);assert.equal(flat(c.nodes).length,4);assert.equal(c.nodes.length,4);assert.deepEqual(flat(c.nodes).slice(1).map(n=>n.vars.i),[0,1,2]);
+assert.equal(composeSceneObjects(['def,a','circle,0,0,1,p0','end'],{}).nodes.length,0);
+for(const bad of [['use,missing'],['end'],['group','circle,0,0,1,p0'],['def,a','use,a','end','use,a'],['def,a','use,b','end','def,b','use,a','end','use,a'],['def,a','end','def,a','end'],['group,0,0,99,1,0','circle,0,0,1,p0','end'],['repeat:2:group'],['repeat:2:repeat:2:circle,0,0,1,p0']]) assert.ok(composeSceneObjects(bad,{}).invalid>0,bad.join('/'));
+const huge=['def,a','repeat:48:circle,0,0,1,p0','end','def,b','repeat:48:use,a','end','repeat:48:use,b']; const limited=composeSceneObjects(huge,{}); assert.ok(limited.truncated); assert.ok(flat(limited.nodes).length<=5760);
+const old=Array.from({length:120},()=> 'repeat:48:circle,0,0,1,p0');assert.equal(flat(composeSceneObjects(old,{}).nodes).length,5760);assert.equal(composeSceneObjects(old,{}).invalid,0);
+const nested=[{kind:'def',name:'arm',children:[{kind:'group',tx:2,children:[{kind:'circle',cx:0,cy:0,r:2,fill:'p0'}]}]},{kind:'use',name:'arm',tx:50,ty:40,angle:'$input1'}];
+assert.deepEqual(flattenSceneObjects(nested).map(x=>typeof x==='string'?x:sceneObjectToString(x)),['def,arm','group,2,0,1,1,0,1','circle,0,0,2,p0','end','end','use,arm,50,40,1,1,$input1,1']);
+assert.equal(flattenSceneObjects([{kind:'group',children:['end']}]),null);assert.equal(sceneObjectToString({kind:'group',children:[]}),null);
+const spec=normalizeCompositionSpec({schema:'wanshi-composition',version:1,state:{angle:30},root:{type:'Scene',props:{objects:nested},bind:{input1:{state:'angle'}}}});
+assert.ok(spec.root.props.objects.every(x=>typeof x==='string')); const ix=indexComposition(spec);const st=createLocalState(spec.state,undefined,undefined,{index:ix,persist:false});validateCompositionFrame(spec,{mode:'live'},st,ix);assert.equal(validateCanonicalDocument(toCanonicalDocument(spec)).count,1);
+const draw=renderScene({...spec.root.props,input1:30}); assert.equal(draw.props['data-invalid-count'],undefined);assert.equal(all(draw,'circle').length,1);assert.equal(all(draw,'g').length,2);
+const hidden=renderScene({objects:['group,50,40,1,1,0,0','circle,0,0,8,p0','end']});assert.equal(all(hidden,'svg').length,0);
+const zero=renderScene({objects:['group,50,40,0,1,0','circle,0,0,8,p0','end']});assert.equal(all(zero,'svg').length,0);
+const outside=renderScene({objects:['group,200,150,2,2,90','circle,0,0,8,p0','end']});const svg=all(outside,'svg')[0];assert.ok(svg);assert.notEqual(svg.props.viewBox,'0 0 100 80'); const box=svg.props.viewBox.split(' ').map(Number);assert.ok(box[0]<184&&box[0]+box[2]>216&&box[1]<134&&box[1]+box[3]>166);
+const frame=renderScene({objects:['group,200,150,2,2,90','circle,0,0,8,p0','end']},{onFit:()=>{}});assert.equal(all(frame,'svg').length,0);assert.ok(all(frame,'button').some(b=>b.children==='显示完整图形'));
+const partial=renderScene({objects:['circle,20,20,5,p0','use,unknown']});assert.equal(partial.props['data-invalid-count'],'1');assert.equal(all(partial,'circle').length,1);
+// A group occupies two wire entries of its own. Preserve every child through
+// the actual 120-entry limit; overflowing nested groups must fail atomically.
+const nestedGroup=n=>[{kind:'group',children:Array.from({length:n},(_,i)=> 'circle,'+(i%99)+',0,1,p0')}];
+for(const count of [48,49,50,118]){
+  const objects=nestedGroup(count);
+  const frame=normalizeCompositionSpec({schema:'wanshi-composition',version:1,state:{},root:{type:'Scene',props:{objects}}});
+  const wire=frame.root.props.objects;
+  assert.equal(wire.length,count+2);assert.equal(wire.at(-1),'end');
+  assert.deepEqual(wire.slice(1,-1),nestedGroup(count)[0].children);
+  validateCompositionFrame(frame,{mode:'live'});
+  const parsed=composeSceneObjects(wire,{});
+  assert.equal(parsed.invalid,0);assert.equal(parsed.truncated,false);
+  assert.equal(flat(parsed.nodes).length,count);
+}
+assert.equal(flattenSceneObjects(nestedGroup(119)),null);
+const deep=[...Array(9).fill('group'),'circle,0,0,1,p0',...Array(9).fill('end')];assert.ok(composeSceneObjects(deep,{}).invalid>0);
+const outOfBounds=['group,0,0,16,16,0','group,0,0,16,16,0','group,0,0,16,16,0','group,0,0,16,16,0','group,0,0,16,16,0','circle,0,0,1,p0','end','end','end','end','end'];assert.ok(composeSceneObjects(outOfBounds,{}).invalid>0);
+console.log('PASS: composed transforms/mirroring, reuse/forward reference, nested object lowering, canonical validation, group opacity, transformed camera bounds, cycle/depth/expansion limits, legacy maximum.');

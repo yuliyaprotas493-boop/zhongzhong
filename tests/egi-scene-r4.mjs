@@ -1,0 +1,36 @@
+// Production math/codec/normalizer + registered Scene contract; no model or DOM.
+import assert from 'node:assert/strict';
+import {evalSceneExpr, parseSceneParams, parseSceneMotion, resolveSceneVars, sceneReadouts} from '../src/wanshi/genui/primitives/sceneMath.ts';
+import {sceneObjectToString} from '../src/wanshi/genui/primitives/sceneObjectCodec.ts';
+import {normalizeCompositionSpec} from '../src/wanshi/genui/normalizeComposition.ts';
+import {component} from '../src/wanshi/genui/fieldPolicy.ts';
+import {validField} from '../src/wanshi/genui/fieldValidation.ts';
+import {toCanonicalDocument,validateCanonicalDocument} from '../src/wanshi/inpage/canonical.ts';
+import {isPlainRecord} from '../src/wanshi/genui/objects.ts';
+const params = parseSceneParams(['r=20:10:35:1:覆盖半径','r=8:0:10:1:重复','__proto__=3:0:10:1:bad','bad=2:0:5:0:bad']);
+assert.equal(params.length,1);
+const motion = parseSceneMotion([],params);
+const at = r => resolveSceneVars(params,motion,{r});
+const expressions = ['直径|mul($r;2)|步','面积|mul(3.14;mul($r;$r))|平方步','失效|div(1;0)|步'];
+assert.deepEqual(sceneReadouts(expressions,at(20)).map(x=>x.value),['40','1256','无法计算']);
+assert.deepEqual(sceneReadouts(expressions,at(30)).map(x=>x.value),['60','2826','无法计算']);
+assert.equal(at(100).r,35); assert.equal(at(NaN).r,20);
+assert.equal(evalSceneExpr('add(50;mul($r;cos(60)))',at(20)),60);
+assert.equal(evalSceneExpr('50+$r-2',at(20)),68);
+assert.equal(evalSceneExpr('50+-2',at(20)),48);
+assert.equal(evalSceneExpr('50+$r-long',{'r-long':20}),70);
+for(const x of ['sqrt(-1)','div(1;0)','div(1;2;3)','toString(1)','$constructor','add(1;bad)','sin(1;2)']) assert.equal(evalSceneExpr(x,{}),null,x);
+const tracked = parseSceneMotion(['r:0=10,4=50','duration=4'],params);
+assert.equal(resolveSceneVars(params,tracked,undefined,2).r,30);
+assert.equal(resolveSceneVars(params,tracked,undefined,4).r,35);
+assert.equal(sceneObjectToString({kind:'circle',cx:50,cy:40,r:'$r',fill:'none',stroke:'p2',strokeWidth:1.4}), 'circle,50,40,$r,none,s=p2,w=1.4');
+assert.equal(sceneObjectToString({kind:'circle',cx:50,cy:40,r:10,stroke:'p2'}),'circle,50,40,10,p2');
+assert.equal(sceneObjectToString({kind:'constructor'}),null);
+// Canonical composition uses only Scene, no alternate format or state authority.
+const spec={schema:'wanshi-composition',version:1,state:{},root:{type:'Scene',props:{label:'覆盖范围推演（假设）',objects:['circle,50,40,$r,none,s=p2,w=1.4','line,50,40,add(50;$r),40,p2,w=0.7','circle,50,40,2,p0','text,44,35,4,currentColor,阵核'],params:['r=20:10:35:1:覆盖半径'],readouts:expressions.slice(0,2)}}};
+const normalized=normalizeCompositionSpec(spec);
+assert.deepEqual(normalized.root.props.readouts,spec.root.props.readouts);
+const defs=component('Scene').props;
+for(const [name,value] of Object.entries(normalized.root.props)) assert.ok(validField(defs[name],value,isPlainRecord),name);
+assert.equal(validateCanonicalDocument(toCanonicalDocument(normalized)).count,1);
+console.log('PASS: Scene math, parameter bounds, motion, error semantics, legacy codec, registered fields, normalization, canonical projection.');

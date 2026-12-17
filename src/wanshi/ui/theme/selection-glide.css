@@ -1,0 +1,184 @@
+/* Native inputs own state. A resting surface never needs a layout observer. */
+@layer selection {
+  [data-glide] {
+    --pick-rest: var(--vfr-pick-rest, color-mix(in srgb, var(--ink) 4%, var(--surface)));
+    --pick-selected: var(--vfr-pick-selected, color-mix(in srgb, var(--accent) 5%, var(--surface)));
+    --pick-edge: var(--vfr-pick-edge, color-mix(in srgb, var(--accent) 46%, var(--surface)));
+    /* White-float reconstruction: opaque local light, no live backdrop capture. */
+    --pick-light: var(--vfr-pick-light, linear-gradient(155deg, rgb(255 255 255 / .66), transparent 72%));
+    --pick-shine: var(--vfr-pick-shine, inset 0 1px 0 rgb(255 255 255 / .8), 0 2px 5px rgb(55 38 22 / .09));
+    --pick-ease: cubic-bezier(.18,.76,.24,1);
+    --pick-pressed: color-mix(in srgb, var(--ink) 11%, transparent);
+    --pick-hint: color-mix(in srgb, var(--accent) 56%, var(--ink));
+    --pick-measure: 19rem;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    gap: var(--space-2);
+    justify-content: center;
+  }
+  [data-glide] > label {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: min(100%, var(--control-height-md));
+    max-width: 100%;
+    min-height: var(--control-height-md);
+    padding: var(--space-2) var(--space-3);
+    color: var(--ink);
+    font: 400 var(--text-md)/1.55 var(--sans);
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: break-word;
+    text-autospace: normal;
+    cursor: pointer;
+    background: var(--pick-rest);
+    border-radius: var(--corner-control);
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-glide] > label > span {
+    min-width: 0;
+    line-break: strict;
+    text-wrap: pretty;
+  }
+  [data-glide] > label:not([data-measure=brief]) > span { text-align: start; }
+  [data-glide] > label > span > small { display: block; color: var(--muted); }
+  [data-glide] > label > input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    clip-path: inset(50%);
+  }
+
+  /* Equal measures are local to the reading column. A deliberate column layout
+     remains vertical. Only a compact single-choice row gets the open rail. */
+  .g-options[data-glide] { width: 100%; align-self: center; }
+  .g-options:is([data-flow=auto],.g-layout-row) > label[data-measure=brief] {
+    flex: 1 1 5.5em;
+    max-width: calc((var(--pick-measure) - var(--space-2)) / 2);
+  }
+  .g-options[data-glide=single]:is([data-flow=auto],.g-layout-row):not(:has(> :not([data-measure=brief]))) {
+    --pick-rest: transparent;
+    --pick-inset: 3px var(--space-1);
+    border-block: 1px solid var(--line);
+    padding-block: var(--space-1);
+    max-width: var(--pick-measure);
+    gap: 0;
+    margin-inline: auto;
+  }
+  /* Short narrative choices share the text and form edges. Keep a compact
+     reading measure for long options, standalone switches and multi-selects. */
+  .feed .g-field:has(> .g-options[data-glide=single]:is([data-flow=auto],[data-flow=row])):not(:has(> .g-options > :not([data-measure=brief]))) {
+    max-width: 100%;
+  }
+  .feed .g-options[data-glide=single]:is([data-flow=auto],[data-flow=row]):not(:has(> :not([data-measure=brief]))) {
+    --pick-measure: 100%;
+    --pick-inset: 0;
+    --pick-pad: .25em; /* The 5.5em flex basis must still fit five CJK glyphs. */
+    border-block: 0;
+    padding-block: 0;
+    gap: var(--space-2);
+  }
+  .g-options[data-glide=single] > label { padding-inline: var(--pick-pad, var(--space-2)); }
+  [data-glide=single] > label::before {
+    content: '';
+    position: absolute;
+    inset: var(--pick-inset, 0);
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    transform-origin: left center;
+  }
+  [data-glide=single] > label:has(> input:checked)::before,
+  [data-glide=multi] > label:has(> input:checked) {
+    background-color: var(--pick-selected);
+    background-image: var(--pick-light);
+    box-shadow: var(--pick-shine), inset 0 0 0 1px var(--pick-edge);
+  }
+  [data-glide=single] > label[data-measure=brief]:has(> input:checked) { text-shadow: 0 0 .4px currentColor; }
+
+  /* Reserve the same inline space on both sides. Selecting or deselecting a
+     clue must not shift either its text or the adjacent clue. */
+  [data-glide=multi] > label {
+    padding-inline: 12px 3.2em;
+    border-radius: var(--cg-r);
+  }
+  .g-options[data-glide=multi]:is([data-flow=auto],.g-layout-row) > label[data-measure=brief] {
+    flex: 0 1 auto;
+    min-width: 44px;
+    padding-inline: 12px 3.2em;
+    border-radius: var(--corner-control);
+  }
+  [data-glide=multi] > label::after {
+    content: '已选' / '';
+    position: absolute;
+    inset-inline-end: 6px;
+    inset-block-start: calc(var(--space-2) + .4em);
+    visibility: hidden;
+    white-space: nowrap;
+    font: 500 var(--text-sm)/1.5 var(--sans);
+    color: var(--pick-hint);
+  }
+  [data-glide=multi] > label:has(> input:checked)::after { visibility: visible; }
+  @container (max-width: 18.5rem) {
+    .g-options[data-glide=multi] { column-gap: var(--space-1); }
+    .g-options[data-glide=multi] > label[data-measure=brief]::after {
+      font-size: var(--text-xs);
+      inset-inline-end: 5px;
+    }
+  }
+  [data-glide] > label:has(> input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  [data-glide] > label > input:focus-visible { outline: none; }
+  @media (hover: hover) and (pointer: fine) {
+    [data-glide] > label:has(> input:enabled):hover:not(:active) {
+      background-color: color-mix(in srgb, var(--ink) 7%, var(--surface));
+    }
+    [data-glide=multi] > label:has(> input:checked:enabled):hover:not(:active),
+    [data-glide=single] > label:has(> input:checked:enabled):hover:not(:active)::before {
+      background-color: color-mix(in srgb, var(--ink) 5%, var(--pick-selected));
+    }
+  }
+  [data-glide] > label:has(> input:enabled):active,
+  [data-glide=single] > label:has(> input:checked:enabled):active::before {
+    background-color: var(--pick-pressed);
+  }
+  /* No live blue, touch affordances or moving indicators in the transcript. */
+  [data-glide] > label:has(> input:disabled),
+  [inert] [data-glide] > label {
+    cursor: not-allowed;
+    color: var(--muted);
+    background: none;
+  }
+  [inert] [data-glide=single] > label:has(> input:checked)::before,
+  [data-glide=single] > label:has(> input:disabled:checked)::before,
+  [inert] [data-glide=multi] > label:has(> input:checked),
+  [data-glide=multi] > label:has(> input:disabled:checked) {
+    background: color-mix(in srgb, var(--ink) 9%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent);
+  }
+  [inert] [data-glide], [data-glide] > label:has(> input:disabled) { --pick-hint: var(--muted); }
+  [inert] .g-field-label:has(+ [data-glide=multi])::after { content: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-glide=multi] > label { transition: background-color 140ms var(--pick-ease), box-shadow 140ms var(--pick-ease); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* The legacy global 0.01ms duration still starts font-weight transitions.
+       Opt these controls out by property so there is no animation to schedule. */
+    [data-glide], [data-glide] *, [data-glide] > label::before, [data-glide] > label::after {
+      transition-property: none;
+    }
+  }
+  @media (forced-colors: active) {
+    [data-glide] > label { outline: 1px solid ButtonText; outline-offset: -2px; }
+    [data-glide] > label:has(> input:checked) { outline: 3px solid Highlight; outline-offset: -3px; }
+    [data-glide] > label:has(> input:disabled) { color: GrayText; }
+    [data-glide] > label:has(> input:focus-visible) { outline: 2px dashed Highlight; outline-offset: 1px; }
+  }
+}

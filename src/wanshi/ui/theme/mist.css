@@ -1,0 +1,1453 @@
+/* 雾面皮肤入 skin 层（排在最后，保持原未分层级联） */
+@layer skin {
+/* 由公开样式 09421553c9 重排还原。保持原顺序与选择器作用域，不替换默认主题。 */
+/* 雾面基础与调色 */
+:root[data-skin=mist] {
+  --hk-ink: #1d1d1f;
+  --hk-ink-2: #45474d;
+  --hk-muted: #6b7385;
+  --hk-on-sky: #1e28246b;
+  --hk-blue: #5e89f9;
+  --hk-glass: #ffffff70;
+  --hk-glass-2: #ffffff9e;
+  --hk-glass-line: #fff3;
+  --hk-paper: #fffffff2;
+  --hk-divider: #1e282414;
+  --hk-blur: blur(22px) saturate(1.5);
+  --hk-shadow: none;
+  --hk-float: 0 8px 28px #1e282414;
+  --hk-inset: inset 0 .5px 0 #ffffff59;
+  --hk-r-s: 12px;
+  --hk-r-m: 18px;
+  --hk-r-l: 24px;
+  --hk-pill: 999px;
+  /* 字号别名指向单一语义刻度 --t-*；m/l/xl/2xl 为规范外旧档，待逐处迁移后删除 */
+  --hk-t-xs: var(--t-mini);
+  --hk-t-s: var(--t-cap);
+  --hk-t-m: 14px;
+  --hk-t-b: var(--t-reading);
+  --hk-t-l: 18px;
+  --hk-t-xl: 22px;
+  --hk-t-2xl: 30px;
+  --hk-ease: cubic-bezier(.2,.8,.2,1);
+  --mist-1: #5d6f6a;
+  --mist-2: #7b8e87;
+  --mist-3: #97a8a0;
+  --mist-4: #aeb3aa;
+  --mist-5: #b9b8b0;
+  --mist-glow: #f2f4ee;
+  --hk-sky: radial-gradient(90% 55% at 62% 46%,color-mix(in srgb,var(--mist-glow) 95%,transparent) 0%,color-mix(in srgb,var(--mist-glow) 55%,transparent) 38%,transparent 72%), radial-gradient(70% 40% at 15% 85%,color-mix(in srgb,var(--mist-5) 70%,transparent) 0%,transparent 70%), linear-gradient(180deg,var(--mist-1) 0%,var(--mist-2) 26%,var(--mist-3) 52%,var(--mist-4) 80%,var(--mist-5) 100%);
+  --soft: var(--hk-glass);
+  --stroke: var(--hk-divider);
+  --accent-rgb: 29,29,31;
+  --ink-rgb: 29,29,31;
+  --faint: var(--hk-muted);
+  --text-2: var(--hk-ink-2);
+  --ink-2: var(--hk-ink-2);
+  --corner-control: var(--hk-r-m);
+  --corner-card: var(--hk-r-l);
+  --corner-sheet: 28px;
+}
+[data-skin=mist] body {
+  background: var(--mist-2);
+}
+[data-skin=mist] #app .app,
+[data-skin=mist] .start-view {
+  /* 不用 background-attachment: fixed——壳本身 100dvh 不滚动，fixed 只逼整屏重绘 */
+  background: var(--hk-sky);
+  background-size: 100% 100%;
+}
+[data-skin=mist] #app .game-shell,
+[data-skin=mist] #app .tab-pane,
+[data-skin=mist] #app .page-pane,
+[data-skin=mist] #app .feed,
+[data-skin=mist] #app .xiuxian-pane,
+[data-skin=mist] #app .tj-page,
+[data-skin=mist] #app .more-pane,
+[data-skin=mist] #app .reader-page {
+  background: 0 0;
+}
+[data-skin=mist] #app .panel,
+[data-skin=mist] #app .xx-card,
+[data-skin=mist] #app .tj-card,
+[data-skin=mist] #app .mp-row,
+[data-skin=mist] #app .drawer-card {
+  background: var(--hk-glass);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  border-radius: var(--hk-r-l);
+  box-shadow: var(--hk-inset),var(--hk-shadow);
+}
+[data-skin=mist] #app .panel:before,
+[data-skin=mist] #app .panel:after,
+[data-skin=mist] #app .xx-card:before,
+[data-skin=mist] #app .xx-card:after,
+[data-skin=mist] #app .tj-card:before,
+[data-skin=mist] #app .tj-card:after,
+[data-skin=mist] #app .mp-row:before,
+[data-skin=mist] #app .mp-row:after {
+  display: none;
+}
+[data-skin=mist] #app .xx-title,
+[data-skin=mist] #app .tj-title,
+[data-skin=mist] #app .more-heading,
+[data-skin=mist] #app .rd-title {
+  font-size: var(--hk-t-2xl);
+  letter-spacing: -.01em;
+  color: var(--hk-ink);
+  font-weight: 700;
+}
+
+/* 首页 */
+[data-skin=mist] .start-view h1 {
+  color: var(--hk-ink-2);
+}
+[data-skin=mist] .start-view .reel button {
+  color: var(--hk-ink);
+}
+[data-skin=mist] .start-view .reel b {
+  background: var(--hk-blue);
+}
+[data-skin=mist] .start-view .scale i {
+  background: #1e282447;
+}
+[data-skin=mist] .start-view .scale .now {
+  background: var(--hk-ink);
+}
+[data-skin=mist] .start-view .dial-controls button,
+[data-skin=mist] .start-view .choose span,
+[data-skin=mist] .start-view .shortcuts button {
+  color: var(--hk-ink-2);
+}
+[data-skin=mist] .start-view .circle {
+  background: var(--hk-glass);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  color: var(--hk-ink);
+}
+[data-skin=mist] .start-view .circle.send {
+  background: var(--hk-ink);
+  color: #fff;
+}
+[data-skin=mist] .start-view form {
+  background: var(--hk-glass-2);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  box-shadow: var(--hk-inset),var(--hk-float);
+  border-radius: 28px;
+}
+[data-skin=mist] .start-view input::placeholder {
+  color: var(--hk-muted);
+}
+[data-skin=mist] .start-view[aria-busy=true]:before {
+  background: var(--hk-ink);
+}
+[data-skin=mist] #app .reading-fade {
+  display: none;
+}
+[data-skin=mist] #app .tab-pane .feed {
+  -webkit-mask-image: linear-gradient(#0000 0,#000 44px);
+  mask-image: linear-gradient(#0000 0,#000 44px);
+}
+
+/* 叙事与选项 */
+[data-skin=mist] #app .app { --nav-height: 56px; --nav-edge: calc(6px + var(--safe-bottom)); }
+[data-skin=mist] #app .tab-pane .composer-wrap {
+  background: 0 0;
+  margin-bottom: 3px;
+}
+[data-skin=mist] #app .tab-pane .feed {
+  --feed-clearance: calc(var(--composer-bottom) + var(--composer-measured-height,100px) + 19px);
+}
+[data-skin=mist] #app .story-bar {
+  z-index: 3;
+  position: relative;
+}
+[data-skin=mist] #app .story-bar__menu,
+[data-skin=mist] #app .story-bar > .jump-bottom,
+[data-skin=mist] #app .story-options {
+  background: var(--hk-glass);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border-radius: 50%;
+}
+[data-skin=mist] #app .story-bar__title-button {
+  background: var(--hk-glass);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border-radius: var(--hk-pill);
+  padding: 0 16px;
+}
+@media(max-width:360px){[data-skin=mist] #app .story-bar__title-button{padding-inline:5px}}
+[data-skin=mist] #app .story-bar__title em {
+  font-style: normal;
+  font-size: var(--hk-t-s);
+  color: var(--hk-muted);
+}
+[data-skin=mist] #app .story-bar__title span {
+  font-size: var(--hk-t-b);
+  font-weight: 600;
+}
+[data-skin=mist] #app .feed-inner {
+  gap: 14px;
+}
+[data-skin=mist] #app .assistant-group {
+  gap: 10px;
+}
+[data-skin=mist] #app .assistant-group .prose {
+  background: var(--hk-paper);
+  border-radius: var(--hk-r-l);
+  box-shadow: none;
+  font-size: var(--reading-size, var(--t-reading));
+  color: var(--hk-ink);
+  max-width: none;
+  padding: 16px 18px;
+  line-height: var(--reading-leading, var(--t-reading-lh));
+}
+[data-skin=mist] #app .user-message {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  border-radius: var(--hk-r-l);
+  font-size: var(--hk-t-b);
+  color: var(--hk-ink);
+  background: #ffffff80;
+  padding: 10px 16px;
+  line-height: 1.5;
+}
+[data-skin=mist] #app .state-note {
+  width: 100%;
+  font: var(--hk-t-s)/1.4 var(--sans);
+  color: var(--hk-on-sky);
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: 0 0;
+  border-radius: 0;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+  display: flex;
+}
+[data-skin=mist] #app .state-note:before,
+[data-skin=mist] #app .state-note:after {
+  content: "";
+  background: #ffffff59;
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+}
+[data-skin=mist] #app .creation-block {
+  background: var(--hk-glass);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  border-radius: var(--hk-r-l);
+  padding: 0 16px;
+}
+[data-skin=mist] #app .creation-block summary {
+  color: var(--hk-ink-2);
+}
+[data-skin=mist] #app .choice-list .choice-chips {
+  gap: 8px;
+}
+[data-skin=mist] #app .choice-list .choice {
+  background: var(--hk-glass);
+  width: 100%;
+  min-height: 56px;
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  border-radius: var(--hk-r-l);
+  box-shadow: var(--hk-inset);
+  color: var(--hk-ink);
+  text-align: left;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  display: flex;
+}
+[data-skin=mist] #app .choice-list .choice-mark {
+  min-width: 30px;
+  height: 30px;
+  color: var(--hk-ink);
+  font-size: var(--hk-t-m);
+  letter-spacing: 0;
+  background: #ffffffd9;
+  border-radius: 9px;
+  flex: none;
+  place-items: center;
+  padding: 0 6px;
+  line-height: 1;
+  display: grid;
+}
+[data-skin=mist] #app .choice-list .choice-copy {
+  flex-direction: column;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  display: flex;
+}
+[data-skin=mist] #app .choice-list .choice-title {
+  font-size: var(--hk-t-b);
+  font-weight: 500;
+  line-height: 1.4;
+}
+[data-skin=mist] #app .choice-list .choice-desc {
+  font-size: var(--hk-t-m);
+  color: var(--hk-muted);
+  letter-spacing: 0;
+  margin: 0;
+  line-height: 1.45;
+}
+[data-skin=mist] #app .choice-list .choice.on {
+  background: var(--hk-ink);
+  border-color: var(--hk-ink);
+  color: #fff;
+}
+[data-skin=mist] #app .choice-list .choice.on .choice-mark {
+  color: #fff;
+  background: #ffffff29;
+}
+[data-skin=mist] #app .choice-list .choice.on .choice-desc {
+  color: #ffffff9e;
+}
+[data-skin=mist] #app .choice-list .choice-open {
+  background: #ffffff38;
+  min-height: 48px;
+}
+[data-skin=mist] #app .choice-list .choice-arrow {
+  color: var(--hk-muted);
+}
+[data-skin=mist] #app .choice-list .choice-foot {
+  align-items: center;
+  gap: 8px;
+}
+[data-skin=mist] #app .choice-list .choice-free {
+  border-radius: var(--hk-pill);
+  min-width: 0;
+  height: 46px;
+  font-size: var(--hk-t-b);
+  color: var(--hk-ink);
+  box-shadow: none;
+  background: #ffffffeb;
+  border: 0;
+  outline: none;
+  flex: 1;
+  padding: 0 18px;
+}
+[data-skin=mist] #app .choice-list .choice-free::placeholder {
+  color: #9aa1ad;
+}
+[data-skin=mist] #app .choice-list .choice-go {
+  border-radius: var(--hk-r-s);
+  background: var(--hk-ink);
+  color: #fff;
+  height: 46px;
+  font-size: var(--hk-t-b);
+  letter-spacing: .02em;
+  box-shadow: none;
+  flex: none;
+  padding: 0 20px;
+  font-weight: 500;
+}
+[data-skin=mist] #app .choice-list:not(.ready) .choice-go {
+  color: #1d1d1f66;
+  background: #ffffff59;
+}
+[data-skin=mist] #app .choice-list.done .choice:not(.on) {
+  opacity: .45;
+}
+[data-skin=mist] #app .composer-wrap {
+  background: 0 0;
+}
+
+/* 输入与导航 */
+[data-skin=mist] #app .composer {
+  background: var(--hk-glass-2);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  box-shadow: var(--hk-inset),var(--hk-float);
+}
+[data-skin=mist] #app .composer:focus-within {
+  border-color: #ffffffb3;
+}
+[data-skin=mist] #app .pr-ph,
+[data-skin=mist] #app .composer textarea::placeholder {
+  color: #7d8492;
+}
+[data-skin=mist] #app .pr-plus {
+  color: var(--hk-ink);
+}
+[data-skin=mist] #app .send-btn {
+  background: var(--hk-ink);
+  color: #fff;
+}
+[data-skin=mist] #app .send-btn.is-idle {
+  color: #1d1d1f59;
+  background: 0 0;
+}
+[data-skin=mist] #app .tabbar {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  box-shadow: var(--hk-inset),var(--hk-float);
+  border-radius: var(--hk-pill);
+  background: #fffc;
+  width: auto;
+  margin: 0 16px 6px;
+  padding: 5px;
+}
+[data-skin=mist] #app .tabbar:before {
+  background: var(--hk-ink);
+  box-shadow: none;
+  border-radius: var(--hk-pill);
+}
+[data-skin=mist] #app .tabbar .tab-btn {
+  color: #1d1d1f80;
+}
+[data-skin=mist] #app .tabbar .tab-btn.on {
+  color: #fff;
+  box-shadow: none;
+  background: 0 0;
+}
+[data-skin=mist] #app .tabbar .tab-btn.on svg:not(.tab-book,.tab-reader)>path:not(:first-child),
+[data-skin=mist] #app .tabbar .tab-btn.on .tab-reader>:not(:nth-child(4)) {
+  stroke: var(--hk-ink);
+}
+[data-skin=mist] #app .tabbar .tab-btn svg {
+  color: inherit;
+}
+[data-skin=mist] #app .tabbar .tab-label {
+  font-size: var(--hk-t-xs);
+  color: inherit;
+  letter-spacing: .02em;
+}
+[data-skin=mist] #app .tabbar .tab-btn.on .tab-label {
+  font-weight: 600;
+}
+
+/* 修行、图鉴与更多 */
+[data-skin=mist] #app .xx-body,
+[data-skin=mist] #app .xx-main,
+[data-skin=mist] #app .xx-side {
+  gap: 12px;
+}
+[data-skin=mist] #app .xx-card {
+  padding: 18px;
+}
+[data-skin=mist] #app .xx-btn {
+  background: var(--hk-glass);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  border-radius: var(--hk-pill);
+  color: var(--hk-ink);
+  font-size: var(--hk-t-m);
+  min-height: 38px;
+  box-shadow: none;
+  padding: 0 16px;
+}
+[data-skin=mist] #app .xx-seal {
+  background: var(--hk-blue);
+  color: #fff;
+  box-shadow: none;
+  border: 0;
+  font-weight: 600;
+}
+[data-skin=mist] #app .xx-dao {
+  font-size: var(--hk-t-xl);
+  color: var(--hk-ink);
+  font-weight: 600;
+}
+[data-skin=mist] #app .xx-tag {
+  color: var(--hk-ink);
+  font-size: var(--hk-t-s);
+  background: #ffffffbf;
+  border: 0;
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+[data-skin=mist] #app .xx-tag b {
+  color: var(--hk-muted);
+  margin-right: 4px;
+  font-weight: 500;
+}
+[data-skin=mist] #app .xx-sec-title {
+  font-size: var(--hk-t-b);
+  color: var(--hk-ink);
+  font-weight: 600;
+}
+[data-skin=mist] #app .xx-count {
+  color: var(--hk-muted);
+  font-weight: 400;
+  font-size: var(--hk-t-s);
+}
+[data-skin=mist] #app .xx-sec-rule {
+  display: none;
+}
+[data-skin=mist] #app .xx-bar {
+  border-radius: var(--hk-r-s);
+  min-height: 40px;
+}
+[data-skin=mist] #app .xx-bar-label {
+  font-size: var(--hk-t-m);
+  color: var(--hk-ink-2);
+}
+[data-skin=mist] #app .xx-bar-track {
+  background: #ffffff8c;
+  border-radius: 3px;
+  height: 6px;
+  overflow: hidden;
+}
+[data-skin=mist] #app .xx-bar-track i {
+  border-radius: 3px;
+  background: var(--hk-ink)!important;
+}
+[data-skin=mist] #app .xx-bar-val {
+  font-size: var(--hk-t-m);
+  font-variant-numeric: tabular-nums;
+  color: var(--hk-ink);
+  font-weight: 600;
+}
+[data-skin=mist] #app .xx-stats-foot {
+  color: var(--hk-muted);
+  font-size: var(--hk-t-s);
+}
+[data-skin=mist] #app .xx-bag-item,
+[data-skin=mist] #app .xx-person {
+  border-color: var(--hk-divider);
+}
+[data-skin=mist] #app .xx-bag-name,
+[data-skin=mist] #app .xx-person-name {
+  font-size: var(--hk-t-b);
+  color: var(--hk-ink);
+  font-weight: 500;
+}
+[data-skin=mist] #app .xx-bag-qty,
+[data-skin=mist] #app .xx-person-role {
+  color: var(--hk-muted);
+  font-size: var(--hk-t-m);
+  font-variant-numeric: tabular-nums;
+}
+[data-skin=mist] #app .tj-grid {
+  align-items: stretch;
+  gap: 10px;
+}
+[data-skin=mist] #app .tj-card {
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: flex-start;
+  padding: 16px;
+  display: flex;
+}
+[data-skin=mist] #app .tj-copy {
+  text-align: left;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  display: flex;
+}
+[data-skin=mist] #app .tj-copy>.tj-name-row,
+[data-skin=mist] #app .tj-copy>.tj-meta,
+[data-skin=mist] #app .tj-copy>.tj-desc {
+  margin: 0;
+}
+[data-skin=mist] #app .tj-copy>.tj-desc {
+  margin-top: 4px;
+}
+[data-skin=mist] #app .tj-name {
+  font-size: var(--hk-t-b);
+  color: var(--hk-ink);
+  font-weight: 600;
+}
+[data-skin=mist] #app .tj-meta {
+  font-size: var(--hk-t-s);
+  color: var(--hk-muted);
+}
+[data-skin=mist] #app .tj-desc {
+  font-size: var(--hk-t-m);
+  color: var(--hk-ink-2);
+  line-height: 1.5;
+}
+[data-skin=mist] #app .tj-chip,
+[data-skin=mist] #app .tj-ghost {
+  background: var(--hk-glass);
+  border: 1px solid var(--hk-glass-line);
+  border-radius: var(--hk-pill);
+  color: var(--hk-ink);
+}
+[data-skin=mist] #app .tj-chip.on {
+  background: var(--hk-ink);
+  color: #fff;
+}
+[data-skin=mist] #app .tujian-search,
+[data-skin=mist] #app .pb-bottom-search {
+  background: var(--hk-glass-2);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border: 1px solid var(--hk-glass-line);
+  box-shadow: var(--hk-inset),var(--hk-float);
+  border-radius: 28px;
+}
+[data-skin=mist] #app .tj-search input::placeholder {
+  color: #7d8492;
+}
+[data-skin=mist] #app .mp-list.pb-more-matrix {
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  display: grid;
+}
+[data-skin=mist] #app .mp-list.pb-more-matrix .mp-row {
+  grid-area: auto;
+  width: auto;
+  min-height: 80px;
+  padding: 14px;
+}
+[data-skin=mist] #app .pb-more-glyph {
+  width: 36px;
+  height: 36px;
+  color: var(--hk-ink);
+  background: #fffc;
+  border-radius: 50%;
+}
+[data-skin=mist] #app .mp-row-label {
+  font-size: var(--hk-t-b);
+  color: var(--hk-ink);
+  font-weight: 600;
+}
+[data-skin=mist] #app .mp-row-value {
+  font-size: var(--hk-t-m);
+  color: color-mix(in srgb, var(--hk-ink) 64%, transparent);
+}
+[data-skin=mist] #app .mp-note,
+[data-skin=mist] #app .pb-more-note {
+  border-color: #ffffff59;
+}
+[data-skin=mist] #app .mp-note-text {
+  color: var(--hk-on-sky);
+  font-size: var(--hk-t-s);
+}
+[data-skin=mist] #app .rd-leaf {
+  background: #fffffff5;
+}
+
+/* 阅读、选世界与弹层 */
+[data-skin=mist] #app .reader-select {
+  appearance: none;
+  border: 1px solid var(--hk-glass-line);
+  border-radius: var(--hk-pill);
+  height: 38px;
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  color: var(--hk-ink);
+  font-size: var(--hk-t-m);
+  box-shadow: none;
+  background: #ffffff8c url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%231d1d1f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") right 13px center no-repeat;
+  padding: 0 32px 0 16px;
+}
+[data-skin=mist] #app .confirm-dialog {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  border-radius: var(--hk-r-l);
+  box-shadow: var(--hk-float);
+  background: #ffffffe6;
+}
+[data-skin=mist] #app .confirm-btn {
+  border-radius: var(--hk-r-s);
+}
+[data-skin=mist] #app .story-drawer {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  background: #f6f8fceb;
+  border-radius: 0 28px 28px 0;
+}
+[data-skin=mist] .catalog-dialog {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  background: #f8fafdf0;
+  border-radius: 28px 28px 0 0;
+}
+[data-skin=mist] .catalog-dialog .results .row[aria-pressed=true],
+[data-skin=mist] .catalog-dialog .row[aria-pressed=true] {
+  background: #1d1d1f0d;
+}
+[data-skin=mist] .catalog-dialog .row[aria-pressed=true] i {
+  border-color: var(--hk-ink);
+}
+[data-skin=mist] .catalog-dialog .genre-group .row {
+  background: #1d1d1f0a;
+}
+[data-skin=mist] .catalog-dialog .genre-group h3 {
+  color: var(--hk-muted);
+}
+[data-skin=mist] .catalog-dialog label {
+  border-radius: var(--hk-pill);
+  background: #fff;
+}
+[data-skin=mist] .catalog-dialog footer button {
+  background: var(--hk-ink);
+  border-radius: var(--hk-r-s);
+}
+@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))) {
+  :root[data-skin=mist] {
+    --hk-glass: #ffffffb8;
+    --hk-glass-2: #ffffffd9;
+  }
+}
+[data-skin=mist] #app .reader-toolbar > .reader-select {
+  min-width: 0;
+}
+[data-skin=mist] #app .choice-list .choice-go {
+  border: 0;
+}
+[data-skin=mist] #app .reader-chrome,
+[data-skin=mist] #app .reader-progress {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  background: #ffffff61;
+}
+/* 进度条带及其下延的底栏托底区必须不透字：悬浮底栏下不再透出正文行 */
+[data-skin=mist] #app .reader-progress { background: #fffffff0; }
+[data-skin=mist] #app .reader-chrome {
+  border-bottom: 1px solid #ffffff59;
+}
+[data-skin=mist] #app .rd-leaf-line {
+  background: var(--hk-divider);
+}
+[data-skin=mist] body:not(.dock-collapsed) #app .app:not(.dock-collapsed) .tabbar .tab-btn svg {
+  width: 20px;
+  height: 20px;
+}
+[data-skin=mist] #app .tabbar .tab-btn {
+  align-content: center;
+  row-gap: 1px;
+}
+[data-skin=mist] #app .tabbar .tab-label {
+  font-size: var(--t-mini);
+  line-height: 12px;
+}
+
+/* 交互卡与滚动留白 */
+[data-skin=mist] body:not(.dock-collapsed) #app .app:not(.dock-collapsed) .tabbar {
+  height: 56px;
+}
+[data-skin=mist] #app .tabbar .tab-btn {
+  height: 100%;
+  min-height: 0;
+}
+[data-skin=mist] #app .app.dock-collapsed .tabbar,
+[data-skin=mist] body.dock-collapsed #app .tabbar {
+  height: 50px;
+}
+/* The composition surface is an invisible reading lane; authored Container
+   boundaries alone receive skin material. No additional message-wide glass. */
+[data-skin=mist] #app .g-composition {
+  --vfr-panel-surface:var(--hk-glass-2);
+}
+@media (prefers-reduced-transparency:reduce), (forced-colors:active) {
+  [data-skin=mist] #app .g-composition { --vfr-panel-surface:var(--universal-surface); }
+}
+/* VFR: skin supplies material tokens; primitives and GLIDE own paint/state. */
+[data-skin=mist] #app .g-composition {
+  --vfr-field-surface: #f6f5f2;
+  --vfr-field-edge: #1d1d1f22;
+  --vfr-field-signal: var(--hk-ink);
+  --vfr-pick-rest: #f5f4f1;
+  --vfr-pick-selected: #fffefa;
+  --vfr-pick-edge: #77746d;
+  --vfr-pick-light: linear-gradient(155deg, #fff, #ffffff00 78%);
+  --vfr-pick-shine: inset 0 1px 0 #fff, 0 2px 6px #302c2517;
+  --vfr-field-light: inset 0 1px 0 #fff, 0 1px 2px #302c250a;
+  --vfr-field-thumb: #fffefa;
+  --vfr-action-bg: var(--hk-ink);
+  --vfr-action-fg: #fff;
+  --vfr-status-surface: #fffc;
+  --vfr-status-edge: transparent;
+}
+[data-skin=mist] #app .g-composition .g-field,
+[data-skin=mist] #app .g-composition .g-slider,
+[data-skin=mist] #app .g-composition .g-divider {
+  border-color: #1d1d1f14;
+}
+[data-skin=mist] #app .g-composition .g-field-label,
+[data-skin=mist] #app .g-composition .g-metric-label {
+  color: #4b504d;
+}
+[data-skin=mist] #app .send-btn.is-idle:not(:disabled) {
+  background: var(--hk-ink);
+  color: #fff;
+}
+[data-skin=mist] #app .composer {
+  background: #ffffffd1;
+}
+[data-skin=mist] #app .feed .g-composition {
+  --mist-spring: linear(0,.009,.035 2.1%,.141 4.4%,.281 6.7%,.723 12.9%,.938 16.7%,1.017 19.4%,1.077 22.7%,1.099 26%,1.088 30.6%,1.017 41.8%,.999 48.4%,.995 57.4%,1);
+}
+/* 设置与弹层 */
+[data-skin=mist] #app .settings-view {
+  background: var(--hk-sky) fixed;
+  background-size: 100% 100dvh;
+}
+[data-skin=mist] #app .settings-view:before,
+[data-skin=mist] #app .settings-view:after {
+  display: none;
+}
+[data-skin=mist] #app .settings-view .settings-viewport {
+  box-shadow: none;
+  color: var(--hk-ink);
+  background: 0 0;
+}
+[data-skin=mist] #app .settings-view .settings-nav h2 {
+  font-size: var(--hk-t-l);
+  letter-spacing: 0;
+  color: var(--hk-ink);
+  font-weight: 600;
+}
+[data-skin=mist] #app .settings-view .settings-back,
+[data-skin=mist] #app .settings-view .settings-nav .icon-btn {
+  background: var(--hk-glass-2);
+  width: 36px;
+  height: 36px;
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  color: var(--hk-ink);
+  transition: transform .42s var(--mist-spring2);
+  border: 0;
+  border-radius: 50%;
+  place-items: center;
+  display: grid;
+}
+[data-skin=mist] #app .settings-view .settings-back:active {
+  transition-duration: .1s;
+  transform: scale(.9);
+}
+:root[data-skin=mist] {
+  --mist-spring2: var(--mist-spring);
+}
+[data-skin=mist] #app .settings-view .sd-group,
+[data-skin=mist] #app .settings-view .settings-group,
+[data-skin=mist] #app .settings-view .sd-card {
+  background: var(--hk-glass-2);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  box-shadow: 0 0 0 .5px var(--hk-glass-line);
+  border-radius: var(--hk-r-l);
+  border: 0;
+  margin-bottom: 14px;
+  padding: 4px 16px;
+  overflow: hidden;
+}
+[data-skin=mist] #app .settings-view .sd-group.sd-group-tint {
+  background: var(--hk-glass);
+}
+[data-skin=mist] #app .settings-view .sd-group.sd-actions-sticky {
+  box-shadow: var(--hk-float);
+  background: #ffffffd1;
+}
+[data-skin=mist] #app .settings-view .sd-group-title {
+  font-size: var(--hk-t-s);
+  letter-spacing: 0;
+  color: var(--hk-muted);
+  padding: 14px 0 6px;
+  font-weight: 500;
+}
+[data-skin=mist] #app .settings-view .sd-note-line,
+[data-skin=mist] #app .settings-view .ver-line {
+  color: var(--hk-on-sky);
+  text-shadow: none;
+  font-size: var(--hk-t-s);
+  padding-inline: 6px;
+  line-height: 1.6;
+}
+[data-skin=mist] #app .settings-view .sd-note {
+  color: var(--hk-muted);
+  font-size: var(--hk-t-s);
+  line-height: 1.7;
+}
+[data-skin=mist] #app .settings-view :is(.sd-desc,.sd-value,.sd-card-desc) {
+  color: var(--hk-muted);
+  font-size: var(--hk-t-s);
+}
+[data-skin=mist] #app .settings-view :is(.sd-row,.settings-row) {
+  background: linear-gradient(var(--hk-divider),var(--hk-divider)) 16px 0/calc(100% - 16px) 1px no-repeat;
+  width: calc(100% + 32px);
+  min-height: 54px;
+  color: var(--hk-ink);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .16s var(--hk-ease);
+  border: 0;
+  border-radius: 0;
+  margin-inline: -16px;
+  padding: 10px 16px;
+}
+[data-skin=mist] #app .settings-view :is(.sd-group-title,.sd-group>:first-child)+:is(.sd-row,.settings-row),
+[data-skin=mist] #app .settings-view .sd-group>:is(.sd-row,.settings-row):first-child {
+  background-image: none;
+}
+[data-skin=mist] #app .settings-view :is(button.sd-row,label.sd-row,.settings-row):active {
+  background-color: #1d1d1f0f;
+  transition-duration: 0s;
+}
+[data-skin=mist] #app .settings-view :is(.sd-name,.sd-name-btn,.settings-row-text) {
+  color: var(--hk-ink);
+  font-size: var(--hk-t-b);
+  letter-spacing: 0;
+  font-weight: 400;
+}
+[data-skin=mist] #app .settings-view .settings-row-text small {
+  color: var(--hk-muted);
+}
+[data-skin=mist] #app .settings-view .settings-symbol {
+  width: 18px;
+  height: 18px;
+  color: var(--hk-ink-2);
+  stroke-width: 1.75px;
+}
+[data-skin=mist] #app .settings-view .sd-arrow {
+  color: #1d1d1f47;
+  width: 16px;
+  height: 16px;
+}
+[data-skin=mist] #app .settings-view .sd-row.danger .sd-name {
+  color: #d9443a;
+}
+[data-skin=mist] #app .settings-view .sd-row[aria-pressed=true] .sd-name {
+  font-weight: 500;
+}
+[data-skin=mist] #app .settings-view .sd-row[aria-pressed=true] .sd-arrow {
+  box-sizing: border-box;
+  background: var(--hk-ink);
+  color: #fff;
+  stroke-width: 3px;
+  width: 22px;
+  height: 22px;
+  animation: mistPop .42s var(--mist-spring2) both;
+  border-radius: 50%;
+  padding: 5px;
+}
+@keyframes mistPop {
+  0% {
+    opacity: 0;
+    transform: scale(.4);
+  }
+}
+[data-skin=mist] #app .settings-view .sd-radio input[type=radio],
+[data-skin=mist] #app .settings-view input[type=radio] {
+  appearance: none;
+  cursor: pointer;
+  width: 22px;
+  height: 22px;
+  transition: box-shadow .2s var(--hk-ease),background-color .2s var(--hk-ease);
+  background: 0 0;
+  border-radius: 50%;
+  flex: none;
+  margin: 0;
+  box-shadow: inset 0 0 0 1.5px #1d1d1f38;
+}
+[data-skin=mist] #app .settings-view input[type=radio]:checked {
+  background: var(--hk-ink) radial-gradient(circle,#fff 0 3.5px,transparent 4px);
+  box-shadow: none;
+  animation: mistPop .42s var(--mist-spring2) both;
+}
+[data-skin=mist] #app .settings-view input[type=radio]:disabled {
+  opacity: .4;
+}
+[data-skin=mist] #app .settings-view .world-switch,
+[data-skin=mist] .world-switch {
+  width: 48px;
+  height: 28px;
+  box-shadow: none;
+  transition: background-color .25s var(--hk-ease);
+  background: #1d1d1f24;
+  border: 0;
+  border-radius: 14px;
+}
+[data-skin=mist] #app .settings-view .world-switch:after,
+[data-skin=mist] .world-switch:after {
+  width: 24px;
+  height: 24px;
+  transition: transform .28s var(--mist-spring2);
+  background: #fff;
+  top: 2px;
+  left: 2px;
+  box-shadow: 0 2px 6px #00000029,0 0 0 .5px #0000000a;
+}
+[data-skin=mist] #app .settings-view .world-switch[aria-checked=true],
+[data-skin=mist] .world-switch[aria-checked=true] {
+  background: var(--hk-ink);
+  border-color: var(--hk-ink);
+}
+[data-skin=mist] #app .settings-view .world-switch[aria-checked=true]:after,
+[data-skin=mist] .world-switch[aria-checked=true]:after {
+  transform: translate(20px);
+}
+[data-skin=mist] #app .settings-view .world-switch:disabled {
+  opacity: .4;
+}
+[data-skin=mist] #app .settings-view .chip-opt {
+  border-radius: var(--hk-pill);
+  color: var(--hk-ink);
+  font-size: var(--hk-t-m);
+  transition: transform .42s var(--mist-spring2),background-color .2s var(--hk-ease),color .2s var(--hk-ease);
+  background: #ffffffb8;
+  border: 0;
+  box-shadow: 0 0 0 .5px #1e28240f;
+}
+[data-skin=mist] #app .settings-view .chip-opt.on {
+  background: var(--hk-ink);
+  color: #fff;
+}
+[data-skin=mist] #app .settings-view .chip-opt:active {
+  transition-duration: .1s;
+  transform: scale(.95);
+}
+[data-skin=mist] #app .settings-view .sd-field>span {
+  color: var(--hk-muted);
+  font-size: var(--hk-t-s);
+}
+[data-skin=mist] #app .settings-view :is(.sd-field input,.sd-field select,.sd-textarea,.sd-row input:not([type=radio]):not([type=range]),.field input,.field select,.form-input,.form-select) {
+  border-radius: var(--hk-r-s);
+  color: var(--hk-ink);
+  min-height: 44px;
+  transition: box-shadow .2s var(--hk-ease);
+  background: #ffffffe0;
+  border: 0;
+  box-shadow: inset 0 0 0 .5px #1e282414;
+}
+[data-skin=mist] #app .settings-view :is(.sd-field input,.sd-field select,.sd-textarea,.sd-row input,.form-input):focus {
+  box-shadow: inset 0 0 0 1.5px var(--hk-ink);
+  outline: none;
+}
+[data-skin=mist] #app .settings-view .sd-field select {
+  appearance: none;
+  padding-right: 34px;
+  background: #ffffffe0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%231d1d1f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") right 14px center no-repeat!important;
+}
+[data-skin=mist] #app .settings-view input[type=range] {
+  accent-color: var(--hk-ink);
+}
+[data-skin=mist] #app .settings-view .sd-actions {
+  gap: 8px;
+}
+[data-skin=mist] #app .settings-view .sd-link {
+  border-radius: var(--hk-pill);
+  background: var(--hk-ink);
+  color: #fff;
+  min-height: 38px;
+  font-size: var(--hk-t-m);
+  letter-spacing: 0;
+  transition: transform .42s var(--mist-spring2),opacity .2s;
+  border: 0;
+  align-items: center;
+  padding: 0 16px;
+  font-weight: 500;
+  display: inline-flex;
+}
+[data-skin=mist] #app .settings-view .sd-link.sd-link-muted {
+  color: var(--hk-ink-2);
+  background: #1d1d1f0f;
+}
+[data-skin=mist] #app .settings-view .sd-link:active {
+  transition-duration: .1s;
+  transform: scale(.95);
+}
+[data-skin=mist] #app .settings-view .sd-link:disabled {
+  opacity: .4;
+}
+[data-skin=mist] #app .settings-view .sd-collapse {
+  border-radius: var(--hk-pill);
+  background: var(--hk-glass-2);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  color: var(--hk-ink);
+  font-size: var(--hk-t-m);
+  transition: transform .42s var(--mist-spring2);
+  border: 0;
+}
+[data-skin=mist] #app .settings-view .sd-collapse:active {
+  transition-duration: .1s;
+  transform: scale(.95);
+}
+[data-skin=mist] #app .settings-view .sd-status {
+  color: var(--hk-muted);
+}
+[data-skin=mist] #app .settings-view .sd-corrupt-notice {
+  border-radius: var(--hk-r-m);
+  background: #ffffffd9;
+  border: 0;
+}
+[data-skin=mist] #app .toast {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  box-shadow: var(--hk-float);
+  color: #fff;
+  font-size: var(--hk-t-s);
+  background: #1d1d1fdb;
+  border: 0;
+  padding: 10px 16px;
+}
+[data-skin=mist] #app .toast-action {
+  color: #fff;
+  text-underline-offset: 3px;
+  text-decoration: underline;
+}
+[data-skin=mist] #app .overlay {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  background: #141a1838;
+}
+[data-skin=mist] #app .confirm-dialog {
+  border-radius: var(--hk-r-l);
+  background: #ffffffe6;
+  border: 0;
+  padding: 22px 18px 16px;
+}
+[data-skin=mist] #app .confirm-title {
+  font-size: var(--hk-t-b);
+  letter-spacing: 0;
+  color: var(--hk-ink);
+  font-weight: 600;
+}
+[data-skin=mist] #app .confirm-body {
+  color: var(--hk-muted);
+  font-size: var(--hk-t-m);
+  margin-bottom: 18px;
+  line-height: 1.6;
+}
+[data-skin=mist] #app .confirm-btn {
+  border-radius: var(--hk-pill);
+  min-height: 46px;
+  color: var(--hk-ink);
+  transition: transform .42s var(--mist-spring2),background-color .2s;
+  background: #1d1d1f0f;
+  border: 0;
+  font-weight: 500;
+}
+[data-skin=mist] #app .confirm-btn:active {
+  transition-duration: .1s;
+  transform: scale(.95);
+}
+[data-skin=mist] #app .confirm-btn.confirm-danger {
+  color: #fff;
+  background: #e5484d;
+}
+[data-skin=mist] #app .confirm-btn.confirm-ok {
+  background: var(--hk-ink);
+  color: #fff;
+}
+[data-skin=mist] .model-switch-sheet::backdrop,
+[data-skin=mist] .start-view dialog::backdrop {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  background: #141a1838;
+}
+[data-skin=mist] .model-switch-panel {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  background: #f8faf9e6;
+  border: 0;
+  border-radius: 28px 28px 0 0;
+}
+[data-skin=mist] .start-view dialog nav {
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  background: #f8faf9e6;
+  border: 0;
+}
+[data-skin=mist] .start-view dialog nav>button {
+  border-radius: var(--hk-r-m);
+  transition: background-color .16s var(--hk-ease);
+}
+[data-skin=mist] .start-view dialog nav>button:active {
+  background-color: #1d1d1f0f;
+  transition-duration: 0s;
+}
+@media (prefers-reduced-motion:reduce) {
+  [data-skin=mist] #app .settings-view *,
+  [data-skin=mist] #app .settings-view :after,
+  [data-skin=mist] #app .confirm-btn {
+    transition: none!important;
+    animation: none!important;
+  }
+}
+[data-skin=mist] #app .settings-view .settings-viewport {
+  clip-path: inset(0 16px);
+}
+[data-skin=mist] #app .settings-view .sd-row>.sd-name:first-child+.sd-arrow {
+  margin-left: auto;
+}
+[data-skin=mist] #app .settings-view :is(.sd-field input,.sd-field select,.sd-row input:not([type=radio]):not([type=range]):not([type=color]),.form-input,.form-select) {
+  min-height: 46px;
+  font-size: var(--hk-t-b);
+  padding: 0 14px;
+}
+[data-skin=mist] #app .settings-view .sd-field select {
+  padding-right: 36px;
+}
+[data-skin=mist] #app .settings-view .sd-textarea {
+  padding: 12px 14px;
+}
+[data-skin=mist] #app .settings-view .sd-field {
+  gap: 6px;
+  padding: 8px 0 10px;
+  display: grid;
+}
+[data-skin=mist] #app .settings-view .sd-field small {
+  color: var(--hk-muted);
+  font-size: var(--hk-t-xs);
+  line-height: 1.6;
+}
+[data-skin=mist] #app .settings-view .sd-row>.sd-name+.sd-switch {
+  margin-left: auto;
+}
+[data-skin=mist] #app .settings-view .sd-row[aria-checked=true] .sd-name {
+  font-weight: 500;
+}
+[data-skin=mist] #app .settings-view .sd-row[role=radio][aria-checked=true] .sd-arrow {
+  box-sizing: border-box;
+  background: var(--hk-ink);
+  color: #fff;
+  stroke-width: 3px;
+  width: 22px;
+  height: 22px;
+  animation: mistPop .42s var(--mist-spring2) both;
+  border-radius: 50%;
+  padding: 5px;
+}
+[data-skin=mist] #app .settings-view .sd-row[role=radio] .sd-desc {
+  margin-left: auto;
+}
+[data-skin=mist] #app .settings-view input[type=radio]:not(:checked) {
+  box-shadow: inset 0 0 0 1.5px #1d1d1f4d;
+}
+[data-skin=mist] #app .settings-view button.sd-row>.sd-name:first-child+.sd-value:last-child {
+  color: var(--hk-ink-2);
+}
+[data-skin=mist] #app .settings-view input[type=range] {
+  appearance: none;
+  background: 0 0;
+  flex: 1;
+  max-width: 200px;
+  height: 28px;
+  margin-left: auto;
+}
+[data-skin=mist] #app .settings-view input[type=range]::-webkit-slider-runnable-track {
+  background: #1d1d1f1f;
+  border-radius: 2px;
+  height: 4px;
+}
+[data-skin=mist] #app .settings-view input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 26px;
+  height: 26px;
+  transition: transform .42s var(--mist-spring2);
+  background: #fff;
+  border-radius: 50%;
+  margin-top: -11px;
+  box-shadow: 0 2px 6px #0000002e,0 0 0 .5px #0000000f;
+}
+[data-skin=mist] #app .settings-view input[type=range]:active::-webkit-slider-thumb {
+  transition-duration: .12s;
+  transform: scale(1.12);
+}
+[data-skin=mist] #app .settings-view input[type=range]::-moz-range-track {
+  background: #1d1d1f1f;
+  border-radius: 2px;
+  height: 4px;
+}
+[data-skin=mist] #app .settings-view input[type=range]::-moz-range-progress {
+  background: var(--hk-ink);
+  border-radius: 2px;
+  height: 4px;
+}
+[data-skin=mist] #app .settings-view input[type=range]::-moz-range-thumb {
+  background: #fff;
+  border: 0;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  box-shadow: 0 2px 6px #0000002e;
+}
+[data-skin=mist] #app .settings-view .sd-note-line {
+  color: #ffffffdb;
+  text-shadow: 0 1px 8px #1e282440;
+  margin: 0;
+  padding: 0 16px 10px;
+}
+[data-skin=mist] #app .settings-view .sd-group .sd-note-line {
+  color: var(--hk-muted);
+  text-shadow: none;
+  padding: 4px 0 10px;
+}
+[data-skin=mist] #app .settings-view .ver-line {
+  text-align: center;
+  color: #1d1d1f6b;
+  text-shadow: none;
+  letter-spacing: .04em;
+}
+[data-skin=mist] #app .settings-view .sd-group-tint .sd-actions {
+  justify-content: flex-start;
+  padding: 4px 0 14px;
+}
+[data-skin=mist] #app .settings-view .sd-collapse {
+  width: 100%;
+  min-height: 46px;
+  margin: 2px 0 10px;
+}
+[data-skin=mist] #app .settings-view .settings-nav:before {
+  background: #ffffff8c;
+}
+
+/* 存档 */
+[data-skin=mist] #app .save-card {
+  background: var(--hk-glass-2);
+  -webkit-backdrop-filter: var(--hk-blur);
+  backdrop-filter: var(--hk-blur);
+  box-shadow: 0 0 0 .5px var(--hk-glass-line);
+  border-radius: var(--hk-r-l);
+  border: 0;
+}
+[data-skin=mist] #app .save-card.current {
+  background: #ffffffdb;
+}
+[data-skin=mist] #app .badge-now {
+  border-radius: var(--hk-pill);
+  background: var(--hk-ink);
+  color: #fff;
+  font-size: var(--hk-t-xs);
+  border: 0;
+  padding: 2px 8px;
+  line-height: 1.5;
+}
+[data-skin=mist] #app .save-card :is(.action-btn,.u-btn-secondary) {
+  border-radius: var(--hk-pill);
+  color: var(--hk-ink);
+  min-height: 38px;
+  transition: transform .42s var(--mist-spring2);
+  background: #1d1d1f0f;
+  border: 0;
+  padding: 0 16px;
+}
+[data-skin=mist] #app .save-card :is(.action-btn,.u-btn):active {
+  transition-duration: .1s;
+  transform: scale(.95);
+}
+[data-skin=mist] #app .save-manage {
+  color: var(--hk-muted);
+}
+[data-skin=mist] #app .settings-view .settings-footer,
+[data-skin=mist] #app .settings-view .ver-line {
+  text-align: center;
+  width: 100%;
+}
+
+/* ==========================================================================
+   v165 · 雾面材质层（尺寸来自 system.css，这里只管底色、磨砂、高光）
+   ========================================================================== */
+:root[data-skin=mist] {
+  /* 厚玻璃：顶边 1px 高光 + 底边微亮，所有用 --hk-inset 的玻璃一起升级 */
+  --hk-inset: inset 0 1px 0 rgba(255,255,255,.62), inset 0 -.5px 0 rgba(255,255,255,.2);
+  --z-ink: var(--hk-ink); --z-ink-2: var(--hk-ink-2);
+  --z-muted: #6b716e; --z-faint: #9aa09c;   /* 中性灰绿，不再偏蓝 */
+  --z-fill: rgba(29,29,31,.07);
+  --z-line: rgba(30,40,36,.08);
+}
+/* 页底透出天空 */
+[data-skin=mist] #app :is(.xiuxian-pane,.tj-page,.more-pane) { background: transparent; }
+/* 统一玻璃卡 */
+[data-skin=mist] #app :is(.xx-card,.tj-card,.pb-more-matrix .mp-row,.mp-clear) {
+  background: var(--hk-glass) !important; background-image: none !important;
+  -webkit-backdrop-filter: var(--hk-blur); backdrop-filter: var(--hk-blur);
+  box-shadow: var(--hk-inset), 0 0 0 .5px var(--hk-glass-line) !important; border: 0 !important;
+}
+[data-skin=mist] #app .pb-more-matrix .pb-more-glyph { background: rgba(255,255,255,.72) !important; box-shadow: var(--hk-inset); }
+[data-skin=mist] #app .mp-clear { color: #c8363f; }
+/* 浮在天空上的小控件：白磨砂 + 高光 */
+[data-skin=mist] #app :is(.xx-btn,.start-view .circle:not(.send)) {
+  background: rgba(255,255,255,.58); -webkit-backdrop-filter: var(--hk-blur); backdrop-filter: var(--hk-blur);
+  box-shadow: var(--hk-inset), 0 0 0 .5px var(--hk-glass-line); color: var(--hk-ink);
+}
+/* 落在天空上的说明字 */
+[data-skin=mist] #app .mp-note-text { color: rgba(255,255,255,.88); text-shadow: 0 1px 8px rgba(30,40,36,.25); }
+/* 头像：跟着底色走 */
+[data-skin=mist] #app .xx-seal { background: linear-gradient(135deg, var(--mist-glow), var(--mist-3)); color: var(--hk-ink); box-shadow: var(--hk-inset); }
+/* 能力条 */
+[data-skin=mist] #app .xx-card .xx-bar-track { height: 6px; background: rgba(29,29,31,.08); }
+/* 首页输入框：去掉偏紫描边 */
+[data-skin=mist] #app .start-view form, [data-skin=mist] #app .start-view form:focus-within { border-color: rgba(255,255,255,.5); }
+/* 侧边栏：抽屉本体透明，整块磨砂，分组行半透白 */
+[data-skin=mist] #app .start-view dialog { background: transparent; }
+[data-skin=mist] #app .start-view dialog nav { background: color-mix(in srgb, var(--mist-glow) 72%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.4); backdrop-filter: blur(28px) saturate(1.4); border-radius: 0 28px 28px 0; box-shadow: var(--hk-inset); }
+[data-skin=mist] #app .start-view dialog nav > button:not(.circle) { background: rgba(255,255,255,.66); box-shadow: inset 0 -.5px 0 var(--z-line); }
+[data-skin=mist] #app .start-view dialog nav > button:not(.circle):nth-last-child(2),
+[data-skin=mist] #app .start-view dialog nav > button.preferences { box-shadow: none; }
+[data-skin=mist] #app .start-view dialog .circle { background: rgba(255,255,255,.66); }
+/* 滚动边缘：内容靠近底栏时渐隐，不再硬切 */
+[data-skin=mist] #app :is(.xx-body,.tj-scroll) {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 64px), transparent);
+}
+[data-skin=mist] #app .xx-body { padding-bottom: 120px; }
+/* 防色带：天空上叠 3% 细颗粒 */
+[data-skin=mist] body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: .035;
+  transform: translateZ(0); contain: strict;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* perf: scrolling surfaces use translucent solid, blur only fixed chrome */
+[data-skin=mist] #app .user-message,[data-skin=mist] #app .creation-block,[data-skin=mist] #app .choice-list .choice,[data-skin=mist] #app .panel,[data-skin=mist] #app .xx-card,[data-skin=mist] #app .tj-card{backdrop-filter:none;-webkit-backdrop-filter:none;background:#ffffffd9}
+/* perf F1 扩围：存档卡/更多矩阵行/抽屉卡/设置分组/折叠钮/人物按钮同属重复滚动面，摘 blur 改半透实色；blur 只留固定铬层与弹层。选择器带 .settings-view 保特异性压过原声明。 */
+[data-skin=mist] #app :is(.save-card,.mp-row,.mp-clear,.drawer-card,.page-pane.xiuxian-pane .xx-btn,.settings-view .sd-group,.settings-view .settings-group,.settings-view .sd-card,.settings-view .sd-collapse){backdrop-filter:none;-webkit-backdrop-filter:none;background:#ffffffd9}
+[data-skin=mist] #app .save-card.current{background:#ffffffdb}
+
+/* 切皮肤防错位（2026-12-15 真机）：切换瞬间禁全部过渡，旧胶囊层不残影；
+   输入栏宽度封顶不溢出右边缘；textarea 矩形焦点框去掉，焦点只亮胶囊边。 */
+html.skin-switching *, html.skin-switching *::before, html.skin-switching *::after {
+  transition: none !important;
+}
+@media (max-width: 1023px) {
+  #app .tab-pane .composer-wrap { max-width: 100vw; box-sizing: border-box; }
+  #app .tab-pane .composer { max-width: 100%; box-sizing: border-box; }
+}
+#app .tab-pane .composer textarea:focus,
+#app .tab-pane .composer textarea:focus-visible {
+  outline: none !important; box-shadow: none !important; border: 0 !important; background: transparent !important;
+}
+
+/* 雾面收纳/桌面几何：mist 无层会压过 dock/layout 分层规则，此处显式对齐 */
+@media (max-width: 1023px) {
+  [data-skin=mist] :is(body.dock-collapsed, .app.dock-collapsed) #app .tabbar,
+  [data-skin=mist] #app .app.dock-collapsed .tabbar {
+    width: 100%; margin: 0; padding: 0 8px var(--safe-bottom); border-radius: 0;
+    border-left: 0; border-right: 0; border-bottom: 0;
+  }
+}
+@media (min-width: 1024px) {
+  [data-skin=mist] #app .tabbar { width: auto; margin: 0; }
+}
+/* 手机端雾面正文卡行宽与原版对齐：卡片近出血+内边距14，390px 内容宽 348（原版356，差8） */
+@media (max-width: 600px) {
+  [data-skin=mist] #app .assistant-group .prose { margin-inline: -10px; padding: 16px 14px; }
+}
+
+/* 形变/拖动期降级（P0-5）：底栏 FLIP、抽屉跟手期间摘 backdrop-filter，
+   底色补到近实色防透空；噪点层同摘。动画结束 class 摘除即恢复。 */
+[data-skin=mist] body.dock-morphing::after,
+[data-skin=mist] body.shell-dragging::after { opacity: 0; }
+[data-skin=mist] body.dock-morphing #app :is(.tabbar, .composer),
+[data-skin=mist] body.shell-dragging #app .story-drawer {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: #fffffff5;
+}
+}

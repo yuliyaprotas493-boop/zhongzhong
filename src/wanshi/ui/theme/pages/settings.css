@@ -1,0 +1,446 @@
+/* 设置页：自 src/wanshi/ui/theme/layout.css 抽出，随懒加载页面加载，不进首帧 runtime.css。层级不变。 */
+@layer foundation {
+/* 不可点的行（表单未填、最后一个启用的模型、唯一接口）须看得出来，否则与可点行无异 */
+.settings-view .sd-row:disabled { opacity: .45; cursor: default; }
+.settings-view .sd-row:disabled:hover { background: transparent; }
+.settings-view .sd-row:focus-visible { outline: 2px solid rgba(var(--accent-rgb), .55); outline-offset: -2px; }
+.settings-view .sd-name {
+  flex: none;
+  font: var(--fs-14)/1.6 var(--sans);
+  letter-spacing: .04em;
+  color: var(--grey-9);
+}
+.settings-view .sd-value {
+  margin-left: auto;
+  font: var(--fs-12)/1.6 var(--sans);
+  letter-spacing: .04em;
+  color: var(--grey-6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52%;
+}
+.settings-view .sd-desc {
+  margin-left: auto;
+  font: var(--fs-12)/1.6 var(--sans);
+  letter-spacing: .04em;
+  color: var(--grey-6);
+}
+.settings-view .sd-arrow {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--accent);
+  opacity: .8;
+  margin-left: var(--sp-1);
+  transition: transform .18s;
+}
+.settings-view .sd-row:hover .sd-arrow { transform: translateX(2px); }
+.settings-view .sd-switch.world-switch {
+  margin-left: auto;
+  width: 42px;
+  height: 24px;
+  border-radius: 12px;
+  border: 1px solid var(--grey-3);
+  background: var(--grey-2);
+}
+.settings-view .sd-switch.world-switch::after {
+  width: 16px;
+  height: 16px;
+  top: 3px;
+  left: 3px;
+  background: var(--paper-light);
+  box-shadow: var(--sh-1);
+}
+.settings-view .sd-switch.world-switch[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.settings-view .sd-switch.world-switch[aria-checked="true"]::after { transform: translateX(18px); }
+.settings-view .sd-group-tint {
+  background: rgba(140, 154, 147, .08);
+  padding: var(--sp-3) var(--sp-3) var(--sp-3);
+}
+.settings-view .sd-group-tint .sd-group-title { padding-bottom: var(--sp-1); }
+.settings-view .sd-note {
+  margin: 0 0 var(--sp-3);
+  font: var(--fs-12)/1.9 var(--serif);
+  letter-spacing: .02em;
+  color: var(--grey-7);
+}
+.settings-view .sd-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.settings-view .sd-link {
+  border: 0;
+  background: transparent;
+  transition: color .2s ease;
+  padding: var(--sp-1) 0;
+  font: var(--fs-12)/1.6 var(--sans);
+  letter-spacing: .06em;
+  color: var(--accent);
+  cursor: pointer;
+}
+.settings-view .sd-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.settings-view .sd-link-muted { color: var(--grey-6); }
+.settings-view .sd-tail {
+  margin: var(--sp-1) 0 var(--sp-4);
+  text-align: center;
+  font: var(--fs-12)/1.7 var(--serif);
+  letter-spacing: .08em;
+  color: var(--grey-6);
+}
+.settings-view .sd-collapse {
+  display: block;
+  width: min(100%, 200px);
+  margin: 0 auto var(--sp-4);
+  min-height: 38px;
+  border: 1px solid var(--grey-3);
+  border-radius: 19px;
+  background: transparent;
+  color: var(--grey-7);
+  font: var(--fs-12)/1.6 var(--sans);
+  letter-spacing: .08em;
+  cursor: pointer;
+  transition: border-color .18s, color .18s, background .18s;
+}
+.settings-view .sd-collapse:hover { border-color: rgba(var(--accent-rgb), .6); color: var(--accent); background: rgba(var(--accent-rgb), .04); }
+.settings-view .sd-cards { display: flex; flex-direction: column; gap: var(--sp-2); }
+.settings-view .sd-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-3);
+  border: 1px solid var(--grey-2);
+  border-radius: 10px;
+  background: rgba(var(--surface-rgb), .45);
+  color: var(--grey-9);
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-press) var(--ease-out), border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.settings-view .sd-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(var(--accent-rgb), .45);
+  background: rgba(var(--surface-rgb), .72);
+  box-shadow: var(--sh-3);
+}
+.settings-view .sd-card:active { transform: translateY(0) scale(.97); }
+.settings-view .sd-card:focus-visible { outline: 2px solid rgba(var(--accent-rgb), .55); outline-offset: 2px; }
+.settings-view .sd-card-seal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(var(--accent-rgb), .7);
+  border-radius: 1px;
+  background: rgba(var(--accent-rgb), .035);
+}
+.settings-view .sd-card-seal > span {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border: 1px solid rgba(var(--accent-rgb), .35);
+  font: 400 var(--fs-20)/1 var(--serif);
+  color: var(--accent);
+}
+.settings-view .sd-card-copy { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.settings-view .sd-card-name { font: 400 var(--fs-16)/1.35 var(--serif); letter-spacing: .08em; color: var(--grey-9); }
+.settings-view .sd-card-desc { font: var(--fs-12)/1.55 var(--sans); letter-spacing: .02em; color: var(--grey-7); }
+.settings-view .sd-card-arrow { margin-left: auto; width: 14px; height: 14px; flex: none; color: var(--grey-7); opacity: .8; transition: transform .18s ease, color .18s ease; }
+.settings-view .sd-card:hover .sd-card-arrow { transform: translateX(2px); color: var(--accent); }
+@media (max-width: 1023px) {
+  .settings-view .sd-cards { gap: var(--sp-2); }
+  .settings-view .sd-card { padding: var(--sp-3) var(--sp-3); gap: var(--sp-3); }
+  .settings-view .sd-card-seal { width: 34px; height: 34px; }
+  .settings-view .sd-card-seal > span { width: 27px; height: 27px; font-size: var(--fs-16); }
+  .settings-view .sd-card-name { font-size: var(--fs-14); }
+  .settings-view .sd-card-desc { font-size: var(--fs-12); }
+}
+.settings-view .settings-footer { margin-top: auto; padding: 0 var(--sp-1) var(--sp-1); display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.settings-view .settings-footer .ver-line { margin: 0; text-align: left; font: var(--fs-12)/1.6 var(--num, var(--sans)); letter-spacing: .08em; color: var(--grey-6); }
+.settings-view .sd-bless { margin: 0; text-align: right; font: var(--fs-12)/1.6 var(--serif); letter-spacing: .08em; color: var(--grey-6); }
+@media (min-width: 1024px) {
+  .settings-view .settings-body { padding: 0 0 var(--sp-2); }
+}
+@media (min-width: 1024px) {
+  .settings-view {
+    padding: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+  .settings-view::before {
+    background: rgba(140, 154, 147, .18);
+    filter: none;
+    opacity: 1;
+  }
+  .settings-view::after {
+    background: var(--grey-2);
+  }
+  .settings-viewport {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 430px;
+    height: 100%;
+    overflow: hidden;
+    background: rgba(250, 248, 242, .98);
+    border-left: 1px solid var(--grey-2);
+    box-shadow: var(--sh-4);
+  }
+  .settings-page { padding: 0 var(--sp-8); }
+  /* 抽屉定宽 430px 后，track 需按页数撑开，否则第二页会溢出到抽屉外 */
+  .settings-viewport > .settings-track { width: 100%; height: 100%; }
+  /* 抽屉定宽后，track 宽度须为「页数 × 100%」，否则页面互相叠压 */
+  .settings-viewport > .settings-track > .settings-page { flex: 0 0 100%; min-width: 0; }
+  .settings-nav {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    min-height: 0;
+    margin: 0;
+    padding: var(--sp-8) 0 0;
+    border-bottom: 0;
+    background: transparent;
+  }
+  .settings-nav h2 {
+    order: 1;
+    margin: 0;
+    padding: 0;
+    text-align: left;
+    font: 400 var(--fs-24)/1.6 var(--serif);
+    letter-spacing: .08em;
+    color: var(--grey-9);
+  }
+  .settings-nav .settings-back {
+    order: 2;
+    width: 26px;
+    height: 26px;
+    margin-top: var(--sp-2);
+    color: var(--grey-7);
+  }
+  .settings-nav .settings-back svg { width: 16px; height: 16px; }
+  .settings-view .settings-body { padding: var(--sp-6) 0 var(--sp-6); }
+  .settings-view .settings-footer { padding-bottom: var(--sp-8); }
+}
+.settings-view .sd-theme-hint {
+  margin: 0 0 var(--sp-6);
+  font: var(--fs-12)/1.9 var(--sans);
+  letter-spacing: .04em;
+  color: var(--grey-6);
+}
+@media (max-width: 1023px) {
+  .settings-view {
+    padding: 0;
+    background: transparent;
+  }
+  .settings-view::before { background: rgba(140, 154, 147, .18); filter: none; opacity: 1; }
+  .settings-view::after { background: var(--grey-3); }
+  .settings-viewport {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 88vh;
+    max-height: 88vh;
+    overflow: auto;
+    background: var(--paper);
+    border-radius: 20px 20px 0 0;
+    box-shadow: var(--sh-4);
+    padding: var(--sp-2) var(--sp-4) calc(var(--sp-4) + var(--safe-bottom, 0));
+  }
+  .settings-page { padding: 0; }
+  /* 移动端抽屉内页：去掉 page-pane 自带内边距与底部留白，避免内容被裁 */
+  .settings-page .saves-page.page-pane {
+    padding: 0 0 var(--sp-1);
+    overflow: visible;
+    min-height: 0;
+  }
+  .settings-nav {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: 0;
+    margin: 0 0 var(--sp-3);
+    padding: var(--sp-1) 0 0;
+    border-bottom: 0;
+    background: transparent;
+  }
+  .settings-nav::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    width: 48px;
+    height: 4px;
+    margin-left: -var(--sp-6);
+    border-radius: 2px;
+    background: var(--grey-3);
+  }
+  .settings-nav .settings-back { order: 0; width: 30px; height: 30px; }
+  .settings-nav h2 {
+    order: 1;
+    margin: 0;
+    text-align: left;
+    font: 400 var(--fs-24)/1.5 var(--serif);
+    letter-spacing: .08em;
+  }
+  .settings-view .settings-body { padding: 0 0 var(--sp-1); }
+  /* 设置三步排版（2026-12-08 绽发）：分组去外框，内容直接贴页面；组间留白 32px，组内标题贴内容。 */
+  .settings-view .sd-group {
+    margin-bottom: var(--sp-8);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .settings-view .sd-group-tint {
+    background: rgba(140, 154, 147, .08);
+    border: 0;
+    border-radius: 0;
+    padding: var(--sp-3) var(--sp-3);
+  }
+  .settings-view .sd-group-title { padding: 0 0 var(--sp-1); font: var(--fs-14)/1.5 var(--serif); letter-spacing: .08em; }
+  .settings-view .sd-row { min-height: 46px; padding: var(--sp-2) 0; border-top-color: var(--grey-2); }
+  .settings-view .sd-name { font-size: var(--fs-12); letter-spacing: .06em; color: var(--grey-7); }
+  .settings-view .sd-value { font-size: var(--fs-12); }
+  .settings-view .sd-arrow { color: var(--accent); }
+  .settings-view .sd-tail { margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-12); }
+  .settings-view .sd-collapse { margin-bottom: var(--sp-3); }
+  .settings-view .settings-footer { padding: 0 var(--sp-1) var(--sp-1); }
+  .settings-view .settings-footer .ver-line { font-size: var(--fs-12); }
+  .settings-view .sd-bless { font-size: var(--fs-12); }
+}
+
+/* 移动端主题卡：单列，避免溢出底部面板 */
+
+/* 设置子页：行式字段与文本块（统一根页语言） */
+.settings-view .sd-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-1);
+  border-top: 1px solid var(--grey-2);
+}
+.settings-view .sd-group-title + .sd-field { border-top: 0; }
+.settings-view .sd-field > span:first-child {
+  font: var(--fs-12)/1.6 var(--sans);
+  letter-spacing: .06em;
+  color: var(--grey-7);
+}
+.settings-view .sd-field input,
+.settings-view .sd-field select {
+  width: 100%;
+  min-height: 34px;
+  padding: var(--sp-1) 0;
+  border: 0;
+  border-bottom: 1px solid var(--grey-3);
+  border-radius: 0;
+  background: transparent;
+  color: var(--grey-9);
+  font: var(--fs-14)/1.6 var(--sans);
+  letter-spacing: .02em;
+  transition: border-color .18s;
+}
+.settings-view .sd-field input:focus,
+.settings-view .sd-field select:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+.settings-view .sd-field input::placeholder { color: var(--grey-4); }
+.settings-view .sd-field small { font: var(--fs-12)/1.7 var(--sans); color: var(--grey-6); letter-spacing: .02em; }
+.settings-view .sd-block {
+  padding: var(--sp-3) var(--sp-1);
+  border-top: 1px solid var(--grey-2);
+  font: var(--fs-14)/1.9 var(--serif);
+  color: var(--grey-7);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.settings-view .sd-textarea {
+  width: 100%;
+  min-height: 132px;
+  padding: var(--sp-2) 0;
+  border: 0;
+  border-top: 1px solid var(--grey-2);
+  border-bottom: 1px solid var(--grey-3);
+  border-radius: 0;
+  background: transparent;
+  color: var(--grey-9);
+  font: var(--fs-14)/1.8 var(--sans);
+  resize: vertical;
+}
+.settings-view .sd-textarea:focus { outline: none; border-bottom-color: var(--accent); }
+.settings-view .sd-note-line {
+  margin: 0 0 var(--sp-3);
+  font: var(--fs-12)/1.9 var(--sans);
+  letter-spacing: .03em;
+  color: var(--grey-6);
+}
+.settings-view .sd-chips { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-1); }
+.settings-view .sd-chips .chip-opt {
+  min-height: 32px;
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--grey-3);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--grey-7);
+  font: var(--fs-12)/1.6 var(--sans);
+  cursor: pointer;
+  transition: border-color 180ms var(--ease-out), background 180ms var(--ease-out), color 180ms var(--ease-out);
+}
+.settings-view .sd-chips .chip-opt:hover { border-color: rgba(var(--accent-rgb), .55); }
+.settings-view .sd-chips .chip-opt.on { background: var(--accent); border-color: var(--accent); color: var(--paper-light); }
+.settings-view .sd-status { margin: var(--sp-1) 0 var(--sp-3); font: var(--fs-12)/1.7 var(--sans); color: var(--grey-6); }
+.settings-view .sd-status.ok { color: var(--green); }
+.settings-view .sd-status.bad { color: var(--red); }
+.settings-view .sd-row.danger .sd-name { color: var(--red); }
+.settings-view .sd-range-row { display: flex; align-items: center; gap: var(--sp-3); }
+.settings-view .sd-range-row input[type="range"] { flex: 1; accent-color: var(--accent); }
+.settings-view .version-note {
+  padding: var(--sp-3) var(--sp-1);
+  border-top: 1px solid var(--grey-2);
+  background: transparent;
+  border-radius: 0;
+  color: var(--grey-9);
+  font: var(--fs-14)/1.8 var(--sans);
+}
+.settings-view .version-note:first-child { border-top: 0; }
+.settings-view .version-note h3 { margin: 0; font: var(--fs-14)/1.6 var(--serif); letter-spacing: .08em; color: var(--grey-9); }
+.settings-view .version-note time { color: var(--grey-6); font-size: var(--fs-12); }
+.settings-view .version-note ul { margin: var(--sp-2) 0 0; padding-inline-start: var(--sp-4); list-style: disc; }
+.settings-view .version-note li + li { margin-top: var(--sp-1); }
+
+/* 级联保序：原 layout.css 尾部位于抽出段之后的 settings 覆盖，随页带走。 */
+.more-pane .more-title, .settings-view .settings-nav h2 { font-size: var(--fs-24); line-height: var(--lh-title); }
+.settings-view .settings-viewport { box-shadow: var(--sh-3); }
+.settings-view .sd-group { margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-4); }
+.settings-view .sd-group-title { padding: var(--sp-2) 0; font-size: var(--fs-16); line-height: var(--lh-title); }
+.settings-view .sd-row { padding: var(--sp-2) 0; }
+.settings-view :is(.sd-name, .sd-name-btn, .sd-card-name) { font-size: var(--fs-14); }
+.settings-view :is(.sd-value, .sd-desc, .sd-card-desc, .sd-note, .sd-link, .sd-tail, .sd-theme-hint, .sd-note-line) { font-size: var(--fs-12); }
+.settings-view .sd-cards { gap: var(--sp-2); }
+.settings-view .sd-card { gap: var(--sp-3); padding: var(--sp-3); box-shadow: var(--sh-1); }
+.settings-view .sd-field { gap: var(--sp-2); padding: var(--sp-3) 0; }
+.settings-view .sd-field > span:first-child, .settings-view .sd-field small { font-size: var(--fs-12); }
+.settings-view :is(.sd-field input, .sd-field select, .sd-textarea, .sd-block) { font-size: var(--t-reading); }
+  .settings-view .settings-viewport { padding: var(--sp-3) var(--sp-4) calc(var(--sp-4) + var(--safe-bottom, 0px)); }
+  .settings-view .settings-nav { gap: var(--sp-2); margin-bottom: var(--sp-3); padding-top: var(--sp-1); }
+.settings-view .settings-body { padding: 0 0 var(--sp-2); }
+.settings-view .sd-row { gap: var(--sp-2); border-top-color: var(--grey-2); }
+.settings-view :is(.sd-actions, .sd-range-row) { gap: var(--sp-3); }
+.settings-view .sd-card-copy { gap: var(--sp-1); }
+.settings-view .sd-chips { gap: var(--sp-2); padding: var(--sp-1) 0; }
+.settings-view :is(.sd-status, .sd-bless, .settings-footer .ver-line, .version-note time) { font-size: var(--fs-12); }
+.settings-view .version-note h3 { font-size: var(--fs-14); }
+.settings-view .version-note ul { margin-top: var(--sp-2); padding-inline-start: var(--sp-4); }
+.settings-view .version-note li + li { margin-top: var(--sp-1); }
+.settings-view .settings-footer { gap: var(--sp-3); padding: 0 var(--sp-1) var(--sp-1); }
+.settings-view .sd-collapse { margin-bottom: var(--sp-4); border-color: var(--grey-2); color: var(--grey-7); font-size: var(--fs-12); box-shadow: var(--sh-1); }
+.settings-view .sd-chips .chip-opt { padding: var(--sp-1) var(--sp-3); border-color: var(--grey-2); color: var(--grey-7); font-size: var(--fs-12); box-shadow: var(--sh-1); }
+.settings-view .sd-chips .chip-opt.on { border-color: var(--accent); color: var(--paper-light); }
+.settings-view .sd-chips .chip-opt { min-height: var(--touch-min); }
+}

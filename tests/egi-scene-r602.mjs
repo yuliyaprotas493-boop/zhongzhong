@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {sceneFocusBounds,sceneAspectWidth,SCENE_VIEW,sceneViewBox} from '../src/wanshi/genui/primitives/sceneViewport.ts';
+import {renderScene} from '../src/wanshi/genui/primitives/sceneView.ts';
+import Scene from '../src/wanshi/genui/primitives/Scene.ts';
+import {normalizeCompositionSpec} from '../src/wanshi/genui/normalizeComposition.ts';
+import {validateCompositionFrame} from '../src/wanshi/genui/renderer/validation.ts';
+import {toCanonicalDocument,validateCanonicalDocument} from '../src/wanshi/inpage/canonical.ts';
+const all=(v,t)=>!v||typeof v!=='object'?[]:[...(v.type===t?[v]:[]),...(Array.isArray(v.children)?v.children.flatMap(x=>all(x,t)):[])];
+const svg=v=>all(v,'svg')[0];
+const base={label:'局部结构',objects:['circle,50,40,5,p0','textc,50,52,3,currentColor,中心'],readouts:['值|2|单位']};
+const original=renderScene(base),focused=renderScene({...base,framing:'content'});
+assert.equal(svg(original).props.viewBox,'0 0 100 80');
+assert.notEqual(svg(focused).props.viewBox,'0 0 100 80');
+assert.deepEqual(all(original,'circle')[0].props,all(focused,'circle')[0].props);
+assert.equal(all(original,'dd')[0].children,all(focused,'dd')[0].children);
+for(const p of [{params:['r=5:1:10:1:半径']},{tracks:['duration=4','clock=on']},{input1:1}])assert.equal(svg(renderScene({...base,...p,framing:'content'})).props.viewBox,'0 0 100 80');
+assert.equal(sceneFocusBounds([0,0,100,80]),null);assert.equal(sceneFocusBounds([-1,1,8,8]),null);assert.equal(sceneFocusBounds([NaN,1,8,8]),null);
+for(let x=0;x<=95;x+=5)for(let y=0;y<=75;y+=5){const b=[x,y,x+5,y+5],f=sceneFocusBounds(b);assert.ok(f);assert.ok(f[0]<=x+1e-8&&f[1]<=y+1e-8&&f[2]>=x+5-1e-8&&f[3]>=y+5-1e-8);assert.ok(f[0]>=0&&f[1]>=0&&f[2]<=100+1e-8&&f[3]<=80+1e-8);assert.ok(f[2]-f[0]>=100/3-1e-8&&f[3]-f[1]>=80/3-1e-8);}
+assert.equal(sceneAspectWidth(SCENE_VIEW),'31.25rem');assert.equal(sceneAspectWidth(SCENE_VIEW,true),'22rem');assert.equal(sceneAspectWidth([0,0,20,100]),'5rem');assert.equal(sceneAspectWidth([0,0,100,10]),'36rem');
+const live=Scene.setup(base);let tree=live();const focusButton=all(tree,'button').find(x=>x.children==='聚焦图形');assert.ok(focusButton);focusButton.props.onClick();tree=live();assert.notEqual(svg(tree).props.viewBox,'0 0 100 80');all(tree,'button').find(x=>x.children==='恢复原视图').props.onClick();assert.equal(svg(live()).props.viewBox,'0 0 100 80');
+const authored=Scene.setup({...base,framing:'content'});assert.notEqual(svg(authored()).props.viewBox,'0 0 100 80');all(authored(),'button').find(x=>x.children==='查看原画布').props.onClick();assert.equal(svg(authored()).props.viewBox,'0 0 100 80');all(authored(),'button').find(x=>x.children==='恢复默认取景').props.onClick();assert.notEqual(svg(authored()).props.viewBox,'0 0 100 80');
+const moving=Scene.setup({...base,tracks:['duration=4','clock=on']});assert.ok(!all(moving(),'button').some(x=>x.children==='聚焦图形'));
+const read=renderScene({...base,readouts:['缺值|$missing|米','长单位|1|非常长的复合单位用于验证数值可读性']});assert.equal(all(read,'dd')[0].props['data-unknown'],'true');assert.equal(all(read,'dd')[1].props['data-long'],'true');
+const p=normalizeCompositionSpec({schema:'wanshi-composition',version:1,state:{},root:{type:'Scene',props:{...base,framing:'content'}}});validateCompositionFrame(p,{mode:'live'});assert.equal(validateCanonicalDocument(toCanonicalDocument(p)).count,1);assert.equal(p.root.props.framing,'content');
+console.log('PASS R6.02: legacy framing, static opt-in, 320 bounds cases, ratio caps, manual focus/reset, dynamic guard, readouts, Canonical admission.');

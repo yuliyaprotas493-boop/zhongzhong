@@ -1,0 +1,53 @@
+/* 更多页：自 src/wanshi/styles.css 抽出，随懒加载页面加载，不进首帧 runtime.css。层级不变。 */
+@layer foundation {
+/* —— 更多页 · 设置中心（照《移动端工作台与设置中心》主菜单视图：小标题＋搜索＋手风琴分组＋白卡行） —— */
+.more-title{margin:var(--sp-1) 0 0;text-align:center;font-size:var(--fs-16);font-weight:600;letter-spacing:.08em;color:var(--grey-9)}
+.more-search{display:flex;align-items:center;gap:var(--sp-2);min-height:40px;padding:0 var(--sp-3);border:1px solid var(--grey-2);border-radius:12px;background:var(--surface)}
+.more-search:focus-within{border-color:var(--grey-6)}
+.more-search-icon{width:18px;height:18px;flex:none;color:var(--grey-6)}
+.more-search input{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--grey-9);font-size:var(--fs-16);padding:var(--sp-2) 0}
+.more-search input::placeholder{color:var(--grey-6)}
+.more-empty{padding:var(--sp-6) 0;text-align:center;color:var(--grey-6);font-size:var(--fs-14)}
+.more-group{display:flex;flex-direction:column;gap:0}
+.more-group-head{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:34px;padding:0 var(--sp-1);border:0;background:none;color:var(--grey-7);font:500 var(--fs-12) ui-sans-serif,system-ui,sans-serif;letter-spacing:.08em;cursor:pointer}
+.more-group-head:active{color:var(--grey-9)}
+.more-chevron{width:16px;height:16px;flex:none;transition:transform .25s ease}
+.more-chevron.closed{transform:rotate(-90deg)}
+.more-rows{display:grid;grid-template-rows:1fr;transition:grid-template-rows .25s ease}
+.more-rows.collapsed{grid-template-rows:0fr}
+.more-rows-inner{overflow:hidden;min-height:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--grey-2);border-radius:12px;transition:border-width .25s ease}
+.more-rows.collapsed .more-rows-inner{border-width:0}
+.more-row{display:flex;align-items:center;gap:var(--sp-3);min-height:52px;border:0;border-radius:0;background:transparent;color:var(--grey-9);font-size:var(--fs-14);padding:0 var(--sp-3);text-align:left;cursor:pointer;transition:background .15s}
+.more-row + .more-row{border-top:1px solid var(--grey-2)}
+.more-row:active{background:var(--grey-1)}
+.more-row.danger{color:var(--red)}
+.more-row.danger .more-row-icon{color:var(--red)}
+.more-row-icon{width:20px;height:20px;flex:none;color:var(--grey-7)}
+.more-row-label{flex:1;min-width:0}
+.more-row-arrow{width:16px;height:16px;flex:none;color:var(--grey-6)}
+.tabbar {
+  grid-area:nav;position:absolute;z-index:6;inset-inline:0;margin-inline:auto;bottom:var(--nav-edge);
+  width: min(calc(100% - 32px), 400px); height: var(--nav-height); border-radius: 999px;
+  padding: 5px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  opacity: 1; transform: translateY(0); visibility: visible; pointer-events: auto;
+}
+@media (min-width:1024px){.tabbar{position:static;width:auto;height:auto;border-radius:0;padding:0;grid-template-columns:1fr;grid-template-rows:repeat(5,minmax(0,1fr));bottom:auto;margin:0}}
+.reader-page.reader-night ~ .tabbar:has(.tab-btn.on .tab-reader) {
+  --ink: #f3ecdd;
+  --ink-rgb: 243, 236, 221;
+  --muted: #bbc7ba;
+  --surface: #24382f;
+  --glass-tab-fill: var(--surface);
+  --glass-tab-shadow: none;
+}
+.tabbar:where(:not(.lg-host))::before {
+  content: ""; position: absolute; pointer-events: none; inset: 5px auto 5px 5px;
+  width: calc((100% - 10px) / 5); border-radius: inherit; opacity: 0;
+  transform: translateX(var(--tab-offset, 0%)); transition: transform 250ms var(--ease-out), opacity .18s var(--ease-out);
+  background: var(--glass-tab-fill);
+  box-shadow: var(--glass-tab-shadow);
+}
+.tabbar:where(:not(.lg-host)):has(.tab-btn.on)::before { opacity: 1; }
+.tabbar:has(:nth-child(2 of .tab-btn).on) { --tab-offset: 100%; }
+.tabbar:has(:nth-child(3 of .tab-btn).on) { --tab-offset: 200%; }
+}
