@@ -1,0 +1,380 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "位置选择": "",
+    "陈默安排": "",
+    "物资分配_罐头": 3,
+    "物资分配_水": 2,
+    "物资分配_绷带": 1,
+    "物资分配_止痛药": 8,
+    "备注": ""
+  },
+  "derived": {
+    "总罐头": {
+      "op": "sum",
+      "args": [
+        {
+          "ref": "物资分配_罐头"
+        }
+      ]
+    },
+    "总水": {
+      "op": "sum",
+      "args": [
+        {
+          "ref": "物资分配_水"
+        }
+      ]
+    },
+    "总绷带": {
+      "op": "sum",
+      "args": [
+        {
+          "ref": "物资分配_绷带"
+        }
+      ]
+    },
+    "总止痛药": {
+      "op": "sum",
+      "args": [
+        {
+          "ref": "物资分配_止痛药"
+        }
+      ]
+    }
+  },
+  "root": {
+    "type": "Container",
+    "props": {
+      "padding": "medium",
+      "maxWidth": "readable"
+    },
+    "children": [
+      {
+        "type": "Column",
+        "props": {
+          "gap": "large"
+        },
+        "children": [
+          {
+            "type": "Column",
+            "props": {
+              "gap": "small"
+            },
+            "children": [
+              {
+                "type": "Title",
+                "props": {
+                  "text": "今晚安排",
+                  "level": 2
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "天色已暗，狗叫声在靠近。陈默腿伤行动缓慢，必须立刻决定。",
+                  "tone": "muted"
+                }
+              }
+            ]
+          },
+          {
+            "type": "Divider",
+            "props": {
+              "space": "medium"
+            }
+          },
+          {
+            "type": "Column",
+            "props": {
+              "gap": "medium"
+            },
+            "children": [
+              {
+                "type": "Label",
+                "props": {
+                  "text": "过夜地点"
+                }
+              },
+              {
+                "type": "Radio",
+                "props": {
+                  "name": "位置选择",
+                  "layout": "vertical",
+                  "options": [
+                    {
+                      "label": "留在加油站主厅——门窗破损，视野开阔，但无法封闭",
+                      "value": "加油站主厅"
+                    },
+                    {
+                      "label": "躲进后面小仓库——能关门，狭窄黑暗，只有一个出口",
+                      "value": "小仓库"
+                    },
+                    {
+                      "label": "趁天黑前赶往西边建筑——一公里路程，陈默会拖慢速度，途中暴露风险高",
+                      "value": "西边建筑"
+                    }
+                  ],
+                  "value": {
+                    "state": "位置选择"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Divider",
+            "props": {
+              "space": "medium"
+            }
+          },
+          {
+            "type": "Column",
+            "props": {
+              "gap": "medium"
+            },
+            "children": [
+              {
+                "type": "Label",
+                "props": {
+                  "text": "陈默的处理"
+                }
+              },
+              {
+                "type": "Radio",
+                "props": {
+                  "name": "陈默安排",
+                  "layout": "vertical",
+                  "options": [
+                    {
+                      "label": "给他用止痛药和绷带，让他保持行动能力",
+                      "value": "治疗"
+                    },
+                    {
+                      "label": "省下药物，只做简单包扎",
+                      "value": "节约"
+                    },
+                    {
+                      "label": "让他自己决定要不要用药",
+                      "value": "陈默决定"
+                    }
+                  ],
+                  "value": {
+                    "state": "陈默安排"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Divider",
+            "props": {
+              "space": "medium"
+            }
+          },
+          {
+            "type": "Column",
+            "props": {
+              "gap": "small"
+            },
+            "children": [
+              {
+                "type": "Row",
+                "props": {
+                  "gap": "small",
+                  "align": "center",
+                  "justify": "space-between"
+                },
+                "children": [
+                  {
+                    "type": "Label",
+                    "props": {
+                      "text": "今晚物资使用"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "根据计划调整消耗",
+                      "tone": "muted"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "Grid",
+                "props": {
+                  "columns": 2,
+                  "gap": "medium"
+                },
+                "children": [
+                  {
+                    "type": "Column",
+                    "props": {
+                      "gap": "xsmall"
+                    },
+                    "children": [
+                      {
+                        "type": "Caption",
+                        "props": {
+                          "text": "罐头（剩余3）"
+                        }
+                      },
+                      {
+                        "type": "Slider",
+                        "props": {
+                          "name": "物资分配_罐头",
+                          "label": "消耗",
+                          "min": 0,
+                          "max": 3,
+                          "step": 1,
+                          "value": {
+                            "state": "物资分配_罐头"
+                          },
+                          "unit": "罐"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Column",
+                    "props": {
+                      "gap": "xsmall"
+                    },
+                    "children": [
+                      {
+                        "type": "Caption",
+                        "props": {
+                          "text": "水（剩余2瓶）"
+                        }
+                      },
+                      {
+                        "type": "Slider",
+                        "props": {
+                          "name": "物资分配_水",
+                          "label": "消耗",
+                          "min": 0,
+                          "max": 2,
+                          "step": 1,
+                          "value": {
+                            "state": "物资分配_水"
+                          },
+                          "unit": "瓶"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Column",
+                    "props": {
+                      "gap": "xsmall"
+                    },
+                    "children": [
+                      {
+                        "type": "Caption",
+                        "props": {
+                          "text": "绷带（剩余半卷）"
+                        }
+                      },
+                      {
+                        "type": "Slider",
+                        "props": {
+                          "name": "物资分配_绷带",
+                          "label": "消耗",
+                          "min": 0,
+                          "max": 1,
+                          "step": 1,
+                          "value": {
+                            "state": "物资分配_绷带"
+                          },
+                          "unit": "卷"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Column",
+                    "props": {
+                      "gap": "xsmall"
+                    },
+                    "children": [
+                      {
+                        "type": "Caption",
+                        "props": {
+                          "text": "止痛药（剩余8颗）"
+                        }
+                      },
+                      {
+                        "type": "Slider",
+                        "props": {
+                          "name": "物资分配_止痛药",
+                          "label": "消耗",
+                          "min": 0,
+                          "max": 8,
+                          "step": 1,
+                          "value": {
+                            "state": "物资分配_止痛药"
+                          },
+                          "unit": "颗"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Divider",
+            "props": {
+              "space": "medium"
+            }
+          },
+          {
+            "type": "Column",
+            "props": {
+              "gap": "small"
+            },
+            "children": [
+              {
+                "type": "Label",
+                "props": {
+                  "text": "补充说明（选填）"
+                }
+              },
+              {
+                "type": "Textarea",
+                "props": {
+                  "name": "备注",
+                  "placeholder": "有其他安排或注意事项可以在这里写",
+                  "rows": 3,
+                  "value": {
+                    "state": "备注"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Spacer",
+            "props": {
+              "size": "small"
+            }
+          },
+          {
+            "type": "Button",
+            "props": {
+              "label": "确定安排",
+              "variant": "primary",
+              "action": {
+                "type": "submitIntent",
+                "value": "确认行动"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

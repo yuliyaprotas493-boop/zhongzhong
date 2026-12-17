@@ -1,0 +1,962 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "l0": false,
+    "l1": false,
+    "l2": false,
+    "l3": false,
+    "l4": false,
+    "l5": false,
+    "l6": false,
+    "l7": false
+  },
+  "root": {
+    "type": "Column",
+    "children": [
+      {
+        "type": "Column",
+        "children": [
+          {
+            "type": "Text",
+            "props": {
+              "text": "舞台灯光 · 纸面预演"
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "九盏灯各耗1单位，最多同时亮6盏。点按任意一盏切换；不控制实际舞台。"
+            }
+          },
+          {
+            "type": "Row",
+            "children": [
+              {
+                "type": "Button",
+                "props": {
+                  "label": "左1：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l0",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l0"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r000"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "左1：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l0",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l0"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r001"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "左2：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l1",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l1"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r010"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "左2：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l1",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l1"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r011"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "左3：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l2",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l2"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r020"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "左3：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l2",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l2"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r021"
+              }
+            ]
+          },
+          {
+            "type": "Row",
+            "children": [
+              {
+                "type": "Button",
+                "props": {
+                  "label": "中1：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l3",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l3"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r100"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "中1：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l3",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l3"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r101"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "中2：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l4",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l4"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r110"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "中2：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l4",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l4"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r111"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "中3：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l5",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l5"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r120"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "中3：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l5",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l5"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r121"
+              }
+            ]
+          },
+          {
+            "type": "Row",
+            "children": [
+              {
+                "type": "Button",
+                "props": {
+                  "label": "右1：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l6",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l6"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r200"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "右1：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l6",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l6"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r201"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "右2：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l7",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l7"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r210"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "右2：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l7",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l7"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r211"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "右3：灭",
+                  "variant": "secondary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l8",
+                    "value": true
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l8"
+                    },
+                    {
+                      "literal": false
+                    }
+                  ]
+                },
+                "id": "r220"
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "右3：亮",
+                  "variant": "primary",
+                  "size": "sm",
+                  "action": {
+                    "type": "updateLocalState",
+                    "key": "l8",
+                    "value": false
+                  }
+                },
+                "when": {
+                  "op": "eq",
+                  "args": [
+                    {
+                      "ref": "l8"
+                    },
+                    {
+                      "literal": true
+                    }
+                  ]
+                },
+                "id": "r221"
+              }
+            ]
+          },
+          {
+            "type": "Metric",
+            "props": {
+              "label": "亮灯数",
+              "note": "上限 6"
+            },
+            "bind": {
+              "value": {
+                "expression": {
+                  "op": "sum",
+                  "args": [
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l0"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    },
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l1"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    },
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l2"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    },
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l3"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    },
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l4"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    },
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l5"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    },
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l6"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    },
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l7"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    },
+                    {
+                      "op": "if",
+                      "args": [
+                        {
+                          "ref": "l8"
+                        },
+                        {
+                          "literal": 1
+                        },
+                        {
+                          "literal": 0
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "type": "Text",
+            "bind": {
+              "text": {
+                "expression": {
+                  "op": "if",
+                  "args": [
+                    {
+                      "op": "gt",
+                      "args": [
+                        {
+                          "op": "sum",
+                          "args": [
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l0"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            },
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l1"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            },
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l2"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            },
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l3"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            },
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l4"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            },
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l5"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            },
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l6"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            },
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l7"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            },
+                            {
+                              "op": "if",
+                              "args": [
+                                {
+                                  "ref": "l8"
+                                },
+                                {
+                                  "literal": 1
+                                },
+                                {
+                                  "literal": 0
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "literal": 6
+                        }
+                      ]
+                    },
+                    {
+                      "literal": "超限：不可采纳"
+                    },
+                    {
+                      "literal": "已知功率条件相容"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "仅供比较；实际采纳仍由玩家决定。"
+            }
+          },
+          {
+            "type": "Button",
+            "props": {
+              "label": "测试提交",
+              "action": {
+                "type": "submitIntent",
+                "value": "确认行动"
+              }
+            },
+            "bind": {
+              "disabled": {
+                "expression": {
+                  "op": "gt",
+                  "args": [
+                    {
+                      "op": "sum",
+                      "args": [
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l0"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        },
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l1"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        },
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l2"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        },
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l3"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        },
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l4"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        },
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l5"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        },
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l6"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        },
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l7"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        },
+                        {
+                          "op": "if",
+                          "args": [
+                            {
+                              "ref": "l8"
+                            },
+                            {
+                              "literal": 1
+                            },
+                            {
+                              "literal": 0
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "literal": 6
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "state": {
+          "l8": false
+        }
+      }
+    ]
+  }
+}

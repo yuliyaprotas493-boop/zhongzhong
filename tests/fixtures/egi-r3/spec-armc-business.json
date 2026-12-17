@@ -1,0 +1,179 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "签约方案": "",
+    "备注": ""
+  },
+  "root": {
+    "type": "Column",
+    "props": {
+      "gap": "lg"
+    },
+    "children": [
+      {
+        "type": "Title",
+        "props": {
+          "text": "供应商签约决策",
+          "level": 3
+        }
+      },
+      {
+        "type": "Column",
+        "props": {
+          "gap": "md"
+        },
+        "children": [
+          {
+            "type": "Container",
+            "props": {
+              "padding": "md",
+              "surface": true,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "甲厂",
+                  "tone": "accent"
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "text": "单价最低(行业均价-8%) | 账期15天 | 去年断供一次(停产3天)"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "优势:成本 | 风险:账期短+供应稳定性"
+                }
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "padding": "md",
+              "surface": true,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "乙厂",
+                  "tone": "accent"
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "text": "单价居中 | 账期60天 | 连续三年零质量事故"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "优势:品控+账期 | 限制:无新品类原料供应"
+                }
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "padding": "md",
+              "surface": true,
+              "border": true
+            },
+            "children": [
+              {
+                "type": "Text",
+                "props": {
+                  "text": "丙厂",
+                  "tone": "accent"
+                }
+              },
+              {
+                "type": "Text",
+                "props": {
+                  "text": "单价最高(+20%) | 唯一能供X-07新型添加剂"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "优势:新品线必需 | 劣势:成本高"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Divider",
+        "props": {
+          "space": "md"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "预算限制:本季度只能签约两家供应商"
+        }
+      },
+      {
+        "type": "Radio",
+        "props": {
+          "name": "签约方案",
+          "layout": "vertical",
+          "options": [
+            {
+              "value": "甲+乙",
+              "label": "甲厂+乙厂(低成本+稳定,放弃新品线)"
+            },
+            {
+              "value": "甲+丙",
+              "label": "甲厂+丙厂(保新品线,承担断供风险+短账期压力)"
+            },
+            {
+              "value": "乙+丙",
+              "label": "乙厂+丙厂(最稳方案,成本最高)"
+            }
+          ]
+        },
+        "bind": {
+          "value": {
+            "state": "签约方案"
+          }
+        }
+      },
+      {
+        "type": "Textarea",
+        "props": {
+          "name": "备注",
+          "placeholder": "签约理由、风险应对措施、对董事会的说明(可选)",
+          "rows": 3
+        },
+        "bind": {
+          "value": {
+            "state": "备注"
+          }
+        }
+      },
+      {
+        "type": "Button",
+        "props": {
+          "label": "就这么定",
+          "action": {
+            "type": "submitIntent",
+            "value": "确认签约方案"
+          }
+        }
+      }
+    ]
+  }
+}

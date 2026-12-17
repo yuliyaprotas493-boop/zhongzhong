@@ -1,0 +1,55 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "angle": 0
+  },
+  "root": {
+    "type": "Column",
+    "children": [
+      {
+        "type": "Scene",
+        "props": {
+          "label": "叶轮 · 结构推演",
+          "objects": [
+            "def,blade",
+            "path,M 0 -3|Q 7 -12 11 -29|L 16 -23|Q 13 -9 3 2|Z,p0,fo=.35,s=p0,w=.65",
+            "line,3,-2,12,-23,p0,w=.45",
+            "end",
+            "circle,50,40,31,none,s=p0,w=.45,dash=1:2",
+            "group,50,40,1,1,$input1",
+            "repeat:5:use,blade,0,0,1,1,mul($i;72)",
+            "circle,0,0,4,p0",
+            "end",
+            "circle,50,40,1.5,none,s=currentColor,w=.6",
+            "arrow,13,40,19,40,p1,w=.8",
+            "textc,50,6,3.5,currentColor,转子外缘",
+            "textc,50,77,3.5,currentColor,五片叶轮共用一种造形"
+          ],
+          "readouts": [
+            "旋转角度|$input1|°"
+          ]
+        },
+        "bind": {
+          "input1": {
+            "state": "angle"
+          }
+        }
+      },
+      {
+        "type": "Slider",
+        "props": {
+          "label": "旋转角度",
+          "min": 0,
+          "max": 360,
+          "step": 1
+        },
+        "bind": {
+          "value": {
+            "state": "angle"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,93 @@
+[
+  {
+    "label": "水闸 · 上下游水位",
+    "palette": "tonal",
+    "annotation": "halo",
+    "params": [
+      "gate=40:0:80:5:闸门开度"
+    ],
+    "relations": [
+      "let level=add(8;mul($gate;0.2))",
+      "let gap=mul($gate;0.3)"
+    ],
+    "objects": [
+      "path,M 5 33|L 47 33|L 47 61|L 5 61|Z,linear(0;0;0;1;0:p2;1:p6)",
+      "rect,53,sub(61;$level),42,$level,linear(0;0;0;1;0:p1;1:p5)",
+      "path,M 5 61|L 95 61|L 95 67|L 5 67|Z,role-muted,fo=0.3",
+      "line,5,33,47,33,role-accent,w=0.55",
+      "line,53,sub(61;$level),95,sub(61;$level),role-accent,w=0.55",
+      "rect,46,10,8,sub(51;$gap),material(matte;role-muted;0.6;40),round=0.5",
+      "line,50,4,50,10,role-muted,w=0.7",
+      "arrow,24,50,add(26;mul($gate;0.2)),50,role-accent,w=0.65,o=div($gate;80)",
+      "arrow,58,53,add(60;mul($gate;0.35)),53,role-accent,w=0.65,o=div($gate;80)",
+      "line,5,15,95,15,role-muted,dash=1:2,w=0.3",
+      "textc,25,28,3.5,role-ink,上游",
+      "textc,75,sub(57;$level),3.5,role-ink,下游",
+      "textc,50,75,3,role-muted,开闸后水流由左向右"
+    ],
+    "readouts": [
+      "闸门开度|$gate|%"
+    ],
+    "legend": [
+      "p6|水体",
+      "role-accent|流向|line",
+      "role-muted|参考线|dash"
+    ]
+  },
+  {
+    "label": "山道 · 地形剖面",
+    "palette": "mineral",
+    "annotation": "halo",
+    "objects": [
+      "path,M 4 67|L 4 52|Q 12 43 22 47|Q 31 25 41 31|Q 51 10 61 23|Q 72 36 80 39|L 96 57|L 96 67|Z,linear(0;0;0;1;0:p0;1:p5)",
+      "path,M 4 61|Q 24 50 43 52|Q 66 42 96 59|L 96 67|L 4 67|Z,p1,fo=0.45",
+      "curve,8,50,18,50,27,32,35,35,42,38,48,24,58,26,66,28,79,50,92,55,role-paper,w=1.4",
+      "curve,8,50,18,50,27,32,35,35,42,38,48,24,58,26,66,28,79,50,92,55,p1,w=0.55,dash=1:1",
+      "circle,35,35,1.6,p1,s=role-paper,w=0.6",
+      "circle,58,26,1.6,p1,s=role-paper,w=0.6",
+      "textc,35,29,3.5,role-ink,驿亭",
+      "textc,58,19,3.5,role-ink,山脊",
+      "text,6,75,3,role-muted,地形示意 · 非等比例"
+    ],
+    "legend": [
+      "p0|山体",
+      "p1|山道|dash"
+    ]
+  },
+  {
+    "label": "机括 · 偏心轮与连杆",
+    "palette": "crystal",
+    "annotation": "halo",
+    "params": [
+      "angle=35:0:360:5:轮轴角度"
+    ],
+    "relations": [
+      "let px=add(31;mul(9;cos($angle)))",
+      "let py=add(40;mul(9;sin($angle)))",
+      "let sx=add($px;sqrt(sub(1024;mul(sub(40;$py);sub(40;$py)))))"
+    ],
+    "objects": [
+      "ellipse,50,68,40,5,material(shadow;role-ink;0.65;0)",
+      "rect,7,35,88,10,role-surface,s=role-muted,w=0.35,round=1",
+      "circle,31,40,19,material(metal;p0;0.85;45)",
+      "circle,31,40,15,role-surface,s=p0,w=0.55",
+      "line,31,40,$px,$py,p0,w=2.1",
+      "circle,31,40,2.8,material(metal;p0;0.85;45)",
+      "line,$px,$py,$sx,40,p1,w=2.9",
+      "circle,$px,$py,2.5,material(ceramic;p1;0.8;45),s=role-paper,w=0.35",
+      "rect,sub($sx;5),35,10,10,material(metal;p1;0.7;45),round=1",
+      "line,10,59,90,59,role-muted,dash=1:2,w=0.35",
+      "textc,31,14,3.8,role-ink,偏心轮",
+      "textc,74,30,3.8,role-ink,滑块",
+      "textc,50,75,3,role-muted,圆周运动转换为往复运动"
+    ],
+    "readouts": [
+      "轮轴角度|$angle|°",
+      "滑块位置|$sx|"
+    ],
+    "legend": [
+      "p0|主动轮|ring",
+      "p1|传动连杆|line"
+    ]
+  }
+]

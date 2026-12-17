@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {normalizeCompositionSpec} from '../src/wanshi/genui/normalizeComposition.ts';
+import {indexComposition} from '../src/wanshi/genui/state/scope.ts';
+import {createRoomState} from '../src/wanshi/genui/isolation/rooms.ts';
+import {dispatchBindingUpdate} from '../src/wanshi/genui/actions/index.ts';
+import {evalWhen} from '../src/wanshi/genui/renderer/validation.ts';
+import {presentationExpression} from '../src/wanshi/genui/binding/index.ts';
+const literal=x=>({literal:x}), ref=x=>({ref:x}), op=(op,...args)=>({op,args});
+const bound=state=>({state});
+const single=(type,key,values)=>({type,props:{name:key,label:key,options:values.map(value=>({label:'试 '+value,value}))},bind:{value:bound(key)}});
+const mono=(name,expression)=>({type:'Metric',props:{label:name},bind:{value:{expression}}});
+const formulaZero=op('if',op('eq',ref('numeric'),literal(0)),literal(0),literal(24));
+const formulaFalse=op('if',ref('boolean_value'),literal(9),literal(0));
+const formulaString=op('if',op('eq',ref('string_value'),literal('0')),literal(7),literal(11));
+const textualNotNumeric=op('if',op('eq',ref('string_value'),literal(0)),literal(7),literal(11));
+const guardUnset=op('eq',ref('numeric'),literal(''));
+const whenNode={ type:'Text',props:{text:'只在玩家选完且不为一时显示'},when:op('neq',ref('numeric'),literal(1)) };
+const guideNode={ type:'Text',props:{text:'玩家尚未选择时的提示'},when:guardUnset };
+const boolNode={ type:'Text',props:{text:'仅在明确不启用后显示'},when:op('eq',ref('boolean_value'),literal(false)) }; const cases=[];
+function check(name,f){f();cases.push(name);}
+const root={type:'Column',children:[single('Radio','numeric',['1','0','00']),single('Select','boolean_value',['true','false','False']),single('Segmented','string_value',['1','0']),mono('数值读数',formulaZero),mono('布尔读数',formulaFalse),mono('字符串读数',formulaString),{type:'Button',props:{label:'确定',action:{type:'submitIntent',value:'确认安排'}},bind:{disabled:{expression:guardUnset}}},whenNode,guideNode,boolNode]};
+const doc={schema:'wanshi-composition',version:1,state:{numeric:1,boolean_value:true,string_value:'1'},root};
+normalizeCompositionSpec(doc);
+const index=indexComposition(doc);
+const st=createRoomState(index,{persist:false});
+const run=(i,value,overrides={})=>{
+ const c=root.children[i], key=c.bind.value.state;
+ return dispatchBindingUpdate(c.bind.value,value,st.viewFor(c),{component:c.type,prop:'value',visible:true,disabled:false,userInitiated:true,options:c.props.options,...overrides});
+};
+const value=key=>st.get(key), metric=e=>presentationExpression('Metric','value',e,st.viewFor(root.children[e===formulaZero?3:e===formulaFalse?4:5]));
+check('an unanswered typed choice does not trigger a conditional section, while explicit blank help remains visible',()=>{assert.equal(evalWhen(whenNode,st,index),false);assert.equal(evalWhen(guideNode,st,index),true);assert.equal(evalWhen(boolNode,st,index),false);});
+check('pending scalar and textual choices never select on behalf of player',()=>{for(const k of Object.keys(doc.state)) assert.equal(value(k),'');assert.equal(st.scalarChoiceKind?.('numeric'),'number');assert.equal(st.scalarChoiceKind?.('boolean_value'),'boolean');assert.equal(st.scalarChoiceKind?.('string_value'),undefined);});
+check('pending dependent readouts use placeholder; real guard may detect blank',()=>{assert.deepEqual(metric(formulaZero),{ok:true,value:'—'});assert.deepEqual(metric(formulaFalse),{ok:true,value:'—'});assert.deepEqual(presentationExpression('Button','disabled',guardUnset,st.viewFor(root.children[6])),{ok:true,value:true});});
+check('canonical numeric 1 transitions then 0 recalculates',()=>{assert.equal(run(0,'1').ok,true);assert.equal(value('numeric'),1);assert.deepEqual(metric(formulaZero),{ok:true,value:24});assert.equal(run(0,'0').ok,true);assert.equal(value('numeric'),0);assert.deepEqual(metric(formulaZero),{ok:true,value:0});assert.deepEqual(presentationExpression('Button','disabled',guardUnset,st.viewFor(root.children[6])),{ok:true,value:false});});
+check('canonical true transitions then false recalculates, even though DOM stores strings',()=>{assert.equal(run(1,'true').ok,true);assert.equal(value('boolean_value'),true);assert.deepEqual(metric(formulaFalse),{ok:true,value:9});assert.equal(run(1,'false').ok,true);assert.equal(value('boolean_value'),false);assert.deepEqual(metric(formulaFalse),{ok:true,value:0});});
+check('text zero is unchanged and does not compare equal to number zero',()=>{assert.equal(run(2,'0').ok,true);assert.equal(value('string_value'),'0');assert.deepEqual(metric(formulaString),{ok:true,value:7});assert.deepEqual(metric(textualNotNumeric),{ok:true,value:11});});
+check('unlisted and noncanonical options rejected without replacing values',()=>{assert.equal(run(0,'01').ok,false);assert.equal(run(0,'00').ok,false);assert.equal(run(1,'False').ok,false);assert.equal(value('numeric'),0);assert.equal(value('boolean_value'),false);});
+check('hidden, disabled and untrusted interactions cannot write',()=>{for(const denied of [{visible:false},{disabled:true},{userInitiated:false}]) assert.equal(run(0,'1',denied).ok,false);assert.equal(run(0,'1',{options:[{value:'1',disabled:true}]}).ok,false);assert.equal(value('numeric'),0);});
+check('an explicit 0 or false triggers the appropriate conditional section and hides empty help',()=>{assert.equal(evalWhen(whenNode,st,index),true);assert.equal(evalWhen(guideNode,st,index),false);assert.equal(evalWhen(boolNode,st,index),true);});
+check('snapshot of real user selections preserves numeric, boolean, and string values',()=>{assert.equal(st.snapshotFlat().values.numeric,0);assert.equal(st.snapshotFlat().values.boolean_value,false);assert.equal(st.snapshotFlat().values.string_value,'0');});
+check('reset does not reapply author preset and retains type contract',()=>{st.resetToInitials();assert.equal(value('numeric'),'');assert.equal(value('boolean_value'),'');assert.equal(value('string_value'),'');assert.equal(run(0,'0').ok,true);assert.equal(value('numeric'),0);});
+console.log(JSON.stringify({passed:cases.length,cases}));
+

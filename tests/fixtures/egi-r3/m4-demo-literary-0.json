@@ -1,0 +1,59 @@
+{
+  "schema": "wanssi-composition",
+  "version": 1,
+  "state": {
+    "行动": ""
+  },
+  "root": {
+    "type": "Column",
+    "children": [
+      {
+        "type": "Title",
+        "props": {
+          "text": "渡口 · 晨雾",
+          "level": 2
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "今日只渡一趟，船到对岸石阶，不入桃林。上船即入局；留下则等雾散，铜钉之阵第三日收尾，可能错过。"
+        }
+      },
+      {
+        "type": "Radio",
+        "props": {
+          "name": "行动",
+          "options": [
+            {
+              "label": "上船，过江",
+              "value": "上船过江"
+            },
+            {
+              "label": "留在茶棚，等雾散",
+              "value": "留茶棚等雾散"
+            },
+            {
+              "label": "先问清老陈：立钉子的是什么人、往哪边去了",
+              "value": "先向老陈问清立阵者来历"
+            },
+            {
+              "label": "别的做法",
+              "value": "别的做法"
+            }
+          ]
+        }
+      },
+      {
+        "type": "Button",
+        "props": {
+          "label": "确认行动",
+          "action": {
+            "type": "submitIntent",
+            "value": "确认行动"
+          }
+        }
+      }
+    ]
+  }
+}

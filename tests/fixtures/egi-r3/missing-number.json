@@ -1,0 +1,23 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {},
+  "root": {
+    "type": "Column",
+    "children": [
+      {
+        "type": "Metric",
+        "props": {
+          "label": "未提供的数值"
+        }
+      },
+      {
+        "type": "Gauge",
+        "props": {
+          "label": "未提供的数值",
+          "max": 6
+        }
+      }
+    ]
+  }
+}

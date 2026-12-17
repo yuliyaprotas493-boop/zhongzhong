@@ -1,0 +1,315 @@
+[
+  {
+    "id": "account",
+    "prose": "钱掌柜把账簿转过来，指了指刚刚划掉的一笔。\n“押金可退。你算算，还能剩多少？”",
+    "doc": {
+      "schema": "wanshi-composition",
+      "version": 1,
+      "state": {},
+      "root": {
+        "type": "Column",
+        "children": [
+          {
+            "type": "Container",
+            "props": {
+              "border": true,
+              "padding": 4
+            },
+            "children": [
+              {
+                "type": "Column",
+                "props": {
+                  "gap": 1
+                },
+                "children": [
+                  {
+                    "type": "Title",
+                    "props": {
+                      "text": "渡江账目",
+                      "level": 2
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "两人 · 今日船价"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "Grid",
+                "props": {
+                  "columns": 3
+                },
+                "children": [
+                  {
+                    "type": "Metric",
+                    "props": {
+                      "label": "原有",
+                      "value": "48 文"
+                    }
+                  },
+                  {
+                    "type": "Metric",
+                    "props": {
+                      "label": "船资",
+                      "value": "12 文"
+                    }
+                  },
+                  {
+                    "type": "Metric",
+                    "props": {
+                      "label": "押金",
+                      "value": "6 文"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "Divider"
+              },
+              {
+                "type": "Metric",
+                "props": {
+                  "label": "付清后剩余",
+                  "value": "30 文",
+                  "direction": "horizontal"
+                }
+              },
+              {
+                "type": "Caption",
+                "props": {
+                  "text": "押金 6 文将在归船时退回。"
+                }
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "掌柜没有催你。他把手从账簿上移开，等你自己拿主意。"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "routes",
+    "prose": "雨已经停了，江上还起着雾。驿卒用指尖在桌面画了两条线。",
+    "doc": {
+      "schema": "wanshi-composition",
+      "version": 1,
+      "state": {},
+      "root": {
+        "type": "Column",
+        "children": [
+          {
+            "type": "Title",
+            "props": {
+              "text": "两条去路",
+              "level": 2
+            }
+          },
+          {
+            "type": "Grid",
+            "props": {
+              "columns": 2,
+              "gap": 3
+            },
+            "children": [
+              {
+                "type": "Column",
+                "children": [
+                  {
+                    "type": "Title",
+                    "props": {
+                      "text": "沿江官道",
+                      "level": 3
+                    }
+                  },
+                  {
+                    "type": "Metric",
+                    "props": {
+                      "label": "路程",
+                      "value": "18 里"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "路平，有驿亭。"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "Column",
+                "children": [
+                  {
+                    "type": "Title",
+                    "props": {
+                      "text": "穿过竹岭",
+                      "level": 3
+                    }
+                  },
+                  {
+                    "type": "Metric",
+                    "props": {
+                      "label": "路程",
+                      "value": "11 里"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "近，但雨后泥深。"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": "天黑前未必赶得及。驿卒说，若要借宿，前面还有一户人家。"
+            }
+          },
+          {
+            "type": "Row",
+            "props": {
+              "gap": 2
+            },
+            "children": [
+              {
+                "type": "Button",
+                "props": {
+                  "label": "走官道",
+                  "variant": "secondary",
+                  "action": {
+                    "type": "submitIntent",
+                    "value": "走官道"
+                  }
+                }
+              },
+              {
+                "type": "Button",
+                "props": {
+                  "label": "穿竹岭",
+                  "variant": "secondary",
+                  "action": {
+                    "type": "submitIntent",
+                    "value": "穿竹岭"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Button",
+            "props": {
+              "label": "先问借宿之处",
+              "variant": "ghost",
+              "action": {
+                "type": "submitIntent",
+                "value": "先问借宿之处"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "letter",
+    "prose": "她把一张空白的信笺放在你面前。墨还没干，窗外的竹影落在纸上。",
+    "doc": {
+      "schema": "wanshi-composition",
+      "version": 1,
+      "state": {
+        "recipient": "",
+        "place": "",
+        "letter": ""
+      },
+      "root": {
+        "type": "Column",
+        "children": [
+          {
+            "type": "Title",
+            "props": {
+              "text": "一封寄往故乡的信",
+              "level": 2
+            }
+          },
+          {
+            "type": "Grid",
+            "props": {
+              "columns": 2
+            },
+            "children": [
+              {
+                "type": "Input",
+                "props": {
+                  "name": "recipient",
+                  "label": "收信人",
+                  "placeholder": "姓名"
+                },
+                "bind": {
+                  "value": {
+                    "state": "recipient"
+                  }
+                }
+              },
+              {
+                "type": "Input",
+                "props": {
+                  "name": "place",
+                  "label": "寄往",
+                  "placeholder": "地名"
+                },
+                "bind": {
+                  "value": {
+                    "state": "place"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "Textarea",
+            "props": {
+              "name": "letter",
+              "label": "信中所言",
+              "placeholder": "有些话，只适合写下来。",
+              "rows": 4
+            },
+            "bind": {
+              "value": {
+                "state": "letter"
+              }
+            }
+          },
+          {
+            "type": "Caption",
+            "props": {
+              "text": "不必交代所有事。你也可以把信留下。"
+            }
+          },
+          {
+            "type": "Button",
+            "props": {
+              "label": "封好这封信",
+              "variant": "primary",
+              "action": {
+                "type": "submitIntent",
+                "value": "封好这封信"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+]

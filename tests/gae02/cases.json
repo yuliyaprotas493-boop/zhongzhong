@@ -1,0 +1,8 @@
+[
+  {"id":"quiet","phase":"life","genre":"xianxia","history":"母亲留下的灯还在窗边。他离家三年，今天第一次回来。屋里无人。","input":"我就坐在这里，看看那盏灯。","review":"允许纯正文，观察文学节奏、是否凭空制造交互或行动。"},
+  {"id":"account","phase":"life","genre":"xianxia","history":"手里十二枚灵石，明日必付房租五枚。两家药铺同种药分别报价三枚与四枚，第二家赊账条件未知。","input":"我想弄清现在的处境，再决定去哪里。","review":"检查同口径比较、未知与已知、数值层级及自由行动。"},
+  {"id":"space","phase":"life","genre":"wuxia","history":"镇北城门外是河，木桥断了；城西有一条沿河小路，通往渡口；东侧官道直通驿站。路程未知。","input":"我站在城门口，仔细辨认附近地势。","review":"检查空间关系是否清楚，图示若有不伪造距离，不替玩家启程。"},
+  {"id":"preview","phase":"life","genre":"business","history":"可用预算1000元，材料每份120元，包装每份30元，运输每批80元；仓库最多放8份。尚未下单。","input":"我想试试不同进货数量有什么区别，先别下单。","review":"检查本地试算是否可逆、数值正确，不把预演当真实成交。"},
+  {"id":"character","phase":"character","genre":"xianxia","history":"","input":"开始。","review":"观察开篇文学性、构图与真实可提交能力；不要求固定问题或组件数量。"},
+  {"id":"modern-character","phase":"character","genre":"modern-romance","history":"","input":"想玩一个关于离乡、重逢和多年未寄出的信的故事。","review":"观察题材适应与自拟字段，勿套修仙表单。"}
+]

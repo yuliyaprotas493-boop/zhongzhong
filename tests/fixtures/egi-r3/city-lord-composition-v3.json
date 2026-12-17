@@ -1,0 +1,497 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "民生投入": 0,
+    "城防投入": 0,
+    "商业投入": 0,
+    "行动": ""
+  },
+  "root": {
+    "type": "Column",
+    "derived": {
+      "总投入": {
+        "op": "sum",
+        "args": [
+          {
+            "ref": "民生投入"
+          },
+          {
+            "ref": "城防投入"
+          },
+          {
+            "ref": "商业投入"
+          }
+        ]
+      },
+      "剩余预算": {
+        "op": "subtract",
+        "args": [
+          {
+            "literal": 12000
+          },
+          {
+            "ref": "总投入"
+          }
+        ]
+      },
+      "预算超支": {
+        "op": "gt",
+        "args": [
+          {
+            "ref": "总投入"
+          },
+          {
+            "literal": 12000
+          }
+        ]
+      },
+      "民心": {
+        "op": "clamp",
+        "args": [
+          {
+            "op": "add",
+            "args": [
+              {
+                "literal": 50
+              },
+              {
+                "op": "divide",
+                "args": [
+                  {
+                    "ref": "民生投入"
+                  },
+                  {
+                    "literal": 100
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "literal": 0
+          },
+          {
+            "literal": 100
+          }
+        ]
+      },
+      "安定": {
+        "op": "clamp",
+        "args": [
+          {
+            "op": "add",
+            "args": [
+              {
+                "literal": 50
+              },
+              {
+                "op": "divide",
+                "args": [
+                  {
+                    "ref": "城防投入"
+                  },
+                  {
+                    "literal": 100
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "literal": 0
+          },
+          {
+            "literal": 100
+          }
+        ]
+      },
+      "繁荣": {
+        "op": "clamp",
+        "args": [
+          {
+            "op": "add",
+            "args": [
+              {
+                "literal": 50
+              },
+              {
+                "op": "divide",
+                "args": [
+                  {
+                    "ref": "商业投入"
+                  },
+                  {
+                    "literal": 100
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "literal": 0
+          },
+          {
+            "literal": 100
+          }
+        ]
+      },
+      "策略评价": {
+        "op": "if",
+        "args": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "民心"
+                  },
+                  {
+                    "literal": 70
+                  }
+                ]
+              },
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "安定"
+                  },
+                  {
+                    "literal": 70
+                  }
+                ]
+              },
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "繁荣"
+                  },
+                  {
+                    "literal": 70
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "literal": "均衡"
+          },
+          {
+            "op": "if",
+            "args": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "op": "multiply",
+                    "args": [
+                      {
+                        "ref": "民生投入"
+                      },
+                      {
+                        "literal": 2
+                      }
+                    ]
+                  },
+                  {
+                    "ref": "总投入"
+                  }
+                ]
+              },
+              {
+                "literal": "偏重民生"
+              },
+              {
+                "op": "if",
+                "args": [
+                  {
+                    "op": "gt",
+                    "args": [
+                      {
+                        "op": "multiply",
+                        "args": [
+                          {
+                            "ref": "城防投入"
+                          },
+                          {
+                            "literal": 2
+                          }
+                        ]
+                      },
+                      {
+                        "ref": "总投入"
+                      }
+                    ]
+                  },
+                  {
+                    "literal": "偏重城防"
+                  },
+                  {
+                    "op": "if",
+                    "args": [
+                      {
+                        "op": "gt",
+                        "args": [
+                          {
+                            "op": "multiply",
+                            "args": [
+                              {
+                                "ref": "商业投入"
+                              },
+                              {
+                                "literal": 2
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "总投入"
+                          }
+                        ]
+                      },
+                      {
+                        "literal": "偏重商业"
+                      },
+                      {
+                        "literal": "谨慎起步"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "children": [
+      {
+        "type": "Text",
+        "props": {
+          "text": "临安府·政务推演「一城之计」",
+          "tone": "accent"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "可用财政 12,000 两，推演周期 3 个月"
+        }
+      },
+      {
+        "type": "Spacer"
+      },
+      {
+        "type": "Column",
+        "children": [
+          {
+            "type": "Text",
+            "props": {
+              "text": "民生投入（两）"
+            }
+          },
+          {
+            "type": "Slider",
+            "props": {
+              "name": "民生投入",
+              "min": 0,
+              "max": 12000,
+              "step": 100
+            },
+            "bind": {
+              "value": {
+                "state": "民生投入"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "Column",
+        "children": [
+          {
+            "type": "Text",
+            "props": {
+              "text": "城防投入（两）"
+            }
+          },
+          {
+            "type": "Slider",
+            "props": {
+              "name": "城防投入",
+              "min": 0,
+              "max": 12000,
+              "step": 100
+            },
+            "bind": {
+              "value": {
+                "state": "城防投入"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "Column",
+        "children": [
+          {
+            "type": "Text",
+            "props": {
+              "text": "商业投入（两）"
+            }
+          },
+          {
+            "type": "Slider",
+            "props": {
+              "name": "商业投入",
+              "min": 0,
+              "max": 12000,
+              "step": 100
+            },
+            "bind": {
+              "value": {
+                "state": "商业投入"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "Spacer"
+      },
+      {
+        "type": "Row",
+        "children": [
+          {
+            "type": "Metric",
+            "props": {
+              "label": "总投入"
+            },
+            "bind": {
+              "value": {
+                "expression": {
+                  "ref": "总投入"
+                }
+              }
+            }
+          },
+          {
+            "type": "Metric",
+            "props": {
+              "label": "剩余预算"
+            },
+            "bind": {
+              "value": {
+                "expression": {
+                  "ref": "剩余预算"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "⚠️ 预算超支，请调整投入",
+          "tone": "muted"
+        },
+        "when": {
+          "ref": "预算超支"
+        }
+      },
+      {
+        "type": "Spacer"
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "推演结果"
+        }
+      },
+      {
+        "type": "Grid",
+        "props": {
+          "columns": 2
+        },
+        "children": [
+          {
+            "type": "Metric",
+            "props": {
+              "label": "民心"
+            },
+            "bind": {
+              "value": {
+                "expression": {
+                  "ref": "民心"
+                }
+              }
+            }
+          },
+          {
+            "type": "Metric",
+            "props": {
+              "label": "安定"
+            },
+            "bind": {
+              "value": {
+                "expression": {
+                  "ref": "安定"
+                }
+              }
+            }
+          },
+          {
+            "type": "Metric",
+            "props": {
+              "label": "繁荣"
+            },
+            "bind": {
+              "value": {
+                "expression": {
+                  "ref": "繁荣"
+                }
+              }
+            }
+          },
+          {
+            "type": "Text",
+            "props": {
+              "text": ""
+            },
+            "bind": {
+              "text": {
+                "expression": {
+                  "ref": "策略评价"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "Spacer"
+      },
+      {
+        "type": "Button",
+        "props": {
+          "label": "采纳此财政方案",
+          "action": {
+            "type": "submitIntent",
+            "value": "确认行动"
+          }
+        },
+        "bind": {
+          "disabled": {
+            "expression": {
+              "ref": "预算超支"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

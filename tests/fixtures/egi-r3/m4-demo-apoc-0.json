@@ -1,0 +1,218 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "喝水": 0,
+    "洗伤": 0,
+    "燃料": "",
+    "行动": ""
+  },
+  "root": {
+    "type": "Column",
+    "props": {
+      "gap": 10,
+      "maxWidth": 520
+    },
+    "derived": {
+      "用水合计": {
+        "op": "sum",
+        "args": [
+          {
+            "ref": "喝水"
+          },
+          {
+            "ref": "洗伤"
+          }
+        ]
+      },
+      "剩水": {
+        "op": "subtract",
+        "args": [
+          {
+            "literal": 6
+          },
+          {
+            "ref": "用水合计"
+          }
+        ]
+      },
+      "超水": {
+        "op": "gt",
+        "args": [
+          {
+            "ref": "用水合计"
+          },
+          {
+            "literal": 6
+          }
+        ]
+      },
+      "未选油": {
+        "op": "eq",
+        "args": [
+          {
+            "ref": "燃料"
+          },
+          {
+            "literal": ""
+          }
+        ]
+      }
+    },
+    "children": [
+      {
+        "type": "Title",
+        "props": {
+          "text": "今晚的安排",
+          "level": 3
+        }
+      },
+      {
+        "type": "Caption",
+        "props": {
+          "text": "柜台上的水共六瓶。喝与洗伤共用这一份。",
+          "tone": "muted"
+        }
+      },
+      {
+        "type": "Slider",
+        "props": {
+          "name": "喝水",
+          "label": "今晚喝掉",
+          "min": 0,
+          "max": 6,
+          "step": 1,
+          "unit": "瓶"
+        },
+        "bind": {
+          "value": {
+            "state": "喝水"
+          }
+        }
+      },
+      {
+        "type": "Slider",
+        "props": {
+          "name": "洗伤",
+          "label": "给老周冲伤口",
+          "min": 0,
+          "max": 6,
+          "step": 1,
+          "unit": "瓶"
+        },
+        "bind": {
+          "value": {
+            "state": "洗伤"
+          }
+        }
+      },
+      {
+        "type": "Metric",
+        "props": {
+          "label": "还剩",
+          "unit": "瓶"
+        },
+        "bind": {
+          "value": {
+            "expression": {
+              "ref": "剩水"
+            }
+          }
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "六瓶水不够这么分。",
+          "tone": "accent"
+        },
+        "when": {
+          "ref": "超水"
+        }
+      },
+      {
+        "type": "Divider",
+        "props": {
+          "space": 4
+        }
+      },
+      {
+        "type": "Label",
+        "props": {
+          "text": "小半桶油"
+        }
+      },
+      {
+        "type": "Radio",
+        "props": {
+          "name": "燃料",
+          "options": [
+            {
+              "label": "给发电机，亮一夜",
+              "value": "发电机"
+            },
+            {
+              "label": "加进摩托，连夜走",
+              "value": "摩托"
+            },
+            {
+              "label": "先不动油",
+              "value": "不动"
+            }
+          ],
+          "layout": "column"
+        },
+        "bind": {
+          "value": {
+            "state": "燃料"
+          }
+        }
+      },
+      {
+        "type": "Divider",
+        "props": {
+          "space": 4
+        }
+      },
+      {
+        "type": "Input",
+        "props": {
+          "name": "行动",
+          "placeholder": "其余的话你自己写：谁走谁留、饼干怎么分、夜怎么守",
+          "maxLength": 200
+        },
+        "bind": {
+          "value": {
+            "state": "行动"
+          }
+        }
+      },
+      {
+        "type": "Button",
+        "props": {
+          "label": "就这么定",
+          "variant": "accent",
+          "action": {
+            "type": "submitIntent",
+            "value": "确认行动"
+          }
+        },
+        "bind": {
+          "disabled": {
+            "expression": {
+              "op": "or",
+              "args": [
+                {
+                  "ref": "超水"
+                },
+                {
+                  "ref": "未选油"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

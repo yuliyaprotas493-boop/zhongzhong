@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {parseCompositionMessage} from '../../src/wanshi/genui/parser/index.ts';
+import {incrementalCompile} from '../../src/wanshi/genui/incrementalCompiler.ts';
+import {indexComposition} from '../../src/wanshi/genui/state/scope.ts';
+import {createRoomState} from '../../src/wanshi/genui/isolation/rooms.ts';
+import {validateCompositionFrame} from '../../src/wanshi/genui/renderer/validation.ts';
+import {inspectCreation} from '../../src/wanshi/genui/creationContract.ts';
+import {egiProtocolFor,egiSlimProtocolFor} from '../../src/wanshi/text/egiProtocol.ts';
+import {inlineCopy} from '../../src/wanshi/genui/primitives/inlineCopy.ts';
+import {renderScene} from '../../src/wanshi/genui/primitives/sceneView.ts';
+import {render} from '../../src/wanshi/genui/primitives/shared.ts';
+import {readFileSync} from 'node:fs';
+const doc=JSON.parse(readFileSync(new URL('./scene.json',import.meta.url),'utf8'));
+const walk=(v)=>v&&typeof v==='object'&&!Array.isArray(v)?[v,...walk(v.children)]:Array.isArray(v)?v.flatMap(walk):[];
+const byClass=(v,c)=>walk(v).filter(n=>[n.props?.class].flat().includes(c));
+const nodes=(n)=>[n,...(n.children??[]).flatMap(nodes)];
+const parse=d=>{const p=parseCompositionMessage('```wanshi-ui\n'+JSON.stringify(d)+'\n```',false);assert.equal(p.failed,false,JSON.stringify(p.errors));const spec=p.parts.find(x=>x.kind==='composition').spec;const i=indexComposition(spec);validateCompositionFrame(spec,{mode:'live'},createRoomState(i,{persist:false}),i);return spec;};
+const spec=parse(doc);const streamed=incrementalCompile(structuredClone(doc),[],{},{issue:s=>s}).spec;
+for(const s of [spec,streamed]) {const n=nodes(s.root);assert.equal(n.find(x=>x.type==='Scene').props.presentation,'illustration');assert.equal(n.find(x=>x.type==='Text'&&x.props.format).props.format,'inline');assert.ok(n.find(x=>x.type==='Scene').props.objects.length>8);}
+for(const p of [egiProtocolFor('life'),egiProtocolFor('character'),egiSlimProtocolFor()]) {assert.match(p,/Text\([^\n]*format:\{plain\|inline\}/);assert.match(p,/Scene\([^\n]*presentation:\{illustration\|explore\}/);assert.match(p,/path,M 10 10\|Q/);}
+for(const p of [egiProtocolFor('character'),egiSlimProtocolFor()]) assert.doesNotMatch(p.match(/^Scene\(.*$/m)[0],/params:|tracks:|input1:/);
+assert.ok(egiSlimProtocolFor().length<egiProtocolFor('life').length/2);
+const raw='一纸**密约**，*未曾拆封*。\n切勿外传。';const runs=inlineCopy(raw,'inline');assert.equal(runs[1].type,'strong');assert.equal(runs[3].type,'em');assert.equal(runs[4],'。\n切勿外传。');assert.equal(inlineCopy(raw,undefined),raw);
+for(const text of ['**无结尾','***不支持嵌套***','<img src=x onerror=alert(1)>','[外部](javascript:alert(1))'])assert.equal(inlineCopy(text,'inline'),text);
+assert.equal(inlineCopy('**<script>坏</script>**','inline')[0].children,'<script>坏</script>');
+assert.equal(render('Text',{text:raw,format:'inline'},[]).props['data-inline-copy'],'');
+const graphic=nodes(spec.root).find(n=>n.type==='Scene').props;
+const env={onFit:()=>{},onResetCamera:()=>{}};
+const quiet=renderScene(graphic,env);assert.equal(byClass(quiet,'g-scene-frame-action').length,0);assert.equal(byClass(quiet,'g-scene-view').length,1);assert.equal(quiet.props['data-invalid-count'],undefined);
+const explore=renderScene({...graphic,presentation:'explore'},env);assert.equal(byClass(explore,'g-scene-frame-action').length,1);
+const clipped=renderScene({presentation:'illustration',objects:['rect,95,20,20,20,#778899']},env);assert.equal(byClass(clipped,'g-scene-camera').length,1);
+const dynamic=renderScene({presentation:'illustration',objects:['circle,50,40,8,#778899'],params:['r=8:1:10:1:半径']},env);assert.equal(byClass(dynamic,'g-scene-frame-action').length,1);
+const creation={schema:'wanshi-composition',version:1,state:{出身:''},root:{type:'Column',children:[{type:'Scene',props:graphic},{type:'Radio',props:{label:'出身',name:'出身',options:[{value:'甲',label:'甲'},{value:'乙',label:'乙'}]},bind:{value:{state:'出身'}}},{type:'Button',props:{label:'落笔',action:{type:'submitIntent',value:'落笔定命'}}}]}};
+// 仙侠的出身由程序抽签，任意创角表单都不能覆写。保留同一版画和选项，改用模型自拟字段验证可用路径。
+const reserved=inspectCreation(parse(creation),'xianxia');
+assert.equal(reserved.complete,false);
+assert.deepEqual(reserved.errors,['不可用创角控件：出身']);
+const custom=structuredClone(creation);
+custom.state={故乡:''};
+const choice=custom.root.children[1];
+choice.props.label=choice.props.name=choice.bind.value.state='故乡';
+const accepted=inspectCreation(parse(custom),'xianxia');
+assert.equal(accepted.complete,true,accepted.errors.join('；'));
+assert.deepEqual(accepted.controls.get('故乡').options.map(o=>o.value),['甲','乙']);
+console.log('PASS wire/incremental/semantic, static-only supply, opt-in typography, literal safety, illustration/exploration and recovery, creation flow');

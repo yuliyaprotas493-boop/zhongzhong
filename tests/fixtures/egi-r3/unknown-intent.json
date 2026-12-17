@@ -1,0 +1,20 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {},
+  "root": {
+    "type": "Column",
+    "children": [
+      {
+        "type": "Button",
+        "props": {
+          "label": "呈交推演",
+          "action": {
+            "type": "submitIntent",
+            "value": "另一个意图"
+          }
+        }
+      }
+    ]
+  }
+}

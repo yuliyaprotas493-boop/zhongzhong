@@ -1,0 +1,97 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "gate": 35
+  },
+  "root": {
+    "type": "Column",
+    "children": [
+      {
+        "type": "Text",
+        "props": {
+          "text": "调整闸门开度，观察闸门位置、下游水面与示意流量的变化。数值仅用于表达能力验证，不是水力学模型。"
+        }
+      },
+      {
+        "type": "Scene",
+        "props": {
+          "label": "水闸剖面 · 示意推演",
+          "objects": [
+            "rect,5,25,90,43,none,s=p1,w=.7,round=2",
+            "path,M 6 36|L 48 36|L 48 66|L 6 66|Z,p0,fo=.21",
+            "path,M 49 58|Q 64 sub(58;div($input1;8)) 94 sub(58;div($input1;8))|L 94 66|L 49 66|Z,p0,fo=.28",
+            "line,6,36,48,36,p0,w=.8",
+            "line,5,68,95,68,p1,w=1",
+            "rect,46,20,6,sub(45;div($input1;3)),p1,round=1",
+            "line,49,20,49,9,p1,dash=2:1,w=.6",
+            "arrow,20,52,add(20;div($input1;4)),52,p0,w=1.1",
+            "arrow,58,61,add(58;div($input1;3)),61,p0,w=1.1",
+            "textc,24,30,4,currentColor,上游",
+            "textc,75,30,4,currentColor,下游",
+            "textc,49,7,3.7,currentColor,可升降闸门",
+            "textc,75,75,3.4,currentColor,箭头表示水流方向"
+          ],
+          "readouts": [
+            "闸门开度|$input1|%",
+            "示意流量|$input2|单位/秒"
+          ]
+        },
+        "bind": {
+          "input1": {
+            "state": "gate"
+          },
+          "input2": {
+            "expression": {
+              "op": "multiply",
+              "args": [
+                {
+                  "ref": "gate"
+                },
+                {
+                  "literal": 0.6
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "type": "Slider",
+        "props": {
+          "label": "闸门开度",
+          "min": 10,
+          "max": 90,
+          "step": 5
+        },
+        "bind": {
+          "value": {
+            "state": "gate"
+          }
+        }
+      },
+      {
+        "type": "Metric",
+        "props": {
+          "label": "示意流量",
+          "note": "单位/秒"
+        },
+        "bind": {
+          "value": {
+            "expression": {
+              "op": "multiply",
+              "args": [
+                {
+                  "ref": "gate"
+                },
+                {
+                  "literal": 0.6
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

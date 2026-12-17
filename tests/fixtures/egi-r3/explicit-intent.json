@@ -1,0 +1,20 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {},
+  "root": {
+    "type": "Column",
+    "children": [
+      {
+        "type": "Button",
+        "props": {
+          "label": "确认行动",
+          "action": {
+            "type": "submitIntent",
+            "value": "确认行动"
+          }
+        }
+      }
+    ]
+  }
+}

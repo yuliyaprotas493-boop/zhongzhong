@@ -1,0 +1,200 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "选择": "",
+    "备注": ""
+  },
+  "root": {
+    "type": "Column",
+    "props": {
+      "gap": "md"
+    },
+    "children": [
+      {
+        "type": "Title",
+        "props": {
+          "text": "供应商签约决策",
+          "level": 2
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "预算只够签两家。每种组合都有代价。"
+        }
+      },
+      {
+        "type": "Divider",
+        "props": {
+          "space": "md"
+        }
+      },
+      {
+        "type": "Column",
+        "props": {
+          "gap": "sm"
+        },
+        "children": [
+          {
+            "type": "Container",
+            "props": {
+              "surface": true,
+              "padding": "md"
+            },
+            "children": [
+              {
+                "type": "Column",
+                "props": {
+                  "gap": "xs"
+                },
+                "children": [
+                  {
+                    "type": "Text",
+                    "props": {
+                      "text": "方案一:甲厂+乙厂"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "成本最优,账期组合可行",
+                      "tone": "muted"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "风险:新品类原料缺失,新产品延期,市场机会窗口可能关闭",
+                      "tone": "muted"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "surface": true,
+              "padding": "md"
+            },
+            "children": [
+              {
+                "type": "Column",
+                "props": {
+                  "gap": "xs"
+                },
+                "children": [
+                  {
+                    "type": "Text",
+                    "props": {
+                      "text": "方案二:甲厂+丙厂"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "保住新产品,成本居中",
+                      "tone": "muted"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "风险:现金流紧张,甲厂若断供两条产品线同时停摆",
+                      "tone": "muted"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Container",
+            "props": {
+              "surface": true,
+              "padding": "md"
+            },
+            "children": [
+              {
+                "type": "Column",
+                "props": {
+                  "gap": "xs"
+                },
+                "children": [
+                  {
+                    "type": "Text",
+                    "props": {
+                      "text": "方案三:乙厂+丙厂"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "最稳定,账期最宽松",
+                      "tone": "muted"
+                    }
+                  },
+                  {
+                    "type": "Caption",
+                    "props": {
+                      "text": "风险:预算压顶,其他采购项目余地几乎没有",
+                      "tone": "muted"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Divider",
+        "props": {
+          "space": "md"
+        }
+      },
+      {
+        "type": "Radio",
+        "props": {
+          "name": "选择",
+          "layout": "vertical",
+          "options": [
+            {
+              "value": "甲厂+乙厂",
+              "label": "方案一:甲厂+乙厂"
+            },
+            {
+              "value": "甲厂+丙厂",
+              "label": "方案二:甲厂+丙厂"
+            },
+            {
+              "value": "乙厂+丙厂",
+              "label": "方案三:乙厂+丙厂"
+            }
+          ]
+        }
+      },
+      {
+        "type": "Textarea",
+        "props": {
+          "name": "备注",
+          "placeholder": "可以补充说明你的考虑(选填)",
+          "rows": 3
+        }
+      },
+      {
+        "type": "Button",
+        "props": {
+          "label": "确定签约方案",
+          "variant": "primary",
+          "action": {
+            "type": "submitIntent",
+            "value": "确认行动"
+          }
+        }
+      }
+    ]
+  }
+}

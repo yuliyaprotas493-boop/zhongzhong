@@ -1,0 +1,159 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "棚型": "",
+    "照护": [],
+    "行动": ""
+  },
+  "root": {
+    "type": "Column",
+    "derived": {
+      "湿度": {
+        "op": "add",
+        "args": [
+          {
+            "literal": 40
+          },
+          {
+            "op": "multiply",
+            "args": [
+              {
+                "op": "if",
+                "args": [
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "棚型"
+                      },
+                      {
+                        "literal": "玻璃棚"
+                      }
+                    ]
+                  },
+                  {
+                    "literal": 1
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              },
+              {
+                "literal": 25
+              }
+            ]
+          }
+        ]
+      },
+      "缺水": {
+        "op": "lt",
+        "args": [
+          {
+            "ref": "湿度"
+          },
+          {
+            "literal": 55
+          }
+        ]
+      }
+    },
+    "children": [
+      {
+        "type": "Title",
+        "props": {
+          "text": "育苗棚 · 今夜照护",
+          "level": 3
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "苗床刚出芽，夜里降温。选棚型，再勾今夜要做的照护，湿度会随之变化。"
+        }
+      },
+      {
+        "type": "Radio",
+        "props": {
+          "name": "棚型",
+          "options": [
+            {
+              "value": "玻璃棚",
+              "label": "玻璃棚（保温好）"
+            },
+            {
+              "value": "竹架棚",
+              "label": "竹架棚（透气）"
+            }
+          ]
+        },
+        "bind": {
+          "value": {
+            "state": "棚型"
+          }
+        }
+      },
+      {
+        "type": "Checkbox",
+        "props": {
+          "name": "照护",
+          "options": [
+            {
+              "value": "覆膜",
+              "label": "覆膜"
+            },
+            {
+              "value": "浇水",
+              "label": "浇水"
+            },
+            {
+              "value": "点灯",
+              "label": "点灯增温"
+            }
+          ]
+        },
+        "bind": {
+          "value": {
+            "state": "照护"
+          }
+        }
+      },
+      {
+        "type": "Gauge",
+        "props": {
+          "label": "棚内湿度",
+          "max": 100,
+          "unit": "%"
+        },
+        "bind": {
+          "value": {
+            "expression": {
+              "ref": "湿度"
+            }
+          }
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "湿度偏低，幼苗今夜可能失水。",
+          "tone": "muted"
+        },
+        "when": {
+          "ref": "缺水"
+        }
+      },
+      {
+        "type": "Button",
+        "props": {
+          "label": "就按这个照护",
+          "action": {
+            "type": "submitIntent",
+            "value": "确认行动"
+          }
+        }
+      }
+    ]
+  }
+}

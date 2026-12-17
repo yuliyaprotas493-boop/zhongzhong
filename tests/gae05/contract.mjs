@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {tideGate} from './fixture.mjs';
+import {parseCompositionMessage} from '../../src/wanshi/genui/parser/index.ts';
+import {incrementalCompile} from '../../src/wanshi/genui/incrementalCompiler.ts';
+import {indexComposition} from '../../src/wanshi/genui/state/scope.ts';
+import {createRoomState} from '../../src/wanshi/genui/isolation/rooms.ts';
+import {validateCompositionFrame} from '../../src/wanshi/genui/renderer/validation.ts';
+import {renderScene} from '../../src/wanshi/genui/primitives/sceneView.ts';
+import {egiProtocolFor,egiSlimProtocolFor} from '../../src/wanshi/text/egiProtocol.ts';
+const all=(v,tag)=>!v||typeof v!=='object'?[]:[...(v.type===tag?[v]:[]),...(Array.isArray(v.children)?v.children.flatMap(x=>all(x,tag)):[])];
+const docToScene=doc=>{
+ const parsed=parseCompositionMessage('```wanshi-ui\n'+JSON.stringify(doc)+'\n```',false);assert.equal(parsed.failed,false,JSON.stringify(parsed.errors));
+ const spec=parsed.parts.find(p=>p.kind==='composition').spec;const index=indexComposition(spec);validateCompositionFrame(spec,{mode:'live'},createRoomState(index,{persist:false}),index);
+ const props=spec.root.children.find(n=>n.type==='Scene').props;
+ const stream=incrementalCompile(structuredClone(doc),[],{},{issue:s=>s}).spec.root.children.find(n=>n.type==='Scene').props;
+ assert.deepEqual(stream.objects,props.objects);
+ const v=renderScene(props,{resourcePrefix:'gae05'});assert.equal(v.props['data-invalid-count'],undefined);assert.equal(all(v,'svg').length,1);return v;
+};
+const compact=tideGate(),expanded=tideGate(false);const c=docToScene(compact),e=docToScene(expanded);assert.deepEqual(c,e);
+const a=compact.root.children[3].props.objects,b=expanded.root.children[3].props.objects;
+console.log('IDENTICAL VNode, objects',a.length,b.length,'JSON bytes',Buffer.byteLength(JSON.stringify(compact)),Buffer.byteLength(JSON.stringify(expanded)),'gradient defs',all(c,'linearGradient').length);
+for(const p of [egiProtocolFor('life'),egiProtocolFor('character'),egiSlimProtocolFor()]){assert.match(p,/repeat:8:circle,add\(15;mul\(\$i;10\)\)/);assert.match(p,/material\(matte\|ceramic\|metal\|frost\|glow\|shadow/);assert.match(p,/radial\(0\.3;0\.3;0\.8/);}
+assert.ok(egiSlimProtocolFor().length<egiProtocolFor('life').length/2);
+const solid='material(metal;#87785c;0.8;45)';const dynamic='material(metal;#87785c;$input1;45)';
+const tree=renderScene({objects:[`circle,20,20,-5,${solid}`,`circle,40,40,8,${solid}`,`circle,60,40,8,${solid}`]},{resourcePrefix:'rollback'});
+assert.equal(tree.props['data-invalid-count'],'1');assert.equal(all(tree,'linearGradient').length,1);assert.equal(all(tree,'circle')[0].props.fill,'url(#rollback-0)');
+const v1=renderScene({objects:[`circle,40,40,8,${dynamic}`,`circle,60,40,8,${solid}`],input1:.2},{resourcePrefix:'dynamic'});
+const v2=renderScene({objects:[`circle,40,40,8,${dynamic}`,`circle,60,40,8,${solid}`],input1:.8},{resourcePrefix:'dynamic'});
+assert.notDeepEqual(v1,v2);assert.equal(all(v1,'linearGradient').length,2);assert.equal(all(v2,'linearGradient').length,1);
+const mixed=renderScene({objects:[`line,1,1,30,30,${solid}`,`circle,40,40,8,${solid}`]});assert.equal(mixed.props['data-invalid-count'],'1');assert.equal(all(mixed,'circle').length,1);
+console.log('PASS compact/expanded equivalence, streaming and semantic checks, variable paint isolation, rollback, primitive restrictions, all three supply modes');

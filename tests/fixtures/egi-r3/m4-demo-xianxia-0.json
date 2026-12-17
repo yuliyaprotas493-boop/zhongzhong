@@ -1,0 +1,412 @@
+{
+  "schema": "wanshi-composition",
+  "version": 1,
+  "state": {
+    "东": 0,
+    "西": 0,
+    "南": 0,
+    "行动": ""
+  },
+  "root": {
+    "type": "Column",
+    "derived": {
+      "合计": {
+        "op": "sum",
+        "args": [
+          {
+            "ref": "东"
+          },
+          {
+            "ref": "西"
+          },
+          {
+            "ref": "南"
+          }
+        ]
+      },
+      "剩余": {
+        "op": "subtract",
+        "args": [
+          {
+            "literal": 2
+          },
+          {
+            "ref": "合计"
+          }
+        ]
+      },
+      "超支": {
+        "op": "gt",
+        "args": [
+          {
+            "ref": "合计"
+          },
+          {
+            "literal": 2
+          }
+        ]
+      },
+      "未分": {
+        "op": "eq",
+        "args": [
+          {
+            "ref": "合计"
+          },
+          {
+            "literal": 0
+          }
+        ]
+      },
+      "弃东": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "args": [
+              {
+                "ref": "东"
+              },
+              {
+                "literal": 0
+              }
+            ]
+          },
+          {
+            "op": "gt",
+            "args": [
+              {
+                "ref": "合计"
+              },
+              {
+                "literal": 0
+              }
+            ]
+          }
+        ]
+      },
+      "弃西": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "args": [
+              {
+                "ref": "西"
+              },
+              {
+                "literal": 0
+              }
+            ]
+          },
+          {
+            "op": "gt",
+            "args": [
+              {
+                "ref": "合计"
+              },
+              {
+                "literal": 0
+              }
+            ]
+          }
+        ]
+      },
+      "弃南": {
+        "op": "and",
+        "args": [
+          {
+            "op": "eq",
+            "args": [
+              {
+                "ref": "南"
+              },
+              {
+                "literal": 0
+              }
+            ]
+          },
+          {
+            "op": "gt",
+            "args": [
+              {
+                "ref": "合计"
+              },
+              {
+                "literal": 0
+              }
+            ]
+          }
+        ]
+      },
+      "东双": {
+        "op": "eq",
+        "args": [
+          {
+            "ref": "东"
+          },
+          {
+            "literal": 2
+          }
+        ]
+      },
+      "西双": {
+        "op": "eq",
+        "args": [
+          {
+            "ref": "西"
+          },
+          {
+            "literal": 2
+          }
+        ]
+      },
+      "南双": {
+        "op": "eq",
+        "args": [
+          {
+            "ref": "南"
+          },
+          {
+            "literal": 2
+          }
+        ]
+      },
+      "余石": {
+        "op": "and",
+        "args": [
+          {
+            "op": "gt",
+            "args": [
+              {
+                "ref": "剩余"
+              },
+              {
+                "literal": 0
+              }
+            ]
+          },
+          {
+            "op": "gt",
+            "args": [
+              {
+                "ref": "合计"
+              },
+              {
+                "literal": 0
+              }
+            ]
+          }
+        ]
+      },
+      "行动空": {
+        "op": "eq",
+        "args": [
+          {
+            "ref": "行动"
+          },
+          {
+            "literal": ""
+          }
+        ]
+      }
+    },
+    "children": [
+      {
+        "type": "Title",
+        "props": {
+          "text": "护山大阵 · 两块灵石，三处阵眼"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "每处至少一块才稳得住。分到两块的，多出来那一块有没有别的用处，没有人知道。",
+          "tone": "muted"
+        }
+      },
+      {
+        "type": "Slider",
+        "props": {
+          "name": "东",
+          "label": "东阵眼 · 守山门",
+          "min": 0,
+          "max": 2,
+          "step": 1,
+          "unit": "块"
+        },
+        "bind": {
+          "value": {
+            "state": "东"
+          }
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "熄灭。雾从山门进谷；谷外若有人，此刻进不来，谷里的人也别想从正门出去。",
+          "tone": "accent"
+        },
+        "when": {
+          "ref": "弃东"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "稳得住。多出的那块在这里有无用处，未知。",
+          "tone": "muted"
+        },
+        "when": {
+          "ref": "东双"
+        }
+      },
+      {
+        "type": "Slider",
+        "props": {
+          "name": "西",
+          "label": "西阵眼 · 连藏经阁",
+          "min": 0,
+          "max": 2,
+          "step": 1,
+          "unit": "块"
+        },
+        "bind": {
+          "value": {
+            "state": "西"
+          }
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "熄灭。藏经阁断了供灵，雾漫进阁里，典籍失去禁制护持。",
+          "tone": "accent"
+        },
+        "when": {
+          "ref": "弃西"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "稳得住。多出的那块在这里有无用处，未知。",
+          "tone": "muted"
+        },
+        "when": {
+          "ref": "西双"
+        }
+      },
+      {
+        "type": "Slider",
+        "props": {
+          "name": "南",
+          "label": "南阵眼 · 压地脉",
+          "min": 0,
+          "max": 2,
+          "step": 1,
+          "unit": "块"
+        },
+        "bind": {
+          "value": {
+            "state": "南"
+          }
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "熄灭。地脉失了压制，雾从地底漫上来；往后谷里还剩多少灵气，难说。",
+          "tone": "accent"
+        },
+        "when": {
+          "ref": "弃南"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "稳得住。多出的那块在这里有无用处，未知。",
+          "tone": "muted"
+        },
+        "when": {
+          "ref": "南双"
+        }
+      },
+      {
+        "type": "Divider",
+        "props": {
+          "space": "small"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "还没有分。",
+          "tone": "muted"
+        },
+        "when": {
+          "ref": "未分"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "还有一块灵石没用。",
+          "tone": "muted"
+        },
+        "when": {
+          "ref": "余石"
+        }
+      },
+      {
+        "type": "Text",
+        "props": {
+          "text": "手里只有两块灵石。",
+          "tone": "accent"
+        },
+        "when": {
+          "ref": "超支"
+        }
+      },
+      {
+        "type": "Textarea",
+        "props": {
+          "name": "行动",
+          "placeholder": "写下你的分法，或你要做的别的事。",
+          "rows": 2,
+          "required": true
+        },
+        "bind": {
+          "value": {
+            "state": "行动"
+          }
+        }
+      },
+      {
+        "type": "Button",
+        "props": {
+          "label": "就这样分",
+          "action": {
+            "type": "submitIntent",
+            "value": "确认行动"
+          }
+        },
+        "bind": {
+          "disabled": {
+            "expression": {
+              "op": "or",
+              "args": [
+                {
+                  "ref": "超支"
+                },
+                {
+                  "ref": "行动空"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

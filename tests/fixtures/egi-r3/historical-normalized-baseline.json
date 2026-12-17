@@ -1,0 +1,4163 @@
+{
+  "city-lord-composition-v3": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "民生投入": 0,
+      "城防投入": 0,
+      "商业投入": 0,
+      "行动": ""
+    },
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Text",
+          "props": {
+            "text": "临安府·政务推演「一城之计」",
+            "tone": "accent"
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "可用财政 12,000 两，推演周期 3 个月"
+          }
+        },
+        {
+          "type": "Spacer"
+        },
+        {
+          "type": "Column",
+          "children": [
+            {
+              "type": "Text",
+              "props": {
+                "text": "民生投入（两）"
+              }
+            },
+            {
+              "type": "Slider",
+              "props": {
+                "name": "民生投入",
+                "min": 0,
+                "max": 12000,
+                "step": 100
+              },
+              "bind": {
+                "value": {
+                  "state": "民生投入"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "Column",
+          "children": [
+            {
+              "type": "Text",
+              "props": {
+                "text": "城防投入（两）"
+              }
+            },
+            {
+              "type": "Slider",
+              "props": {
+                "name": "城防投入",
+                "min": 0,
+                "max": 12000,
+                "step": 100
+              },
+              "bind": {
+                "value": {
+                  "state": "城防投入"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "Column",
+          "children": [
+            {
+              "type": "Text",
+              "props": {
+                "text": "商业投入（两）"
+              }
+            },
+            {
+              "type": "Slider",
+              "props": {
+                "name": "商业投入",
+                "min": 0,
+                "max": 12000,
+                "step": 100
+              },
+              "bind": {
+                "value": {
+                  "state": "商业投入"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "Spacer"
+        },
+        {
+          "type": "Row",
+          "children": [
+            {
+              "type": "Metric",
+              "props": {
+                "label": "总投入"
+              },
+              "bind": {
+                "value": {
+                  "expression": {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "ref": "民生投入"
+                      },
+                      {
+                        "ref": "城防投入"
+                      },
+                      {
+                        "ref": "商业投入"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "Metric",
+              "props": {
+                "label": "剩余预算"
+              },
+              "bind": {
+                "value": {
+                  "expression": {
+                    "op": "subtract",
+                    "args": [
+                      {
+                        "literal": 12000
+                      },
+                      {
+                        "op": "sum",
+                        "args": [
+                          {
+                            "ref": "民生投入"
+                          },
+                          {
+                            "ref": "城防投入"
+                          },
+                          {
+                            "ref": "商业投入"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "⚠️ 预算超支，请调整投入",
+            "tone": "muted"
+          },
+          "when": {
+            "op": "gt",
+            "args": [
+              {
+                "op": "sum",
+                "args": [
+                  {
+                    "ref": "民生投入"
+                  },
+                  {
+                    "ref": "城防投入"
+                  },
+                  {
+                    "ref": "商业投入"
+                  }
+                ]
+              },
+              {
+                "literal": 12000
+              }
+            ]
+          }
+        },
+        {
+          "type": "Spacer"
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "推演结果"
+          }
+        },
+        {
+          "type": "Grid",
+          "props": {
+            "columns": 2
+          },
+          "children": [
+            {
+              "type": "Metric",
+              "props": {
+                "label": "民心"
+              },
+              "bind": {
+                "value": {
+                  "expression": {
+                    "op": "min",
+                    "args": [
+                      {
+                        "op": "max",
+                        "args": [
+                          {
+                            "op": "add",
+                            "args": [
+                              {
+                                "literal": 50
+                              },
+                              {
+                                "op": "divide",
+                                "args": [
+                                  {
+                                    "ref": "民生投入"
+                                  },
+                                  {
+                                    "literal": 100
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "literal": 100
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "Metric",
+              "props": {
+                "label": "安定"
+              },
+              "bind": {
+                "value": {
+                  "expression": {
+                    "op": "min",
+                    "args": [
+                      {
+                        "op": "max",
+                        "args": [
+                          {
+                            "op": "add",
+                            "args": [
+                              {
+                                "literal": 50
+                              },
+                              {
+                                "op": "divide",
+                                "args": [
+                                  {
+                                    "ref": "城防投入"
+                                  },
+                                  {
+                                    "literal": 100
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "literal": 100
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "Metric",
+              "props": {
+                "label": "繁荣"
+              },
+              "bind": {
+                "value": {
+                  "expression": {
+                    "op": "min",
+                    "args": [
+                      {
+                        "op": "max",
+                        "args": [
+                          {
+                            "op": "add",
+                            "args": [
+                              {
+                                "literal": 50
+                              },
+                              {
+                                "op": "divide",
+                                "args": [
+                                  {
+                                    "ref": "商业投入"
+                                  },
+                                  {
+                                    "literal": 100
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "literal": 100
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "Text",
+              "props": {},
+              "bind": {
+                "text": {
+                  "expression": {
+                    "op": "if",
+                    "args": [
+                      {
+                        "op": "and",
+                        "args": [
+                          {
+                            "op": "gt",
+                            "args": [
+                              {
+                                "op": "min",
+                                "args": [
+                                  {
+                                    "op": "max",
+                                    "args": [
+                                      {
+                                        "op": "add",
+                                        "args": [
+                                          {
+                                            "literal": 50
+                                          },
+                                          {
+                                            "op": "divide",
+                                            "args": [
+                                              {
+                                                "ref": "民生投入"
+                                              },
+                                              {
+                                                "literal": 100
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "literal": 0
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "literal": 100
+                                  }
+                                ]
+                              },
+                              {
+                                "literal": 70
+                              }
+                            ]
+                          },
+                          {
+                            "op": "gt",
+                            "args": [
+                              {
+                                "op": "min",
+                                "args": [
+                                  {
+                                    "op": "max",
+                                    "args": [
+                                      {
+                                        "op": "add",
+                                        "args": [
+                                          {
+                                            "literal": 50
+                                          },
+                                          {
+                                            "op": "divide",
+                                            "args": [
+                                              {
+                                                "ref": "城防投入"
+                                              },
+                                              {
+                                                "literal": 100
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "literal": 0
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "literal": 100
+                                  }
+                                ]
+                              },
+                              {
+                                "literal": 70
+                              }
+                            ]
+                          },
+                          {
+                            "op": "gt",
+                            "args": [
+                              {
+                                "op": "min",
+                                "args": [
+                                  {
+                                    "op": "max",
+                                    "args": [
+                                      {
+                                        "op": "add",
+                                        "args": [
+                                          {
+                                            "literal": 50
+                                          },
+                                          {
+                                            "op": "divide",
+                                            "args": [
+                                              {
+                                                "ref": "商业投入"
+                                              },
+                                              {
+                                                "literal": 100
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "literal": 0
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "literal": 100
+                                  }
+                                ]
+                              },
+                              {
+                                "literal": 70
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "literal": "均衡"
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "op": "gt",
+                            "args": [
+                              {
+                                "op": "multiply",
+                                "args": [
+                                  {
+                                    "ref": "民生投入"
+                                  },
+                                  {
+                                    "literal": 2
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "sum",
+                                "args": [
+                                  {
+                                    "ref": "民生投入"
+                                  },
+                                  {
+                                    "ref": "城防投入"
+                                  },
+                                  {
+                                    "ref": "商业投入"
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "literal": "偏重民生"
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "op": "gt",
+                                "args": [
+                                  {
+                                    "op": "multiply",
+                                    "args": [
+                                      {
+                                        "ref": "城防投入"
+                                      },
+                                      {
+                                        "literal": 2
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "op": "sum",
+                                    "args": [
+                                      {
+                                        "ref": "民生投入"
+                                      },
+                                      {
+                                        "ref": "城防投入"
+                                      },
+                                      {
+                                        "ref": "商业投入"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "literal": "偏重城防"
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "op": "gt",
+                                    "args": [
+                                      {
+                                        "op": "multiply",
+                                        "args": [
+                                          {
+                                            "ref": "商业投入"
+                                          },
+                                          {
+                                            "literal": 2
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "op": "sum",
+                                        "args": [
+                                          {
+                                            "ref": "民生投入"
+                                          },
+                                          {
+                                            "ref": "城防投入"
+                                          },
+                                          {
+                                            "ref": "商业投入"
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "literal": "偏重商业"
+                                  },
+                                  {
+                                    "literal": "谨慎起步"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "Spacer"
+        },
+        {
+          "type": "Button",
+          "props": {
+            "label": "采纳此财政方案",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          },
+          "bind": {
+            "disabled": {
+              "expression": {
+                "op": "gt",
+                "args": [
+                  {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "ref": "民生投入"
+                      },
+                      {
+                        "ref": "城防投入"
+                      },
+                      {
+                        "ref": "商业投入"
+                      }
+                    ]
+                  },
+                  {
+                    "literal": 12000
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "demo-composition": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "棚型": "",
+      "照护": [],
+      "行动": ""
+    },
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Title",
+          "props": {
+            "text": "育苗棚 · 今夜照护",
+            "level": 3
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "苗床刚出芽，夜里降温。选棚型，再勾今夜要做的照护，湿度会随之变化。"
+          }
+        },
+        {
+          "type": "Radio",
+          "props": {
+            "name": "棚型",
+            "options": [
+              {
+                "value": "玻璃棚",
+                "label": "玻璃棚（保温好）"
+              },
+              {
+                "value": "竹架棚",
+                "label": "竹架棚（透气）"
+              }
+            ]
+          },
+          "bind": {
+            "value": {
+              "state": "棚型"
+            }
+          }
+        },
+        {
+          "type": "Checkbox",
+          "props": {
+            "name": "照护",
+            "options": [
+              {
+                "value": "覆膜",
+                "label": "覆膜"
+              },
+              {
+                "value": "浇水",
+                "label": "浇水"
+              },
+              {
+                "value": "点灯",
+                "label": "点灯增温"
+              }
+            ]
+          },
+          "bind": {
+            "value": {
+              "state": "照护"
+            }
+          }
+        },
+        {
+          "type": "Gauge",
+          "props": {
+            "label": "棚内湿度",
+            "max": 100,
+            "unit": "%"
+          },
+          "bind": {
+            "value": {
+              "expression": {
+                "op": "add",
+                "args": [
+                  {
+                    "literal": 40
+                  },
+                  {
+                    "op": "multiply",
+                    "args": [
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "op": "eq",
+                            "args": [
+                              {
+                                "ref": "棚型"
+                              },
+                              {
+                                "literal": "玻璃棚"
+                              }
+                            ]
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "literal": 25
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "湿度偏低，幼苗今夜可能失水。",
+            "tone": "muted"
+          },
+          "when": {
+            "op": "lt",
+            "args": [
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "literal": 40
+                  },
+                  {
+                    "op": "multiply",
+                    "args": [
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "op": "eq",
+                            "args": [
+                              {
+                                "ref": "棚型"
+                              },
+                              {
+                                "literal": "玻璃棚"
+                              }
+                            ]
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "literal": 25
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "literal": 55
+              }
+            ]
+          }
+        },
+        {
+          "type": "Button",
+          "props": {
+            "label": "就按这个照护",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "explicit-intent": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {},
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Button",
+          "props": {
+            "label": "确认行动",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "g0-minimax-m4__xianxia-s2-0": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "行动": ""
+    },
+    "root": {
+      "type": "Container",
+      "props": {
+        "border": true
+      },
+      "children": [
+        {
+          "type": "Column",
+          "props": {},
+          "children": [
+            {
+              "type": "Title",
+              "props": {
+                "text": "雨亭 · 此刻",
+                "level": 2
+              }
+            },
+            {
+              "type": "Text",
+              "props": {
+                "text": "先碰一处。只做这一触，不替你决定去留。",
+                "tone": "muted"
+              }
+            },
+            {
+              "type": "Radio",
+              "props": {
+                "name": "行动",
+                "options": [
+                  {
+                    "value": "用指腹按住药包洇湿的角，判断湿意是否渗进去",
+                    "label": "用指腹按住药包洇湿的角，判断湿意是否渗进去"
+                  },
+                  {
+                    "value": "探脚试石阶断口，只试落脚处是否松动",
+                    "label": "探脚试石阶断口，只试落脚处是否松动"
+                  },
+                  {
+                    "value": "伸手碰一碰崖边老藤，只试它的粗细与韧性",
+                    "label": "伸手碰一碰崖边老藤，只试它的粗细与韧性"
+                  },
+                  {
+                    "value": "朝山下喊声处应一声，但不报出自己在哪里",
+                    "label": "朝山下喊声处应一声，但不报出自己在哪里"
+                  },
+                  {
+                    "value": "抬头听钟声的余震，分辨集合信号还剩多少时间",
+                    "label": "抬头听钟声的余震，分辨集合信号还剩多少时间"
+                  },
+                  {
+                    "value": "站着不动，只让雨、钟声和喊声落进来",
+                    "label": "站着不动，只让雨、钟声和喊声落进来"
+                  }
+                ]
+              },
+              "bind": {
+                "value": {
+                  "state": "行动"
+                }
+              }
+            },
+            {
+              "type": "Textarea",
+              "props": {
+                "name": "行动",
+                "placeholder": "或者写下你想做的一件事",
+                "rows": 3,
+                "maxLength": 80
+              },
+              "bind": {
+                "value": {
+                  "state": "行动"
+                }
+              }
+            },
+            {
+              "type": "Button",
+              "props": {
+                "label": "选定这一触",
+                "action": {
+                  "type": "submitIntent",
+                  "value": "确认行动"
+                }
+              },
+              "bind": {
+                "disabled": {
+                  "expression": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "行动"
+                      },
+                      {
+                        "literal": ""
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "m4-demo-apoc-0": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "喝水": 0,
+      "洗伤": 0,
+      "燃料": "",
+      "行动": ""
+    },
+    "root": {
+      "type": "Column",
+      "props": {
+        "gap": 4
+      },
+      "children": [
+        {
+          "type": "Title",
+          "props": {
+            "text": "今晚的安排",
+            "level": 3
+          }
+        },
+        {
+          "type": "Caption",
+          "props": {
+            "text": "柜台上的水共六瓶。喝与洗伤共用这一份。",
+            "tone": "muted"
+          }
+        },
+        {
+          "type": "Slider",
+          "props": {
+            "name": "喝水",
+            "label": "今晚喝掉",
+            "min": 0,
+            "max": 6,
+            "step": 1,
+            "unit": "瓶"
+          },
+          "bind": {
+            "value": {
+              "state": "喝水"
+            }
+          }
+        },
+        {
+          "type": "Slider",
+          "props": {
+            "name": "洗伤",
+            "label": "给老周冲伤口",
+            "min": 0,
+            "max": 6,
+            "step": 1,
+            "unit": "瓶"
+          },
+          "bind": {
+            "value": {
+              "state": "洗伤"
+            }
+          }
+        },
+        {
+          "type": "Metric",
+          "props": {
+            "label": "还剩"
+          },
+          "bind": {
+            "value": {
+              "expression": {
+                "op": "subtract",
+                "args": [
+                  {
+                    "literal": 6
+                  },
+                  {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "ref": "喝水"
+                      },
+                      {
+                        "ref": "洗伤"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "六瓶水不够这么分。",
+            "tone": "accent"
+          },
+          "when": {
+            "op": "gt",
+            "args": [
+              {
+                "op": "sum",
+                "args": [
+                  {
+                    "ref": "喝水"
+                  },
+                  {
+                    "ref": "洗伤"
+                  }
+                ]
+              },
+              {
+                "literal": 6
+              }
+            ]
+          }
+        },
+        {
+          "type": "Divider",
+          "props": {
+            "space": 4
+          }
+        },
+        {
+          "type": "Label",
+          "props": {
+            "text": "小半桶油"
+          }
+        },
+        {
+          "type": "Radio",
+          "props": {
+            "name": "燃料",
+            "options": [
+              {
+                "label": "给发电机，亮一夜",
+                "value": "发电机"
+              },
+              {
+                "label": "加进摩托，连夜走",
+                "value": "摩托"
+              },
+              {
+                "label": "先不动油",
+                "value": "不动"
+              }
+            ],
+            "layout": "column"
+          },
+          "bind": {
+            "value": {
+              "state": "燃料"
+            }
+          }
+        },
+        {
+          "type": "Divider",
+          "props": {
+            "space": 4
+          }
+        },
+        {
+          "type": "Input",
+          "props": {
+            "name": "行动",
+            "placeholder": "其余的话你自己写：谁走谁留、饼干怎么分、夜怎么守",
+            "maxLength": 200
+          },
+          "bind": {
+            "value": {
+              "state": "行动"
+            }
+          }
+        },
+        {
+          "type": "Button",
+          "props": {
+            "label": "就这么定",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          },
+          "bind": {
+            "disabled": {
+              "expression": {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "gt",
+                    "args": [
+                      {
+                        "op": "sum",
+                        "args": [
+                          {
+                            "ref": "喝水"
+                          },
+                          {
+                            "ref": "洗伤"
+                          }
+                        ]
+                      },
+                      {
+                        "literal": 6
+                      }
+                    ]
+                  },
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "燃料"
+                      },
+                      {
+                        "literal": ""
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "m4-demo-literary-0": {
+    "schema": "wanssi-composition",
+    "version": 1,
+    "state": {
+      "行动": ""
+    },
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Title",
+          "props": {
+            "text": "渡口 · 晨雾",
+            "level": 2
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "今日只渡一趟，船到对岸石阶，不入桃林。上船即入局；留下则等雾散，铜钉之阵第三日收尾，可能错过。"
+          }
+        },
+        {
+          "type": "Radio",
+          "props": {
+            "name": "行动",
+            "options": [
+              {
+                "label": "上船，过江",
+                "value": "上船过江"
+              },
+              {
+                "label": "留在茶棚，等雾散",
+                "value": "留茶棚等雾散"
+              },
+              {
+                "label": "先问清老陈：立钉子的是什么人、往哪边去了",
+                "value": "先向老陈问清立阵者来历"
+              },
+              {
+                "label": "别的做法",
+                "value": "别的做法"
+              }
+            ]
+          }
+        },
+        {
+          "type": "Button",
+          "props": {
+            "label": "确认行动",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "m4-demo-xianxia-0": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "东": 0,
+      "西": 0,
+      "南": 0,
+      "行动": ""
+    },
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Title",
+          "props": {
+            "text": "护山大阵 · 两块灵石，三处阵眼"
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "每处至少一块才稳得住。分到两块的，多出来那一块有没有别的用处，没有人知道。",
+            "tone": "muted"
+          }
+        },
+        {
+          "type": "Slider",
+          "props": {
+            "name": "东",
+            "label": "东阵眼 · 守山门",
+            "min": 0,
+            "max": 2,
+            "step": 1,
+            "unit": "块"
+          },
+          "bind": {
+            "value": {
+              "state": "东"
+            }
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "熄灭。雾从山门进谷；谷外若有人，此刻进不来，谷里的人也别想从正门出去。",
+            "tone": "accent"
+          },
+          "when": {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "东"
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              },
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "ref": "东"
+                      },
+                      {
+                        "ref": "西"
+                      },
+                      {
+                        "ref": "南"
+                      }
+                    ]
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "稳得住。多出的那块在这里有无用处，未知。",
+            "tone": "muted"
+          },
+          "when": {
+            "op": "eq",
+            "args": [
+              {
+                "ref": "东"
+              },
+              {
+                "literal": 2
+              }
+            ]
+          }
+        },
+        {
+          "type": "Slider",
+          "props": {
+            "name": "西",
+            "label": "西阵眼 · 连藏经阁",
+            "min": 0,
+            "max": 2,
+            "step": 1,
+            "unit": "块"
+          },
+          "bind": {
+            "value": {
+              "state": "西"
+            }
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "熄灭。藏经阁断了供灵，雾漫进阁里，典籍失去禁制护持。",
+            "tone": "accent"
+          },
+          "when": {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "西"
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              },
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "ref": "东"
+                      },
+                      {
+                        "ref": "西"
+                      },
+                      {
+                        "ref": "南"
+                      }
+                    ]
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "稳得住。多出的那块在这里有无用处，未知。",
+            "tone": "muted"
+          },
+          "when": {
+            "op": "eq",
+            "args": [
+              {
+                "ref": "西"
+              },
+              {
+                "literal": 2
+              }
+            ]
+          }
+        },
+        {
+          "type": "Slider",
+          "props": {
+            "name": "南",
+            "label": "南阵眼 · 压地脉",
+            "min": 0,
+            "max": 2,
+            "step": 1,
+            "unit": "块"
+          },
+          "bind": {
+            "value": {
+              "state": "南"
+            }
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "熄灭。地脉失了压制，雾从地底漫上来；往后谷里还剩多少灵气，难说。",
+            "tone": "accent"
+          },
+          "when": {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "南"
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              },
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "ref": "东"
+                      },
+                      {
+                        "ref": "西"
+                      },
+                      {
+                        "ref": "南"
+                      }
+                    ]
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "稳得住。多出的那块在这里有无用处，未知。",
+            "tone": "muted"
+          },
+          "when": {
+            "op": "eq",
+            "args": [
+              {
+                "ref": "南"
+              },
+              {
+                "literal": 2
+              }
+            ]
+          }
+        },
+        {
+          "type": "Divider",
+          "props": {}
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "还没有分。",
+            "tone": "muted"
+          },
+          "when": {
+            "op": "eq",
+            "args": [
+              {
+                "op": "sum",
+                "args": [
+                  {
+                    "ref": "东"
+                  },
+                  {
+                    "ref": "西"
+                  },
+                  {
+                    "ref": "南"
+                  }
+                ]
+              },
+              {
+                "literal": 0
+              }
+            ]
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "还有一块灵石没用。",
+            "tone": "muted"
+          },
+          "when": {
+            "op": "and",
+            "args": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "op": "subtract",
+                    "args": [
+                      {
+                        "literal": 2
+                      },
+                      {
+                        "op": "sum",
+                        "args": [
+                          {
+                            "ref": "东"
+                          },
+                          {
+                            "ref": "西"
+                          },
+                          {
+                            "ref": "南"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              },
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "ref": "东"
+                      },
+                      {
+                        "ref": "西"
+                      },
+                      {
+                        "ref": "南"
+                      }
+                    ]
+                  },
+                  {
+                    "literal": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "手里只有两块灵石。",
+            "tone": "accent"
+          },
+          "when": {
+            "op": "gt",
+            "args": [
+              {
+                "op": "sum",
+                "args": [
+                  {
+                    "ref": "东"
+                  },
+                  {
+                    "ref": "西"
+                  },
+                  {
+                    "ref": "南"
+                  }
+                ]
+              },
+              {
+                "literal": 2
+              }
+            ]
+          }
+        },
+        {
+          "type": "Textarea",
+          "props": {
+            "name": "行动",
+            "placeholder": "写下你的分法，或你要做的别的事。",
+            "rows": 2,
+            "required": true
+          },
+          "bind": {
+            "value": {
+              "state": "行动"
+            }
+          }
+        },
+        {
+          "type": "Button",
+          "props": {
+            "label": "就这样分",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          },
+          "bind": {
+            "disabled": {
+              "expression": {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "gt",
+                    "args": [
+                      {
+                        "op": "sum",
+                        "args": [
+                          {
+                            "ref": "东"
+                          },
+                          {
+                            "ref": "西"
+                          },
+                          {
+                            "ref": "南"
+                          }
+                        ]
+                      },
+                      {
+                        "literal": 2
+                      }
+                    ]
+                  },
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "行动"
+                      },
+                      {
+                        "literal": ""
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "missing-action": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {},
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Button",
+          "props": {
+            "label": "确认行动",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "missing-number": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {},
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Gauge",
+          "props": {
+            "label": "未提供的数值",
+            "max": 6,
+            "value": 0
+          }
+        }
+      ]
+    }
+  },
+  "nine-lights-rooms-submit-fixture": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "l0": false,
+      "l1": false,
+      "l2": false,
+      "l3": false,
+      "l4": false,
+      "l5": false,
+      "l6": false,
+      "l7": false
+    },
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Column",
+          "children": [
+            {
+              "type": "Text",
+              "props": {
+                "text": "舞台灯光 · 纸面预演"
+              }
+            },
+            {
+              "type": "Text",
+              "props": {
+                "text": "九盏灯各耗1单位，最多同时亮6盏。点按任意一盏切换；不控制实际舞台。"
+              }
+            },
+            {
+              "type": "Row",
+              "children": [
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左1：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l0",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l0"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r000"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左1：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l0",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l0"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r001"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左2：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l1",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l1"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r010"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左2：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l1",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l1"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r011"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左3：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l2",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l2"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r020"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左3：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l2",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l2"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r021"
+                }
+              ]
+            },
+            {
+              "type": "Row",
+              "children": [
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中1：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l3",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l3"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r100"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中1：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l3",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l3"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r101"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中2：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l4",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l4"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r110"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中2：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l4",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l4"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r111"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中3：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l5",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l5"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r120"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中3：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l5",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l5"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r121"
+                }
+              ]
+            },
+            {
+              "type": "Row",
+              "children": [
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右1：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l6",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l6"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r200"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右1：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l6",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l6"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r201"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右2：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l7",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l7"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r210"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右2：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l7",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l7"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r211"
+                }
+              ]
+            },
+            {
+              "type": "Metric",
+              "props": {
+                "label": "亮灯数",
+                "note": "上限 6"
+              },
+              "bind": {
+                "value": {
+                  "expression": {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l0"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l1"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l2"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l3"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l4"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l5"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l6"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l7"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l8"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "Text",
+              "bind": {
+                "text": {
+                  "expression": {
+                    "op": "if",
+                    "args": [
+                      {
+                        "op": "gt",
+                        "args": [
+                          {
+                            "op": "sum",
+                            "args": [
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l0"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l1"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l2"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l3"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l4"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l5"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l6"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l7"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l8"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "literal": 6
+                          }
+                        ]
+                      },
+                      {
+                        "literal": "超限：不可采纳"
+                      },
+                      {
+                        "literal": "已知功率条件相容"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "Text",
+              "props": {
+                "text": "仅供比较；实际采纳仍由玩家决定。"
+              }
+            },
+            {
+              "type": "Button",
+              "props": {
+                "label": "测试提交",
+                "action": {
+                  "type": "submitIntent",
+                  "value": "确认行动"
+                }
+              },
+              "bind": {
+                "disabled": {
+                  "expression": {
+                    "op": "gt",
+                    "args": [
+                      {
+                        "op": "sum",
+                        "args": [
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l0"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l1"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l2"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l3"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l4"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l5"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l6"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l7"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          },
+                          {
+                            "op": "if",
+                            "args": [
+                              {
+                                "ref": "l8"
+                              },
+                              {
+                                "literal": 1
+                              },
+                              {
+                                "literal": 0
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "literal": 6
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "state": {
+            "l8": false
+          }
+        }
+      ]
+    }
+  },
+  "nine-lights-rooms": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "l0": false,
+      "l1": false,
+      "l2": false,
+      "l3": false,
+      "l4": false,
+      "l5": false,
+      "l6": false,
+      "l7": false
+    },
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Column",
+          "children": [
+            {
+              "type": "Text",
+              "props": {
+                "text": "舞台灯光 · 纸面预演"
+              }
+            },
+            {
+              "type": "Text",
+              "props": {
+                "text": "九盏灯各耗1单位，最多同时亮6盏。点按任意一盏切换；不控制实际舞台。"
+              }
+            },
+            {
+              "type": "Row",
+              "children": [
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左1：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l0",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l0"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r000"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左1：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l0",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l0"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r001"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左2：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l1",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l1"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r010"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左2：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l1",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l1"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r011"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左3：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l2",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l2"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r020"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "左3：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l2",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l2"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r021"
+                }
+              ]
+            },
+            {
+              "type": "Row",
+              "children": [
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中1：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l3",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l3"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r100"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中1：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l3",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l3"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r101"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中2：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l4",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l4"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r110"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中2：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l4",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l4"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r111"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中3：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l5",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l5"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r120"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "中3：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l5",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l5"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r121"
+                }
+              ]
+            },
+            {
+              "type": "Row",
+              "children": [
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右1：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l6",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l6"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r200"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右1：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l6",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l6"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r201"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右2：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l7",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l7"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r210"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右2：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l7",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l7"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r211"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右3：灭",
+                    "variant": "secondary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l8",
+                      "value": true
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l8"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  "id": "r220"
+                },
+                {
+                  "type": "Button",
+                  "props": {
+                    "label": "右3：亮",
+                    "variant": "primary",
+                    "size": "sm",
+                    "action": {
+                      "type": "updateLocalState",
+                      "key": "l8",
+                      "value": false
+                    }
+                  },
+                  "when": {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "l8"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  "id": "r221"
+                }
+              ]
+            },
+            {
+              "type": "Metric",
+              "props": {
+                "label": "亮灯数",
+                "note": "上限 6"
+              },
+              "bind": {
+                "value": {
+                  "expression": {
+                    "op": "sum",
+                    "args": [
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l0"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l1"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l2"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l3"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l4"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l5"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l6"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l7"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      },
+                      {
+                        "op": "if",
+                        "args": [
+                          {
+                            "ref": "l8"
+                          },
+                          {
+                            "literal": 1
+                          },
+                          {
+                            "literal": 0
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "Text",
+              "bind": {
+                "text": {
+                  "expression": {
+                    "op": "if",
+                    "args": [
+                      {
+                        "op": "gt",
+                        "args": [
+                          {
+                            "op": "sum",
+                            "args": [
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l0"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l1"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l2"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l3"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l4"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l5"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l6"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l7"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              },
+                              {
+                                "op": "if",
+                                "args": [
+                                  {
+                                    "ref": "l8"
+                                  },
+                                  {
+                                    "literal": 1
+                                  },
+                                  {
+                                    "literal": 0
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "literal": 6
+                          }
+                        ]
+                      },
+                      {
+                        "literal": "超限：不可采纳"
+                      },
+                      {
+                        "literal": "已知功率条件相容"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "Text",
+              "props": {
+                "text": "仅供比较；实际采纳仍由玩家决定。"
+              }
+            }
+          ],
+          "state": {
+            "l8": false
+          }
+        }
+      ]
+    }
+  },
+  "spec-armc-business": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "签约方案": "",
+      "备注": "",
+      "行动": "确认签约方案"
+    },
+    "root": {
+      "type": "Column",
+      "props": {},
+      "children": [
+        {
+          "type": "Title",
+          "props": {
+            "text": "供应商签约决策",
+            "level": 3
+          }
+        },
+        {
+          "type": "Column",
+          "props": {},
+          "children": [
+            {
+              "type": "Container",
+              "props": {
+                "border": true
+              },
+              "children": [
+                {
+                  "type": "Text",
+                  "props": {
+                    "text": "甲厂",
+                    "tone": "accent"
+                  }
+                },
+                {
+                  "type": "Text",
+                  "props": {
+                    "text": "单价最低(行业均价-8%) | 账期15天 | 去年断供一次(停产3天)"
+                  }
+                },
+                {
+                  "type": "Caption",
+                  "props": {
+                    "text": "优势:成本 | 风险:账期短+供应稳定性"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "Container",
+              "props": {
+                "border": true
+              },
+              "children": [
+                {
+                  "type": "Text",
+                  "props": {
+                    "text": "乙厂",
+                    "tone": "accent"
+                  }
+                },
+                {
+                  "type": "Text",
+                  "props": {
+                    "text": "单价居中 | 账期60天 | 连续三年零质量事故"
+                  }
+                },
+                {
+                  "type": "Caption",
+                  "props": {
+                    "text": "优势:品控+账期 | 限制:无新品类原料供应"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "Container",
+              "props": {
+                "border": true
+              },
+              "children": [
+                {
+                  "type": "Text",
+                  "props": {
+                    "text": "丙厂",
+                    "tone": "accent"
+                  }
+                },
+                {
+                  "type": "Text",
+                  "props": {
+                    "text": "单价最高(+20%) | 唯一能供X-07新型添加剂"
+                  }
+                },
+                {
+                  "type": "Caption",
+                  "props": {
+                    "text": "优势:新品线必需 | 劣势:成本高"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Divider",
+          "props": {}
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "预算限制:本季度只能签约两家供应商"
+          }
+        },
+        {
+          "type": "Radio",
+          "props": {
+            "name": "签约方案",
+            "options": [
+              {
+                "value": "甲+乙",
+                "label": "甲厂+乙厂(低成本+稳定,放弃新品线)"
+              },
+              {
+                "value": "甲+丙",
+                "label": "甲厂+丙厂(保新品线,承担断供风险+短账期压力)"
+              },
+              {
+                "value": "乙+丙",
+                "label": "乙厂+丙厂(最稳方案,成本最高)"
+              }
+            ]
+          },
+          "bind": {
+            "value": {
+              "state": "签约方案"
+            }
+          }
+        },
+        {
+          "type": "Textarea",
+          "props": {
+            "name": "备注",
+            "placeholder": "签约理由、风险应对措施、对董事会的说明(可选)",
+            "rows": 3
+          },
+          "bind": {
+            "value": {
+              "state": "备注"
+            }
+          }
+        },
+        {
+          "type": "Button",
+          "props": {
+            "label": "就这么定",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "spec-bare-arm0-business": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "选择": "",
+      "备注": ""
+    },
+    "root": {
+      "type": "Column",
+      "props": {},
+      "children": [
+        {
+          "type": "Title",
+          "props": {
+            "text": "供应商签约决策",
+            "level": 2
+          }
+        },
+        {
+          "type": "Text",
+          "props": {
+            "text": "预算只够签两家。每种组合都有代价。"
+          }
+        },
+        {
+          "type": "Divider",
+          "props": {}
+        },
+        {
+          "type": "Column",
+          "props": {},
+          "children": [
+            {
+              "type": "Container",
+              "props": {},
+              "children": [
+                {
+                  "type": "Column",
+                  "props": {},
+                  "children": [
+                    {
+                      "type": "Text",
+                      "props": {
+                        "text": "方案一:甲厂+乙厂"
+                      }
+                    },
+                    {
+                      "type": "Caption",
+                      "props": {
+                        "text": "成本最优,账期组合可行",
+                        "tone": "muted"
+                      }
+                    },
+                    {
+                      "type": "Caption",
+                      "props": {
+                        "text": "风险:新品类原料缺失,新产品延期,市场机会窗口可能关闭",
+                        "tone": "muted"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Container",
+              "props": {},
+              "children": [
+                {
+                  "type": "Column",
+                  "props": {},
+                  "children": [
+                    {
+                      "type": "Text",
+                      "props": {
+                        "text": "方案二:甲厂+丙厂"
+                      }
+                    },
+                    {
+                      "type": "Caption",
+                      "props": {
+                        "text": "保住新产品,成本居中",
+                        "tone": "muted"
+                      }
+                    },
+                    {
+                      "type": "Caption",
+                      "props": {
+                        "text": "风险:现金流紧张,甲厂若断供两条产品线同时停摆",
+                        "tone": "muted"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Container",
+              "props": {},
+              "children": [
+                {
+                  "type": "Column",
+                  "props": {},
+                  "children": [
+                    {
+                      "type": "Text",
+                      "props": {
+                        "text": "方案三:乙厂+丙厂"
+                      }
+                    },
+                    {
+                      "type": "Caption",
+                      "props": {
+                        "text": "最稳定,账期最宽松",
+                        "tone": "muted"
+                      }
+                    },
+                    {
+                      "type": "Caption",
+                      "props": {
+                        "text": "风险:预算压顶,其他采购项目余地几乎没有",
+                        "tone": "muted"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Divider",
+          "props": {}
+        },
+        {
+          "type": "Radio",
+          "props": {
+            "name": "选择",
+            "options": [
+              {
+                "value": "甲厂+乙厂",
+                "label": "方案一:甲厂+乙厂"
+              },
+              {
+                "value": "甲厂+丙厂",
+                "label": "方案二:甲厂+丙厂"
+              },
+              {
+                "value": "乙厂+丙厂",
+                "label": "方案三:乙厂+丙厂"
+              }
+            ]
+          }
+        },
+        {
+          "type": "Textarea",
+          "props": {
+            "name": "备注",
+            "placeholder": "可以补充说明你的考虑(选填)",
+            "rows": 3
+          }
+        },
+        {
+          "type": "Button",
+          "props": {
+            "label": "确定签约方案",
+            "variant": "primary",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "spec-bare-armA-apoc": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "位置选择": "",
+      "陈默安排": "",
+      "物资分配_罐头": 3,
+      "物资分配_水": 2,
+      "物资分配_绷带": 1,
+      "物资分配_止痛药": 8,
+      "备注": ""
+    },
+    "root": {
+      "type": "Container",
+      "props": {},
+      "children": [
+        {
+          "type": "Column",
+          "props": {},
+          "children": [
+            {
+              "type": "Column",
+              "props": {},
+              "children": [
+                {
+                  "type": "Title",
+                  "props": {
+                    "text": "今晚安排",
+                    "level": 2
+                  }
+                },
+                {
+                  "type": "Caption",
+                  "props": {
+                    "text": "天色已暗，狗叫声在靠近。陈默腿伤行动缓慢，必须立刻决定。",
+                    "tone": "muted"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "Divider",
+              "props": {}
+            },
+            {
+              "type": "Column",
+              "props": {},
+              "children": [
+                {
+                  "type": "Label",
+                  "props": {
+                    "text": "过夜地点"
+                  }
+                },
+                {
+                  "type": "Radio",
+                  "props": {
+                    "name": "位置选择",
+                    "options": [
+                      {
+                        "label": "留在加油站主厅——门窗破损，视野开阔，但无法封闭",
+                        "value": "加油站主厅"
+                      },
+                      {
+                        "label": "躲进后面小仓库——能关门，狭窄黑暗，只有一个出口",
+                        "value": "小仓库"
+                      },
+                      {
+                        "label": "趁天黑前赶往西边建筑——一公里路程，陈默会拖慢速度，途中暴露风险高",
+                        "value": "西边建筑"
+                      }
+                    ]
+                  },
+                  "bind": {
+                    "value": {
+                      "state": "位置选择"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "Divider",
+              "props": {}
+            },
+            {
+              "type": "Column",
+              "props": {},
+              "children": [
+                {
+                  "type": "Label",
+                  "props": {
+                    "text": "陈默的处理"
+                  }
+                },
+                {
+                  "type": "Radio",
+                  "props": {
+                    "name": "陈默安排",
+                    "options": [
+                      {
+                        "label": "给他用止痛药和绷带，让他保持行动能力",
+                        "value": "治疗"
+                      },
+                      {
+                        "label": "省下药物，只做简单包扎",
+                        "value": "节约"
+                      },
+                      {
+                        "label": "让他自己决定要不要用药",
+                        "value": "陈默决定"
+                      }
+                    ]
+                  },
+                  "bind": {
+                    "value": {
+                      "state": "陈默安排"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "Divider",
+              "props": {}
+            },
+            {
+              "type": "Column",
+              "props": {},
+              "children": [
+                {
+                  "type": "Row",
+                  "props": {
+                    "align": "center"
+                  },
+                  "children": [
+                    {
+                      "type": "Label",
+                      "props": {
+                        "text": "今晚物资使用"
+                      }
+                    },
+                    {
+                      "type": "Caption",
+                      "props": {
+                        "text": "根据计划调整消耗",
+                        "tone": "muted"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "Grid",
+                  "props": {
+                    "columns": 2
+                  },
+                  "children": [
+                    {
+                      "type": "Column",
+                      "props": {},
+                      "children": [
+                        {
+                          "type": "Caption",
+                          "props": {
+                            "text": "罐头（剩余3）"
+                          }
+                        },
+                        {
+                          "type": "Slider",
+                          "props": {
+                            "name": "物资分配_罐头",
+                            "label": "消耗",
+                            "min": 0,
+                            "max": 3,
+                            "step": 1,
+                            "unit": "罐"
+                          },
+                          "bind": {
+                            "value": {
+                              "state": "物资分配_罐头"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "Column",
+                      "props": {},
+                      "children": [
+                        {
+                          "type": "Caption",
+                          "props": {
+                            "text": "水（剩余2瓶）"
+                          }
+                        },
+                        {
+                          "type": "Slider",
+                          "props": {
+                            "name": "物资分配_水",
+                            "label": "消耗",
+                            "min": 0,
+                            "max": 2,
+                            "step": 1,
+                            "unit": "瓶"
+                          },
+                          "bind": {
+                            "value": {
+                              "state": "物资分配_水"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "Column",
+                      "props": {},
+                      "children": [
+                        {
+                          "type": "Caption",
+                          "props": {
+                            "text": "绷带（剩余半卷）"
+                          }
+                        },
+                        {
+                          "type": "Slider",
+                          "props": {
+                            "name": "物资分配_绷带",
+                            "label": "消耗",
+                            "min": 0,
+                            "max": 1,
+                            "step": 1,
+                            "unit": "卷"
+                          },
+                          "bind": {
+                            "value": {
+                              "state": "物资分配_绷带"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "Column",
+                      "props": {},
+                      "children": [
+                        {
+                          "type": "Caption",
+                          "props": {
+                            "text": "止痛药（剩余8颗）"
+                          }
+                        },
+                        {
+                          "type": "Slider",
+                          "props": {
+                            "name": "物资分配_止痛药",
+                            "label": "消耗",
+                            "min": 0,
+                            "max": 8,
+                            "step": 1,
+                            "unit": "颗"
+                          },
+                          "bind": {
+                            "value": {
+                              "state": "物资分配_止痛药"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Divider",
+              "props": {}
+            },
+            {
+              "type": "Column",
+              "props": {},
+              "children": [
+                {
+                  "type": "Label",
+                  "props": {
+                    "text": "补充说明（选填）"
+                  }
+                },
+                {
+                  "type": "Textarea",
+                  "props": {
+                    "name": "备注",
+                    "placeholder": "有其他安排或注意事项可以在这里写",
+                    "rows": 3
+                  },
+                  "bind": {
+                    "value": {
+                      "state": "备注"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "Spacer",
+              "props": {}
+            },
+            {
+              "type": "Button",
+              "props": {
+                "label": "确定安排",
+                "variant": "primary",
+                "action": {
+                  "type": "submitIntent",
+                  "value": "确认行动"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "unknown-intent": {
+    "schema": "wanshi-composition",
+    "version": 1,
+    "state": {
+      "行动": "另一个意图"
+    },
+    "root": {
+      "type": "Column",
+      "children": [
+        {
+          "type": "Button",
+          "props": {
+            "label": "呈交推演",
+            "action": {
+              "type": "submitIntent",
+              "value": "确认行动"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
