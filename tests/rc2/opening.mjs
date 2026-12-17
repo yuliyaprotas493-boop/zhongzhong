@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { landingClock } from '../../src/wanshi/ui/tide/arrival.ts';
+import { Eye } from '../../src/wanshi/ui/tide/glide.ts';
+import { readFileSync } from 'node:fs';
+assert.equal(landingClock(396,420),396);
+assert.equal(landingClock(816,420),474);
+assert.equal(landingClock(1200,420),858);
+for(let t=0;t<1500;t+=.5)assert.ok(landingClock(t+.5,420)>landingClock(t,420));
+const eye=new Eye();eye.move(.3,-.4,100,true);eye.approach(.65,110,true);
+assert.equal(eye.z.x,.65);assert.equal(eye.x.x,.3);assert.equal(eye.y.x,-.4);
+eye.approach(9,120,true);assert.equal(eye.z.x,1);eye.approach(-9,130,true);assert.equal(eye.z.x,0);
+eye.approach(.5,140,true);eye.move(0,0,150,true);assert.deepEqual([eye.x.x,eye.y.x,eye.z.x],[0,0,0]);
+const app=readFileSync(new URL('../../src/wanshi/App.vue',import.meta.url),'utf8');
+const start=app.indexOf('async function doStartNew('), end=app.indexOf('function continueGame()',start),fn=app.slice(start,end);
+assert.ok(fn.indexOf("if (result !== 'saved')")<fn.indexOf("new CustomEvent('zz:first-breath'"));
+assert.ok(fn.indexOf("new CustomEvent('zz:first-breath'")<fn.indexOf("screen.value = 'game'"));
+console.log('PASS landing time, camera approach/reset and save-before-arrival source wiring (no browser)');

@@ -1,0 +1,549 @@
+"""Whole-reply integration checks. All inputs and responses below are synthetic.
+No credentials, independent question bank or independent manual. Only local intercepted HTTP(S).
+Tests full prose, one mixed authored surface, postscript and next turn or cancellation.
+"""
+from pathlib import Path
+from urllib.parse import urlsplit
+from hashlib import sha256
+import argparse, json, mimetypes, os, runpy, sys, traceback
+from playwright.sync_api import sync_playwright,expect
+HERE=Path(__file__).resolve().parent
+LIB=runpy.run_path(str(HERE/"browser-network-actions.py"))
+BASE,POST,seed,sse,write,control=[LIB[k] for k in ("BASE","POST","seed","synthetic_stream","write","control")]
+MOCK=runpy.run_path(str(HERE/"browser-stream-actions.py"))["MOCK"]
+def digest(s):
+    return sha256(s if isinstance(s,bytes) else s.encode()).hexdigest()
+def paragraphs(s):
+    return "\n\n".join(line.strip() for line in s.splitlines() if line.strip())
+def ref(v):return dict(ref=v)
+def lit(v):return dict(literal=v)
+def op(k,*a):return dict(op=k,args=list(a))
+FENCE=chr(96)*3
+PROLOGUE=paragraphs("""
+    有一年水落得晚。
+    渡口的小铺关了三天，窗上贴着一张白纸，上面没有写什么时候回来。第四天我再走那条路，门框下面却有道新鲜的粉笔印，像是谁提着沉甸甸的东西，一时没腾出手来敲门。
+    卖报的老人坐在河堤上，用一枚旧硬币刮鞋底的泥。报纸都让风吹散了，他没去捡，只伸出脚尖，压住一行写明日涨落的铅字。
+    从前家里人说，老街淹下去的那一天，最后一班船拖了很久才开。有个女人想起晾台上还挂着两只枕套，又跑了回去。船夫把绳子在手上绕了两圈，靠着桩，什么也没说。
+    听见这件事的时候我还小，觉得等两只枕套真难。后来才明白，船上坐的那些人，过了那天，大半辈子都没再见过自家的门。
+    我在堤边坐到天黑。远处的石闸每隔一阵便响一声，鸭群从芦苇里慢慢游出来，最后那只总要回头，看一小圈水波怎样被岸挡了回来。
+    老人说，别急，等这场风过了再看。
+""")
+LEAD=paragraphs("""
+    第二天的雾像一块拧过的湿布。
+    我沿着昨夜的粉笔印往下找，看到泥里半截发黑的铜环。二十多年前，这里该有一级石阶。小铺还没有开门，墙背后却传来一阵短促的响动，像有人把木尺在桌沿上轻轻磕了两下。
+    老人已经在河边了。他看了一会儿水，问我身上有没有铅笔。我从衣袋里摸出一支短得快握不住的，拿袖口擦去笔尖沾上的一点湿灰。
+    他摊开的是一张旧信封。邮戳下压着几根铅灰色的曲线，背面写有四个地方的名字，还有几道不等长的竖线。每一道线的尽头，都有一个指甲掐出来的小坑。
+    “有人来问过我，那道门朝哪开。”他说这话的时候没看我。“那时我记得。现在不敢说了。”
+    风把纸吹得朝上卷。我替他压好一角。两处可以辨认的旧痕，一处离岸很近，另一处则藏在向东拐去的那片浅水里。
+    这张纸只记得大概，不能当成今天的水情。
+""")
+TAIL=paragraphs("""
+    他把铅笔倒了过来。
+    笔杆末端剩下的那一点软橡皮，擦不动信封上的旧字，只在我刚才写下的地方留了一道很浅的灰。河里有一只空木盆，碰在乱石上，轻轻地打了个旋。
+    纸上的四处记号，第一处他还认得，第二处总说像是另一户人家的。至于那两块石板，水退时也未必看得见，每一年，淤泥总要在上面新长一层。
+    我看见他把信封翻来覆去折了两下，才发现那并不是一只用过的信封。正面的邮票有半边没贴牢，邮戳是纸上的旧水印。
+    “那天等船的人里，有你吗？”我问。
+    他想了很久，像是在心里数清那些坐在甲板上的人究竟有几个。有人提着竹筐，有人背一把没有弦的琴。小孩子睡在铺开的棉袄上，鼻尖碰到一点潮湿的月光。
+    一直等到堤上的自行车铃响了两遍，他才把纸收拢。对岸的小铺今天也没有开门。门缝下面，昨夜那一条白线被风吹得比原先短了一截。
+    他没说那天谁在船上。
+""")
+ACK=paragraphs("""
+    信封没有被他拿走。
+    他把纸压在那枚旧硬币下面，朝我抬了抬手。水从石头的背面慢慢漫过来。我再看向小铺时，窗缝边已经露出了一线黄光。
+    老人在堤顶等我。
+""")
+LAST="我走上堤，听见风从身后把纸翻了个面。那面不是空白，上面有一条铅笔轻轻拖过的灰线。老人捂住了纸角，把它朝窗台上那点亮处挪了挪。"
+FIRST="我想在渡口待一会儿，听老人把这件往事讲完。"
+ASK="我把纸摊开，想换着水位看那两处痕迹，再决定给他留下什么。"
+NEXT="我把铅笔还给他。"
+OLD="背面的船名只当草稿"
+NOTE="不确定的门向先留空"
+ACT="按纸上的当次记号留字"
+LABEL="留在信封上"
+POINT_NOTE="东边的印子靠着一截旧石墙。"
+ROWS=[("渡口",2),("井台",4),("旧墙",7),("门槛",9)]
+def fixture(defect=False):
+    level=ref("纸上水位")
+    shape=["rect,0,0,100,80,#edeae0,round=2",
+           "trace,81,add(4;mul(92;$u)),add(30;mul(9;noise(4;mul(4;$u)))),#b7b2a0,w=0.5",
+           "trace,81,add(4;mul(92;$u)),add(39;mul(14;noise(19;mul(5;$u)))),#b7b2a0,w=0.45",
+           "line,10,65,46,31,#837362,w=1.1","line,46,31,86,19,#837362,w=1.1",
+           "rect,4,$surface,92,sub(77;$surface),#b0cdd0",
+           "line,4,$surface,96,$surface,#2b606a,w=0.75",
+           "circle,$pin,sub($surface;4),2.4,#833e29"]
+    if defect:shape.insert(2,"trace,257,mul(100;$u),div(10;0),p2")
+    scene=dict(type="Scene",id="envelope",props=dict(label="旧纸上的两处痕迹",presentation="explore",
+        framing="canvas",palette="mineral",params=["pin=22:22:72:50:纸上落点"],
+        spots=["pin,22,22,54,岸边","pin,72,72,23,东墙"],
+        relations=["let surface=sub(68;mul(6;$input1))"],
+        signals=["观察处|pin","图上高度|surface"],objects=shape),bind=dict(input1={"state":"纸上水位"}))
+    grid=dict(type="DataGrid",id="marks",props=dict(caption="还露在水面上的旧痕",view="table",explore=True,
+        columns=["位置","余量","看得见"],filterBy="看得见",rows=[
+        dict(位置=place,余量=op("subtract",lit(height),level),看得见=op("gte",lit(height),level)) for place,height in ROWS]))
+    return dict(schema="wanshi-composition",version=1,
+        state={"纸上水位":2,"观察处":0,"图上高度":0,"背面":'',"留字":'',"行动":''},
+        root=dict(type="Column",id="fold",children=[
+            scene,
+            dict(type="Text",id="hint",props=dict(text=POINT_NOTE),when=op("eq",ref("观察处"),lit(72))),
+            dict(type="Slider",id="rise",props=dict(name="纸上水位",label="纸上水位",unit="格",min=0,max=8,step=1),
+                bind=dict(value={"state":"纸上水位"})),
+            {**control("背面"),"id":"draft","when":op("lt",level,lit(5))},grid,
+            {**control("留字"),"id":"memo"},
+            dict(type="Button",id="pass",props=dict(label=LABEL,variant="primary",action=dict(
+                type="submitIntent",value="确认行动",set=dict(key="行动",value=ACT))),
+                bind=dict(disabled=dict(expression=op("or",op("lt",level,lit(5)),op("eq",ref("留字"),lit(""))))))]))
+
+
+def run(browser,app,dest,width,case):
+    touch=width<500
+    folder=dest/(case+'-'+str(width));folder.mkdir()
+    context=browser.new_context(viewport=dict(width=width,height=740 if width==320 else 844 if touch else 900),
+                is_mobile=touch,has_touch=touch,service_workers="block")
+    page=context.new_page();page.set_default_timeout(5700)
+    cdp=context.new_cdp_session(page)
+    seed(page);page.add_init_script(MOCK.replace("ENDPOINT",json.dumps(POST)))
+    errors=[];blocked=[];calls=[];summaries=[];budget=1
+    out=dict(width=width,case=case,errors=errors,blocked=blocked,status="failed",measurements=[])
+    page.on('pageerror',lambda exc:errors.append(str(exc)[:220]))
+    def route(h):
+        req=h.request
+        if req.url.startswith(BASE+"/"):
+            url=urlsplit(req.url)
+            local=app if url.path=="/" else (app.parent/url.path.lstrip("/")).resolve()
+            if local.is_relative_to(app.parent) and local.is_file():
+                return h.fulfill(path=str(local),content_type=mimetypes.guess_type(local.name)[0] or "application/octet-stream")
+        if req.url==POST and req.method in ('OPTIONS','POST'):
+            headers={"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"*"}
+            if req.method=='OPTIONS':return h.fulfill(status=204,headers=headers)
+            payload=req.post_data_json
+            if (budget==4 and payload.get('stream') is False and len(payload.get('messages',[]))==1
+                and payload['messages'][0].get('role')=='user' and payload['messages'][0].get('content','').startswith("你正在做一次上下文交接压缩。")
+                and len(summaries)==0):
+                summaries.append(payload);write(folder/'archive-summary-request.json',payload)
+                out['archivePOSTs']=len(summaries)
+                return h.fulfill(status=200,headers=headers,content_type='application/json',
+                    body=json.dumps({"choices":[{"index":0,"message":{"role":"assistant","content":"我和老人看了半日的水，他让我等风过了再看。"},"finish_reason":"stop"}]},ensure_ascii=False))
+            if len(calls)<budget:
+                calls.append(req.post_data_json)
+                write(folder/f"{len(calls)}-request.json",calls[-1])
+                if len(calls)==2:
+                    headers.update({'x-held':'1','access-control-expose-headers':'x-held'})
+                    return h.fulfill(status=200,headers=headers,content_type="text/event-stream",body=": held\n\n")
+                return h.fulfill(status=200,headers=headers,content_type="text/event-stream",
+                                 body=sse({1:PROLOGUE,3:ACK,4:LAST}[len(calls)]))
+        if req.method=='POST' and req.url==POST:write(folder/'unexpected-body.json',req.post_data_json)
+        blocked.append(req.url)
+        return h.abort()
+    context.route("**/*",route)
+    feed=page.locator(".feed:visible").first
+    send=page.locator(".send-btn:visible")
+    page.add_init_script("""window.__touchProof=[];
+      for(const type of ['touchstart','touchend','click','pointerdown','pointerup']){
+        document.addEventListener(type,e=>{let b=e.target.closest('button');if(!b)return;
+            window.__touchProof.push([type,e.timeStamp,e.isTrusted,b.className,b.textContent,b.getBoundingClientRect().top]);},{capture:true,passive:true});
+      }""")
+    composer=page.locator(".composer textarea")
+    stop=page.locator(".stop-btn:visible")
+    def post(text):
+        composer.fill("")
+        composer.press_sequentially(text,delay=21)
+        expect(send).to_be_enabled()
+        press(send)
+    def frame(text="",done=False):
+        assert page.evaluate("chunk=>window.releaseChunk(chunk)",[text,done])
+    def idle():
+        expect(stop).to_have_count(0,timeout=10000)
+        expect(send).to_have_count(1)
+    def settle(el,center=True):
+        return el.evaluate("""async (e,center)=>{
+            if(center)e.scrollIntoView({behavior:'instant',block:'center',inline:'nearest'});
+            let prev=0,c=0,b;
+            for(let n=0;n<32;n++){
+              await new Promise(requestAnimationFrame);
+              b=e.getBoundingClientRect();
+              if(Math.abs(b.top-prev)<.5)c++;else c=0;
+              if(c>=3)break;
+              prev=b.top;
+            }
+            let x=(b.left+b.right)/2,y=(b.top+b.bottom)/2,t=document.elementFromPoint(x,y);
+            return {x,y,left:b.left,top:b.top,width:b.width,height:b.height,hit:e.contains(t),cover:t?.tagName+' '+(t?.className?.baseVal||t?.className)};
+        }""",center)
+    def press(el):
+        pos=settle(el)
+        assert pos['hit'],pos
+        (page.touchscreen.tap if touch else page.mouse.click)(pos['x'],pos['y'])
+    def slide(a,b):
+        x,y=a; ex,ey=b
+        if touch:
+            def fire(name,*p):
+                points=[dict(x=p[0],y=p[1],id=23,radiusX=1,radiusY=1,force=.7)] if p else []
+                cdp.send('Input.dispatchTouchEvent',dict(type=name,touchPoints=points))
+            fire('touchStart',x,y)
+            for i in range(1,13):
+                fire('touchMove',x+(ex-x)*i/12,y+(ey-y)*i/12)
+            page.wait_for_timeout(100)
+            fire('touchEnd')
+        else:
+            page.mouse.move(x,y)
+            page.mouse.down();page.mouse.move(ex,ey,steps=12);page.mouse.up()
+    def scrollTop():
+        return feed.evaluate('e=>e.scrollTop')
+    def notePoint(label,el):
+        b=el.evaluate("""e=>{
+            let f=document.querySelector('.feed'),c=document.querySelector('.composer-wrap'),r=e.getBoundingClientRect(),x=(r.left+r.right)/2,y=(r.top+r.bottom)/2,at=document.elementFromPoint(x,y),top=f.getBoundingClientRect().top,end=Math.min(f.getBoundingClientRect().bottom,c?.getBoundingClientRect().top||innerHeight,innerHeight);
+            return {top:r.top,bottom:r.bottom,x,y,hit:e.contains(at),cover:at?.className||'',active:document.activeElement===e,
+                    scroll:f.scrollTop,max:f.scrollHeight-f.clientHeight,
+                    start:top,end,clear:r.top>=top&&r.bottom<=end};
+        }""")
+        out.setdefault('positions',[]).append(dict(label=label,**b))
+        return b
+    def check(ok,why):
+        if not ok:out.setdefault("observedIssues",[]).append(why)
+    def scan(stage,root,marks=()):
+        summary=root.evaluate("""e=>{const b=e.getBoundingClientRect();return {
+          pageX:document.documentElement.scrollWidth-innerWidth,
+          feedX:e.closest('.feed').scrollWidth-e.closest('.feed').clientWidth,
+          rootX:e.scrollWidth-e.clientWidth, left:b.left,right:b.right,
+          visible:e.innerText.trim().length,bodyLength:e.textContent.length,
+          editors:e.querySelectorAll('input').length, surfaces:e.querySelectorAll('.story-composition').length,
+          leaked:/wanshi-ui|submitIntent|wanshi-composition|[~]{3}|[\\x60]{3}/.test(e.innerText)
+        }}""")
+        out['measurements'].append(dict(stage=stage,**summary))
+        assert summary['pageX']<=1 and summary['feedX']<=1 and summary['rootX']<=1 and not summary['leaked'],(stage,summary)
+        page.screenshot(path=str(folder/(stage+'.png')))
+    def fullText(root):
+        return root.evaluate("e=>[...e.querySelectorAll('.prose-para')].map(p=>p.textContent.trim()).join('|')")
+    def hasAll(root,content):
+        text=fullText(root)
+        for line in content.split("\n\n"):
+            assert text.count(line)==1,(line[:16],text[:32],text[-42:])
+    def submitText(packet):
+        return json.loads(packet['messages'][-1]['content'])['玩家输入']
+    def runStill():
+        return len(calls)==2 and not errors and not blocked and stop.count()==1
+    try:
+        page.goto(BASE+"/",wait_until="domcontentloaded")
+        page.locator("#zz-boot-loading").wait_for(state="detached")
+        page.locator(".resume:visible,.feed:visible").first.wait_for()
+        if page.locator(".resume:visible").count():press(page.locator(".resume:visible"))
+        feed.wait_for()
+        post(FIRST)
+        pure=feed.locator(".assistant-group").filter(has_text=PROLOGUE.splitlines()[0]).last
+        pure.get_by_text(PROLOGUE.splitlines()[-1],exact=True).wait_for()
+        idle()
+        assert len(calls)==1 and submitText(calls[0])==FIRST and not errors and not blocked
+        hasAll(pure,PROLOGUE)
+        expect(pure.locator('.story-composition,.g-composition')).to_have_count(0)
+        scan("prose",pure,[PROLOGUE.splitlines()[-1]])
+        budget=2
+        post(ASK)
+        page.wait_for_function("typeof window.releaseChunk==='function'")
+        assert len(calls)==2 and submitText(calls[1])==ASK
+        assert PROLOGUE.splitlines()[-1] in json.dumps(calls[1]["messages"],ensure_ascii=False)
+        modelFrame=fixture(defect=case=="fault")
+        body=FENCE+"wanshi-ui\n"+json.dumps(modelFrame,ensure_ascii=False,separators=(',',':'))+"\n"
+        out['fixtureSha256']=digest(LEAD+"\n\n"+body+FENCE+"\n\n"+TAIL)
+        frame(LEAD+'\n\n'+body[:len(body)//2])
+        group=feed.locator(".assistant-group").filter(has_text=LEAD.splitlines()[0]).last
+        group.get_by_text(LEAD.splitlines()[-1],exact=True).wait_for()
+        expect(group.locator('.story-composition :enabled:not([inert] *)')).to_have_count(0)
+        scan("partial",group,[LEAD.splitlines()[-1]])
+        assert runStill()
+        frame(body[len(body)//2:]+FENCE+'\n\n')
+        panel=group.locator(".story-composition").last
+        surface=panel.locator("svg.g-scene-view")
+        selector=panel.get_by_role("slider",name="纸上水位",exact=True)
+        mark=surface.locator('.g-scene-spot').last
+        memo=panel.get_by_placeholder("留字")
+        priv=panel.get_by_placeholder("背面")
+        heading=panel.locator('.g-data-title')
+        confirm=panel.get_by_role('button',name=LABEL,exact=True)
+        selector.wait_for()
+        expect(selector).to_be_enabled()
+        expect(confirm).to_be_disabled()
+        expect(mark).to_have_attribute('aria-pressed','false')
+        expect(heading).to_have_count(4)
+        assert runStill()
+        warning=panel.get_by_text("图形不完整：1 个图元无法呈现。",exact=True)
+        expect(warning).to_have_count(1 if case=="fault" else 0)
+        assert surface.locator('polyline').count()>=2
+        hasAll(group,LEAD)
+        spotValue=panel.get_by_role('slider',name='纸上落点',exact=True)
+        press(mark)
+        expect(mark).to_have_attribute("aria-pressed","true")
+        expect(spotValue).to_have_value("72")
+        expect(panel.get_by_text(POINT_NOTE,exact=True)).to_have_count(1)
+        scan('selected',group,[POINT_NOTE])
+        press(priv)
+        priv.fill(OLD)
+        priv.blur()
+        val=int(selector.input_value())
+        def geometry():
+            return surface.evaluate("""e=>{let c=[...e.querySelectorAll('circle')].find(x=>x.getAttribute('r')==='2.4');return c?[Number(c.getAttribute('cx')),Number(c.getAttribute('cy'))]:null}""")
+        out['firstGeometry']=geometry()
+        out['clearedModelPreselection']=val==0
+        assert val==0 and out['firstGeometry']==[72,64],out['firstGeometry']
+        pos=settle(selector)
+        assert pos['hit']
+        top=scrollTop()
+        if touch:
+            slide((pos['x'],pos['y']),(pos['x']+3,pos['y']-124))
+        else:
+            page.mouse.move(pos['x'],pos['y'])
+            page.mouse.wheel(0,154)
+        page.wait_for_function('(a)=>Math.abs(document.querySelector(".feed").scrollTop-a)>34',arg=top)
+        out['verticalDelta']=scrollTop()-top
+        assert int(selector.input_value())==val
+        def dragLevel(before,after):
+            p=settle(selector)
+            assert p['hit']
+            def point(level):
+                return (p['left']+10+(p['width']-20)*level/8,p['y'])
+            top=scrollTop()
+            z=notePoint('drag-start-'+str(before),selector)
+            slide(point(before),point(after))
+            expect(selector).to_have_value(str(after))
+            z2=notePoint('drag-end-'+str(after),selector)
+            # Shrinking a filtered result may clamp scrollTop at the document's
+            # physical end. Do not count this as a native vertical gesture.
+            clamp=max(0,top-z2['max'])
+            check(abs(z2['scroll']-top+clamp)<=2,'unintended scroll during drag')
+            check(abs(z['top']-z2['top']+clamp)<=2 and z2['hit'] and abs(z['top']-z2['top'])<z2['bottom']-z2['top'],'thumb moved outside its hit area')
+        dragLevel(0,6)
+        expect(priv).to_have_count(0)
+        expect(heading).to_have_count(2)
+        out['adjustedGeometry']=geometry()
+        assert out['adjustedGeometry']==[72,28],out['adjustedGeometry']
+        assert heading.all_text_contents()==['旧墙','门槛']
+        scan("filtered",group)
+        dragLevel(6,2)
+        expect(priv).to_have_value(OLD)
+        expect(heading).to_have_count(4)
+        dragLevel(2,6)
+        expect(priv).to_have_count(0)
+        expect(heading).to_have_count(2)
+        query=panel.get_by_role("searchbox",name="搜索当前数据",exact=True)
+        press(query);query.fill("不可能出现的印记")
+        expect(panel.locator(".g-data-empty")).to_have_count(1)
+        query.fill('墙')
+        expect(heading).to_have_count(1)
+        expect(panel.locator('table button.g-data-title')).to_have_count(0)
+        expect(panel.locator('table .g-data-details')).to_have_count(0)
+        expect(panel.locator("tbody tr td")).to_have_text("1")
+        press(panel.get_by_role("button",name="列表视图",exact=True))
+        expect(query).to_have_value('墙')
+        expect(heading).to_have_count(1)
+        press(heading.first)
+        expect(heading.first).to_have_attribute('aria-expanded','true')
+        details=panel.locator('.g-data-details')
+        expect(details.locator('dd')).to_have_text(['1'])
+        press(panel.get_by_role("button",name="表格视图",exact=True))
+        expect(panel.locator('table .g-data-details,table button.g-data-title')).to_have_count(0)
+        expect(panel.locator("tbody tr td")).to_have_text("1")
+        press(panel.get_by_role("button",name="列表视图",exact=True))
+        expect(heading.first).to_have_attribute("aria-expanded","true")
+        expect(details.locator('dd')).to_have_text(['1'])
+        scan("expanded",group)
+        press(memo);memo.fill(NOTE)
+        memo.evaluate('e=>e.setSelectionRange(3,3)')
+        pin=memo.element_handle()
+        svg=surface.element_handle()
+        pose=settle(memo)
+        assert pose['hit']
+        assert runStill()
+        expect(confirm).to_be_disabled()
+        notePoint("memo-start",memo)
+        if case=="user-priority":
+            def gap():return feed.evaluate('e=>e.scrollHeight-e.clientHeight-e.scrollTop')
+            b=feed.bounding_box()
+            old=scrollTop()
+            if touch:slide((b['x']+8,b['y']+b['height']*.30),(b['x']+8,b['y']+b['height']*.70))
+            else:
+                page.mouse.move(b['x']+8,b['y']+b['height']*.55)
+                page.mouse.wheel(0,-620)
+            page.wait_for_function('old=>document.querySelector(".feed").scrollTop<old-75',arg=old)
+            page.wait_for_timeout(750)
+            before=scrollTop();out['trustedHistoryDelta']=before-old
+            assert gap()>100
+            mids=TAIL.split('\n\n') if False else TAIL.split("\n\n")
+            frame("\n\n".join(mids[:4])+"\n\n")
+            expect(group.get_by_text(mids[0],exact=True)).to_have_count(1)
+            page.wait_for_timeout(280)
+            assert abs(scrollTop()-before)<=2 and gap()>100,(before,scrollTop(),gap())
+            expect(memo).to_have_value(NOTE);expect(selector).to_have_value("6")
+            expect(spotValue).to_have_value("72")
+            jump=page.get_by_role("button",name="回到底部",exact=True)
+            press(jump)
+            feed.evaluate("e=>new Promise((resolve,reject)=>{const until=performance.now()+2000;function t(){if(e.scrollHeight-e.clientHeight-e.scrollTop<=2)return resolve();if(performance.now()>until)return reject('not at bottom');requestAnimationFrame(t)}t()})")
+            frame("\n\n".join(mids[4:])+"\n\n")
+            expect(group.get_by_text(mids[-1],exact=True)).to_have_count(1)
+            page.wait_for_function('()=>{let f=document.querySelector(".feed");return f.scrollHeight-f.clientHeight-f.scrollTop<=2}')
+            press(stop);idle()
+            assert group.locator('button[data-submit]:enabled:not([inert] *)').count()==0
+            budget=3
+            post(NEXT)
+            feed.get_by_text(ACK.splitlines()[-1],exact=True).wait_for()
+            idle()
+            marks=[gap()]
+            for delay in (100,250,700):
+                page.wait_for_timeout(delay);marks.append(gap())
+            out.setdefault('followGapPhases',[]).append(marks)
+            assert marks[-1]<=3,marks
+            assert submitText(calls[2])==NEXT
+            page.reload(wait_until="domcontentloaded")
+            page.locator("#zz-boot-loading").wait_for(state="detached")
+            if page.locator(".resume:visible").count():press(page.locator(".resume:visible"))
+            feed.wait_for()
+            expect(feed.get_by_text(ACK.splitlines()[-1],exact=True)).to_have_count(1)
+            budget=4
+            post("我把那页信交还给他。")
+            feed.get_by_text(LAST,exact=True).wait_for()
+            idle()
+            marks=[gap()]
+            for delay in (100,250,700):
+                page.wait_for_timeout(delay);marks.append(gap())
+            out.setdefault('followGapPhases',[]).append(marks)
+            assert marks[-1]<=3,marks
+            assert len(calls)==4 and not errors and not blocked
+            out.update(status="offline passed",historyHeld=True,returnedAndFollowed=True,stoppedReadOnly=True,afterStopAndReloadFollowed=True)
+            return out
+
+        page.evaluate("""()=>{
+          window.__trace = {start:performance.now(),out:[],active:true};const f=document.querySelector('.feed'),s=window.__trace;
+          const enc=t=>t?.className?.baseVal||t?.className||t?.tagName||'';
+          let prev='';const sample=(event,head='')=>{
+            if(!s.active)return;
+            let el=document.activeElement,box=el?.getBoundingClientRect(),t=Math.round(performance.now()-s.start);
+            const d=[Math.round(f.scrollTop),f.scrollHeight-f.clientHeight,Math.round(box?.top),enc(el),document.querySelector('.jump-bottom')?.className];
+            if(event!=='frame'||JSON.stringify(d)!==prev)s.out.push([t,event,...d,head]);
+            prev=JSON.stringify(d);
+            if(event==='frame'&&t<20000)requestAnimationFrame(()=>sample('frame'));
+          };
+          const stack=()=>new Error().stack.split('\\n').slice(3,5).map(x=>x.replaceAll(/https?:[^:]+/g,'')).join(' | ');
+          const pt=Element.prototype, st=Object.getOwnPropertyDescriptor(pt,'scrollTop');
+          Object.defineProperty(pt,'scrollTop',{...st,set(v){if(this===f)sample('set:'+v,stack());return st.set.call(this,v)}});
+          for(const pr of [pt,HTMLElement.prototype])for(const method of ['scrollIntoView','scrollBy','scrollTo','focus']){
+            if(!Object.hasOwn(pr,method)) continue;
+            const fn=pr[method];pr[method]=function(...arg){sample(method+' '+enc(this),stack());return fn.apply(this,arg)}
+          }
+          sample('frame');
+        }""")
+        frame(TAIL[:len(TAIL)//2])
+        group.get_by_text(TAIL.splitlines()[0],exact=True).wait_for()
+        assert pin.evaluate("e=>e.isConnected&&document.activeElement===e&&e.selectionStart===3&&e.selectionEnd===3")
+        assert runStill()
+        expect(confirm).to_be_disabled()
+        expect(query).to_have_value('墙')
+        expect(heading.first).to_have_attribute('aria-expanded','true')
+        notePoint("memo-middle",memo)
+        frame(TAIL[len(TAIL)//2:])
+        group.get_by_text(TAIL.splitlines()[-1],exact=True).wait_for()
+        assert runStill()
+        expect(confirm).to_be_disabled()
+        check(abs(settle(memo,False)['top']-pose['top'])<=2,'stream displacement')
+        notePoint('memo-before-end',memo)
+        scan("before-end",group)
+        if case=="stop":
+            press(stop)
+        else:frame(done=True)
+        idle()
+        expect(group.get_by_text(TAIL.splitlines()[-1],exact=True)).to_be_visible()
+        hasAll(group,LEAD);hasAll(group,TAIL);hasAll(pure,PROLOGUE)
+        assert len(calls)==2 and not blocked and not errors
+
+
+        write(folder/'feed-trace.json',page.evaluate('()=>{const s=window.__trace;s.active=false;return s.out}'))
+        if case=="stop":
+            out['disabledAfterStop']=group.locator('button[data-submit]:enabled:not([inert] *)').count()==0
+            assert out['disabledAfterStop']
+            scan("stopped",group)
+            page.reload(wait_until='domcontentloaded')
+            page.locator('#zz-boot-loading').wait_for(state="detached")
+            if page.locator(".resume:visible").count():press(page.locator(".resume:visible"))
+            feed.wait_for()
+            group.get_by_text(TAIL.splitlines()[-1],exact=True).wait_for()
+            hasAll(group,LEAD);hasAll(group,TAIL)
+            assert group.locator('button[data-submit]:enabled:not([inert] *)').count()==0
+            assert len(calls)==2 and not blocked and not errors
+            scan("reloaded-stop",group,[TAIL.splitlines()[-1]])
+        else:
+            expect(confirm).to_be_enabled()
+            assert pin.evaluate("e=>e.isConnected&&document.activeElement===e&&e.selectionStart===3&&e.selectionEnd===3")
+            assert svg.evaluate("e=>e.isConnected")
+            expect(query).to_have_value("墙")
+            expect(heading.first).to_have_attribute("aria-expanded","true")
+            expect(memo).to_have_value(NOTE)
+            expect(spotValue).to_have_value("72")
+            expect(selector).to_have_value("6")
+            expect(panel.get_by_text(POINT_NOTE,exact=True)).to_have_count(1)
+            assert geometry()==[72,28]
+            settled=settle(memo,False)
+            out['finalEditorDrift']=settled['top']-pose['top']
+            notePoint('memo-after-end',memo)
+            check(abs(out['finalEditorDrift'])<=2 and settled['hit'],'final displacement')
+            scan("complete",group)
+            budget=3
+            p=settle(confirm)
+            assert p['hit']
+            for _ in range(2):
+                (page.touchscreen.tap if touch else page.mouse.click)(p['x'],p['y'])
+            ack=feed.locator('.assistant-group').filter(has_text=ACK.splitlines()[0]).last
+            ack.get_by_text(ACK.splitlines()[-1],exact=True).wait_for()
+            idle()
+            assert len(calls)==3 and not blocked and not errors
+            value=submitText(calls[2])
+            out['explicitFields']=value.splitlines()
+            assert value.splitlines()==[ACT,'纸上水位：6','留字：'+NOTE],value
+            assert OLD not in json.dumps(calls[2],ensure_ascii=False)
+            assert '不可能出现的印记' not in json.dumps(calls[2],ensure_ascii=False)
+            out['nextStoryComplete']=True
+            hasAll(ack,ACK);hasAll(group,LEAD);hasAll(group,TAIL)
+            scan("confirmed",ack,[ACK.splitlines()[-1]])
+            budget=4
+            post(NEXT)
+            feed.get_by_text(LAST,exact=True).wait_for()
+            idle()
+            assert len(calls)==4 and not blocked and not errors
+            history=json.dumps(calls[3]['messages'],ensure_ascii=False)
+            assert OLD not in history and '不可能出现的印记' not in history
+            assert NOTE in history and ACK.splitlines()[-1] in history and TAIL.splitlines()[-1] in history
+            page.reload(wait_until='domcontentloaded')
+            page.locator('#zz-boot-loading').wait_for(state="detached")
+            if page.locator(".resume:visible").count():press(page.locator(".resume:visible"))
+            feed.wait_for()
+            feed.get_by_text(LAST,exact=True).wait_for()
+            hasAll(ack,ACK);hasAll(group,LEAD);hasAll(group,TAIL)
+            expect(group.locator('button[data-submit]:enabled:not([inert] *)')).to_have_count(0)
+            assert len(calls)==4 and not errors and not blocked
+            scan("after-reload",group)
+        assert all(OLD not in json.dumps(t,ensure_ascii=False) for t in summaries)
+        assert not out.get('observedIssues'),out.get('observedIssues')
+        out['status']="offline passed"
+    except Exception as exc:
+        out['failure']=str(exc)[:680]
+        out['traceback']=traceback.format_exc()
+        out['touchProof']=page.evaluate('window.__touchProof')
+        try:
+            write(folder/'failure-outline.json',feed.evaluate("""e=>[...e.querySelectorAll('.story-composition,.prose-para,.g-scene-wrap,.send-btn,.stop-btn')].map(x=>[x.className,x.textContent.slice(0,180)])"""))
+            page.screenshot(path=str(folder/'failure.png'))
+        except Exception:pass
+    finally:
+        out['mockPOSTs']=len(calls)
+        context.close()
+        write(folder/'result.json',out)
+    return out
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser()
+    p.add_argument("--app",type=Path,required=True)
+    p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--width",type=int,action="append")
+    a=p.parse_args();a.out.mkdir(parents=True)
+    with sync_playwright() as w:
+        b=w.chromium.launch(executable_path=os.environ["CHROMIUM_BIN"],args=["--no-sandbox","--disable-background-networking"])
+        rows=[run(b,a.app.resolve(),a.out,width,"user-priority") for width in a.width or [390,1440]]
+        write(a.out/"report.json",dict(rows=rows,appSha256=digest(a.app.read_bytes()),scriptSha256=digest(Path(__file__).read_bytes()),offlineOnly=True))
+        b.close()
+    print(json.dumps(rows,ensure_ascii=False))
+    raise SystemExit(int(any(x["status"]!="offline passed" for x in rows)))
