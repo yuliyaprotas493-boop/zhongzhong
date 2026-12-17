@@ -17,8 +17,14 @@ export interface ReaderPreferences {
 export function readReaderPreferences(): ReaderPreferences {
   const saved = safeParse<Partial<ReaderPreferences>>(store.get(READER_KEY.readerPreferences));
   const { font, spacing, mode, oneHand, brightness } = saved ?? {};
+  // 首次进入阅卷以正文阅读偏好为初值（阅卷默认比正文大一档），已有阅卷设置不覆盖
+  let seedFont = 18;
+  try {
+    const [size] = JSON.parse(localStorage.getItem('wanshi.reading.simple') || '[]');
+    if (Number.isInteger(size)) seedFont = readerFonts.reduce((best, f) => Math.abs(f - (size + 2)) < Math.abs(best - (size + 2)) ? f : best, 18);
+  } catch {}
   return {
-    font: typeof font === 'number' && readerFonts.includes(font) ? font : 18,
+    font: typeof font === 'number' && readerFonts.includes(font) ? font : seedFont,
     spacing: typeof spacing === 'number' && readerSpacings.includes(spacing) ? spacing : 1.9,
     mode: mode === 'night' ? 'night' : 'day',
     oneHand: oneHand === true,

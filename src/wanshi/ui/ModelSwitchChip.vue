@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Check, ChevronDown, Gem } from 'lucide-vue-next';
+import { Check, ChevronDown, Gem } from './icons';
 import type { ApiModel, ApiProfile } from '../core/storage';
 
 const props = defineProps<{ profile: ApiProfile; entries?: { profile: ApiProfile; model: ApiModel }[] }>();
@@ -9,12 +9,19 @@ const emit = defineEmits<{ select: [model: string]; 'open-settings': [] }>();
 // 自加接口还是只列当前接口自己的模型。
 const models = computed(() => props.entries ? props.entries.map(entry => entry.model) : props.profile.models.filter(model => model.enabled));
 const sheet = ref<HTMLDialogElement | null>(null);
-const modelList = ref<HTMLElement | null>(null);
-let swipeStart: { x: number; y: number } | undefined;
+const panel = ref<HTMLElement | null>(null);
 
+// 底单进出（P0-3）：保留原生 dialog（Esc/焦点/top layer），进出都走 transition，
+// 入场可被关闭打断、退场有过渡（allow-discrete 让 display/overlay 撑到动画播完）。
+function openSheet() {
+  const el = sheet.value;
+  if (!el || el.open) return;
+  try { el.showModal(); } catch { el.setAttribute('open', ''); }
+}
 function closeSheet() {
-  swipeStart = undefined;
-  sheet.value?.close();
+  const el = sheet.value;
+  if (!el) return;
+  if (el.open) el.close(); else el.removeAttribute('open');
 }
 
 function select(model: string) {
@@ -27,30 +34,49 @@ function openSettings() {
   emit('open-settings');
 }
 
-function startSwipe(event: TouchEvent) {
-  swipeStart = undefined;
-  const touch = event.touches[0];
-  if (event.touches.length !== 1 || !touch) return;
-  if (modelList.value?.contains(event.target as Node) && modelList.value.scrollTop > 0) return;
-  swipeStart = { x: touch.clientX, y: touch.clientY };
+// 下滑跟手：把手区 44px、touch-action none，面板 1:1 跟随、遮罩同步变淡；
+// 松手按位移/速度决定关闭或弹回，弹回从当前位移接续 transition。
+let drag: { id: number; y0: number; y: number; t: number; vy: number } | undefined;
+function dragStart(event: PointerEvent) {
+  if (!event.isPrimary || event.pointerType === 'mouse') return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  drag = { id: event.pointerId, y0: event.clientY, y: event.clientY, t: event.timeStamp, vy: 0 };
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  panel.value?.classList.add('is-dragging');
+  sheet.value?.classList.add('is-dragging');
 }
-
-function endSwipe(event: TouchEvent) {
-  const start = swipeStart;
-  swipeStart = undefined;
-  const touch = event.changedTouches[0];
-  if (!start || !touch) return;
-  const distance = touch.clientY - start.y;
-  if (distance < 64 || distance <= Math.abs(touch.clientX - start.x)) return;
-  if (event.cancelable) event.preventDefault();
-  closeSheet();
+function dragMove(event: PointerEvent) {
+  if (!drag || event.pointerId !== drag.id) return;
+  const dt = Math.max(1, event.timeStamp - drag.t);
+  drag.vy = 0.7 * drag.vy + 0.3 * ((event.clientY - drag.y) / dt);
+  drag.y = event.clientY;
+  drag.t = event.timeStamp;
+  const dy = Math.max(0, event.clientY - drag.y0);
+  const height = panel.value?.offsetHeight || 1;
+  if (panel.value) panel.value.style.transform = `translateY(${dy}px)`;
+  if (sheet.value) sheet.value.style.backgroundColor = `rgba(var(--shade-rgb), ${0.32 * Math.max(0, 1 - dy / height)})`;
+}
+function dragEnd(event: PointerEvent) {
+  if (!drag || event.pointerId !== drag.id) return;
+  const dy = Math.max(0, event.clientY - drag.y0);
+  const height = panel.value?.offsetHeight || 1;
+  const shouldClose = event.type !== 'pointercancel' && (dy > height * 0.3 || drag.vy > 0.5);
+  drag = undefined;
+  panel.value?.classList.remove('is-dragging');
+  sheet.value?.classList.remove('is-dragging');
+  if (shouldClose) closeSheet();
+  // 下一帧清内联值：transition 已恢复，从当前位移处接续（弹回或滑出）。
+  requestAnimationFrame(() => {
+    if (panel.value) panel.value.style.transform = '';
+    if (sheet.value) sheet.value.style.backgroundColor = '';
+  });
 }
 </script>
 
 <template>
   <button type="button" class="model-switch-chip" aria-haspopup="dialog"
     :aria-label="profile.model ? `切换模型，当前模型：${profile.model}` : '切换模型'"
-    :title="profile.model || undefined" @click="sheet?.showModal()">
+    :title="profile.model || undefined" @click="openSheet">
     <span class="model-switch-face">
       <Gem :size="14" aria-hidden="true" />
       <span class="model-switch-name">{{ profile.model || '切换模型' }}</span>
@@ -58,9 +84,10 @@ function endSwipe(event: TouchEvent) {
     </span>
   </button>
   <dialog ref="sheet" class="model-switch-sheet" aria-label="切换模型" @click.self="closeSheet">
-    <div class="model-switch-panel" @touchstart.passive="startSwipe" @touchend="endSwipe" @touchcancel="swipeStart = undefined">
-      <div class="model-switch-grip" aria-hidden="true"></div>
-      <div ref="modelList" class="model-switch-list">
+    <div ref="panel" class="model-switch-panel">
+      <div class="model-switch-grip" aria-hidden="true"
+        @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"></div>
+      <div class="model-switch-list">
         <button v-for="model in models" :key="model.id" type="button"
           :aria-current="model.id === profile.model ? 'true' : undefined" @click="select(model.id)">
           <span>{{ model.id }}</span>
@@ -73,6 +100,8 @@ function endSwipe(event: TouchEvent) {
 </template>
 
 <style scoped>
+@layer components {
+
 .model-switch-chip {
   position: absolute;
   z-index: 3;
@@ -89,7 +118,7 @@ function endSwipe(event: TouchEvent) {
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--t-cap);
   line-height: 1.2;
   cursor: pointer;
   transition: transform var(--dur-press) var(--ease-out);
@@ -122,7 +151,10 @@ function endSwipe(event: TouchEvent) {
   border: 0;
   background: rgba(var(--shade-rgb), .32);
   color: var(--ink);
+  transition: background-color 300ms var(--ease-out), display 450ms allow-discrete, overlay 450ms allow-discrete;
 }
+.model-switch-sheet:not([open]) { background: rgba(var(--shade-rgb), 0); }
+.model-switch-sheet.is-dragging { transition: none; }
 .model-switch-sheet::backdrop { background: none; }
 .model-switch-sheet[open] { display: flex; align-items: flex-end; justify-content: center; }
 .model-switch-panel {
@@ -136,14 +168,22 @@ function endSwipe(event: TouchEvent) {
   border-radius: 14px 14px 0 0;
   background: var(--folio-field, var(--surface));
   box-shadow: var(--sh-4-up);
-  animation: model-switch-rise var(--dur-pop) var(--ease-out) both;
+  transform: translateY(100%);
+  transition: transform var(--dur-sheet) var(--spring-sheet);
+}
+.model-switch-sheet[open] .model-switch-panel { transform: translateY(0); }
+.model-switch-panel.is-dragging { transition: none; will-change: transform; }
+@starting-style {
+  .model-switch-sheet[open] { background: rgba(var(--shade-rgb), 0); }
+  .model-switch-sheet[open] .model-switch-panel { transform: translateY(100%); }
 }
 .model-switch-grip {
   flex: none;
   display: grid;
   place-items: center;
-  height: 24px;
+  height: 44px;
   touch-action: none;
+  cursor: grab;
 }
 .model-switch-grip::before {
   content: '';
@@ -173,18 +213,11 @@ function endSwipe(event: TouchEvent) {
 .model-switch-list button:active { transform: scale(.97); }
 .model-switch-list button span { overflow-wrap: anywhere; }
 .model-switch-list button:hover { background: var(--paper); }
-:global(.theme-liquid .model-switch-face), :global(.theme-liquid .model-switch-panel) {
-  background: var(--glass-panel-surface);
-  -webkit-backdrop-filter: var(--glass-panel-blur);
-  backdrop-filter: var(--glass-panel-blur);
-}
-@keyframes model-switch-rise {
-  from { opacity: 0; transform: translateY(8px) scale(.95); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
 @media (prefers-reduced-motion: reduce) {
-  .model-switch-panel { animation: none; }
+  .model-switch-sheet, .model-switch-panel { transition: none; }
   .model-switch-chip, .model-switch-list button { transition: none; }
   .model-switch-chip:active, .model-switch-list button:active { transform: none; }
+}
+
 }
 </style>
