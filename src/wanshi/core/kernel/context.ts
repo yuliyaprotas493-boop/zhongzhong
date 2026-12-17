@@ -2,7 +2,7 @@
 // engine.ts 每次发请求前只调这里一次，直接发它返回的 messages 与 tools。
 // 组装本身复用已有的 budgetRequest（预算裁剪算法不动），命名段与 required/tiers
 // 同源——段只是给同一份输入贴名、定序，供计量与压缩认领；不另起第二份输入。
-import { budgetRequest, measureText, type ContextSize, type ToolRound } from '../requestBudget';
+import { budgetRequest, measureText, type ContextSize, type HistoryExcerpt, type ToolRound } from '../requestBudget';
 import type { PromptSection } from '../prompt';
 import { measureRequest, type MeterBreakdown } from './meter';
 
@@ -12,8 +12,15 @@ export interface AssembleContextInput {
   /** 供 budgetRequest 做预算裁剪的同一份输入。 */
   context: {
     priorityCount?: number;
+    omittedHistoryBefore?: number;
+    historyExcerpt?: HistoryExcerpt;
     required: Record<string, string>;
-    tiers: { key: string; heading: string; lines: string[]; max?: number }[];
+    tiers: { key: string; heading: string; lines: string[]; max?: number;
+      reserveTail?: number; reserveExtra?: number;
+      tailRecount?: (rejected: string[]) => string[];
+      fallback?: { ifKeyNotInjected: string; lines: string[];
+        reserveTail?: number; reserveExtra?: number;
+        tailRecount?: (rejected: string[]) => string[] } }[];
   };
   /** 请求元数据（model/stream/tools/temperature 等；原样进 body）。 */
   base: Record<string, unknown>;
@@ -53,26 +60,59 @@ export interface AssembledContext {
 }
 
 /** 未裁剪的总量：全部命名段 + 全部历史 + 全部工具往返，一字不裁地量一遍。 */
-export function measureUnfitted(input: Pick<AssembleContextInput, 'sections' | 'base' | 'history' | 'rounds'>): ContextSize {
+const unfittedGenui = new WeakMap<ContextSize, string>();
+
+/** Only the original measured size can attest which expression section it includes. */
+export function measuredUnfittedGenui(size: ContextSize): string | undefined { return unfittedGenui.get(size); }
+
+type UnfittedInput = Pick<AssembleContextInput, 'sections' | 'base' | 'history' | 'rounds'>;
+// The one synchronous pre-turn measurement can be reused only for its own
+// source references. Weak identity tags retain no old history/receipt objects.
+// This is a same-stack immutable-input contract, not a general mutable cache.
+const sourceIds = new WeakMap<object, symbol>();
+function sourceId(object: object): symbol {
+  let id = sourceIds.get(object);
+  if (!id) { id = Symbol(); sourceIds.set(object, id); }
+  return id;
+}
+function probeIdentity(input: UnfittedInput) {
+  return [sourceId(input.sections), sourceId(input.base), sourceId(input.history), sourceId(input.rounds), input.sections.length, input.history.length, input.rounds.length] as const;
+}
+const immediateProbes = new WeakMap<ContextSize, { identity: ReturnType<typeof probeIdentity>; size: ContextSize }>();
+function takeImmediateProbe(input: UnfittedInput, size?: ContextSize): ContextSize | undefined {
+  if (!size) return undefined;
+  const probe = immediateProbes.get(size);
+  immediateProbes.delete(size);
+  if (!probe) return undefined;
+  const identity = probeIdentity(input);
+  if (probe.identity.some((value, i) => value !== identity[i])) return undefined;
+  if (size.chars !== probe.size.chars || size.bytes !== probe.size.bytes || size.imageBytes !== probe.size.imageBytes || size.estimatedTokens !== probe.size.estimatedTokens) return undefined;
+  return size;
+}
+export function measureUnfitted(input: UnfittedInput, immediate = false): ContextSize {
   const systemText = input.sections.map(section => section.text).filter(Boolean).join('\n\n');
   const messages = [
     { role: 'system', content: systemText },
     ...input.history,
     ...input.rounds.flatMap(round => [round.call, ...round.replies, ...(round.deferred ?? [])]),
   ];
-  return measureText({ ...input.base, messages });
+  const size = measureText({ ...input.base, messages }, true);
+  const sections = input.sections.filter(section => section.name === 'genui');
+  if (sections.length === 1 && sections[0].text) unfittedGenui.set(size, sections[0].text);
+  if (immediate) immediateProbes.set(size, { identity: probeIdentity(input), size: { ...size } });
+  return size;
 }
 
 /** 组装一次请求：预算裁剪走 budgetRequest（算法不动），计量走 meter。 */
-export function assembleContext(input: AssembleContextInput): AssembledContext {
+export function assembleContext(input: AssembleContextInput, immediateProbe?: ContextSize): AssembledContext {
   const { body, sections, total, injected, rejected, systemText } = budgetRequest(
     input.base,
-    { priorityCount: input.context.priorityCount, required: input.context.required, tiers: input.context.tiers },
+    input.context,
     input.history,
     input.rounds,
     input.limit,
   );
-  const unfittedTotal = measureUnfitted(input);
+  const unfittedTotal = takeImmediateProbe(input, immediateProbe) ?? measureUnfitted(input);
   const tools = (body as { tools?: unknown[] }).tools;
   const breakdown = measureRequest({ sectionSizes: sections, total, unfittedTotal, tools });
   const messages = (body as { messages: object[] }).messages;

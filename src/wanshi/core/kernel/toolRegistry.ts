@@ -32,6 +32,7 @@
 // 冻结集只决定请求里带什么，不再决定能不能调。
 
 import { detectConflicts, detectAnomalies, renderPendingConflict} from '../factCheck';
+import { drawUniform } from '../random/draw';
 import { searchEvents, renderSearchLine} from '../eventSearch';
 import { booksFor, COMPONENT_SECTIONS, PLOT_SECTIONS, STORY_SECTIONS, WORLD_LOGIC_SECTIONS, chronicleLines} from '../prompt';
 import { browseUnits } from '../sectionSplitter';
@@ -41,9 +42,11 @@ import { CHARACTER_CORE_LABELS, mergeCharacterCore} from '../tujian';
 import { ensureInspirations, addInspiration, markInspirationUsed, listInspirations, INSPIRATION_MAX_ENTRIES} from '../inspiration';
 import { reactive, toRaw} from 'vue';
 import { activeApi, activeSlot, isSiliconFlowImageUrl, saveState} from '../storage';
+import { autoImageEnabled } from '../autoImage';
 import { readCharacter} from '../character';
 import { protagonistEntry, protagonistName, qualifiesForImage} from '../imageEligibility';
-import { appendEvent, EVENT_KINDS, closeEvent, voidEvent, correctEvent} from '../eventLog';
+import { appendEvent, EVENT_KINDS, closeEvent, voidEvent, correctEvent, eventEntitiesText } from '../eventLog';
+import { modelHistoryText } from './proseFraming';
 import { hookEventSummary, readHookSummary} from '../hookWorklist';
 import { buildGcContext} from '../gc';
 import { currentWorld} from '../timeline';
@@ -83,6 +86,10 @@ export interface ToolHandlerContext {
   readonly loadedNames?: Set<string>;
   deferContext(text: string): void;
   concludeTurn(): void;
+  /** W-C1-W2C-A：处理函数交出随机抽取结果（目前只有 opening_draw 的 RandomOutcome），
+   * 由 runToolBody 收进执行结果、供调用方拼 random.commit 批；可选——直接调处理函数
+   * 的旧路没有这个通道时直接跳过，不抛错。 */
+  recordRandomOutcome?(outcome: unknown): void;
 }
 
 /** 步时准入上下文（DSH ToolActivationContext 的同步版：本游戏的 when 都是同步判断，
@@ -110,7 +117,7 @@ export interface ToolRegistration {
   readonly outputSchema?: OutputSchema;
   /** 读路径投影（DSH output.render）：校验通过后把返回值转成模型可读的回执。不声明即恒等。写工具不声明。 */
   readonly outputRender?: (args: Record<string, unknown>, value: string) => string;
-  readonly writes?: 'events' | 'tujian' | 'both' | 'inspirations' | 'cultivation' | 'plan';
+  readonly writes?: 'events' | 'tujian' | 'both' | 'inspirations' | 'cultivation' | 'plan' | 'opening';
   /** 紧凑清单里的一句权限范围（只读/写到哪 + 关键约束）；阶段由 phases 字段另行派生。未填时按 writes/phases 兜底。 */
   readonly scope?: string;
   readonly isAvailable?: () => boolean;
@@ -512,7 +519,7 @@ function evRecord(st: GameState, args: Record<string, unknown>): WriteResult {
     return { error: '事件未记录：' + (r.reason || '参数不合法')};
   }
   const e = r.event!;
-  return { receipt: (r.deduped? '已记过，未重复：': '已记：') + (fact?? e.summary) + (e.entities?.length? '（关联 ' + e.entities.join('、') + '）': '')
+  return { receipt: (r.deduped? '已记过，未重复：': '已记：') + (fact?? e.summary) + eventEntitiesText(e)
     + (fact? `（${e.id}；本轮正文完成后才计入工作单）`: '')};
 }
 
@@ -536,11 +543,14 @@ function evQuery(st: GameState, args: Record<string, unknown>): string {
       limit: typeof q.limit === 'number' && isFinite(q.limit)? Math.max(1, Math.min(50, Math.floor(q.limit))): 20,
       sort: q.sort === 'turn'? 'turn': 'relevance',
     });
-  // 提取强化：有筛选条件的查询才算「被提取」，空条件全量查不刷次数
+  // 提取强化：有筛选条件的查询才算「被提取」，空条件全量查不刷次数。
+  // W-C1-W2C-A：增量只在查询成功（有结果）后才记——查无结果不留计数；
+  // 且只改处理函数收到的草稿对象（经 stageWrite 隔离），回执校验通过、commit 后
+  // 才落到已提交状态，不再像以前那样在校验前直接改 live state。
+  if (!res.total) return '没有符合条件的剧情事件' + (res.trimmed ? '（另有 ' + res.trimmed + ' 条早期事件已超容量裁剪、不在册）' : '');
   if (id || (Array.isArray(q.entities) && q.entities.length) || q.kind || (Array.isArray(q.kinds) && q.kinds.length) || q.keyword || q.min_importance) {
     for (const it of res.items) it.event.extracts = (it.event.extracts || 0) + 1;
   }
-  if (!res.total) return '没有符合条件的剧情事件';
   const isTurn = q.sort === 'turn';
   const sortMode = isTurn? '按消息顺序': '按相关度排序';
   const head = '符合条件的剧情事件共 ' + res.total + ' 条'
@@ -551,7 +561,8 @@ function evQuery(st: GameState, args: Record<string, unknown>): string {
       const trigger = id && readHookSummary(item.event.summary).update?.trigger;
       return trigger? `${line}｜下个条件：${trigger}`: line;
     });
-  const foot = res.longHidden? '\n另有 ' + res.longHidden + ' 条〔长期〕重要事件未显示（受 limit 限制），可用 min_importance:3 查看长期事实': '';
+  const foot = (res.longHidden? '\n另有 ' + res.longHidden + ' 条〔长期〕重要事件未显示（受 limit 限制），可用 min_importance:3 查看长期事实': '')
+    + (res.trimmed? '\n另有 ' + res.trimmed + ' 条早期事件已超容量裁剪、不在册，勿当未发生': '');
   return head + '\n' + lines.join('\n') + foot;
 }
 
@@ -564,10 +575,11 @@ function tjUpsertLadder(st: GameState, args: Record<string, unknown>): WriteResu
   const gname = String(args.name || '').trim();
   // v1.3.16 档二 P9：rank / color 选填——color 不填默认 #a9a59b，rank 不填取该类别已有最大 rank +1（没有则 1）
   const existingLadder = reg.ladders[category] || [];
+  const same = existingLadder.find(g => g.name === gname);
   const rank = typeof args.rank === 'number' && isFinite(args.rank)
   ? args.rank
-  : (existingLadder.reduce((m, g) => Math.max(m, g.rank), 0) + 1);
-  const color = String(args.color || '').trim() || '#a9a59b';
+  : (same?.rank ?? (existingLadder.reduce((m, g) => Math.max(m, g.rank), 0) + 1));
+  const color = String(args.color || '').trim() || same?.color || '#a9a59b';
   if (!gname) return { error: '档位缺少名字，未保存'};
   const g: TujianGrade = { name: gname, rank, color};
   if (args.fx === 'glow') g.fx = 'glow';
@@ -584,7 +596,7 @@ function tjUpsertEntry(st: GameState, args: Record<string, unknown>): WriteResul
   const kind = String(args.kind || '').trim();
   const grade = String(args.grade || '').trim();
   const desc = String(args.desc || '').trim();
-  if (!name ||!kind ||!grade ||!desc) return { error: '条目缺少名字、类别、品级或介绍，未保存'};
+  if (!name ||!kind ||!desc) return { error: '条目缺少名字、类别或介绍，未保存'};
   // P0-FIX-03：同名回架/更新在既有对象上改——全新对象替换会丢 aliases/tags/stats/quote/note 等未重报的资料
   const existing = reg.entries[name];
   if (kind!== '人物' && (args.core!== undefined || existing?.core)) return { error: '只有人物条目可以带内核，未保存'};
@@ -598,9 +610,9 @@ function tjUpsertEntry(st: GameState, args: Record<string, unknown>): WriteResul
   const category = kindToCategory(e.kind);
   const ladder = reg.ladders[category];
   const pg = parseGrade(e.grade);
-  const g = ladder? ladder.find(x => x.name === pg.big): null;
-  if (!g) return { error: '品级「' + e.grade + '」未在「' + category + '」架上立档，请先用 tj_upsert_ladder 立档位'};
-  if (pg.tier &&!(g.tiers || []).includes(pg.tier)) return { error: '细分层「' + pg.tier + '」不在档位「' + g.name + '」声明的细分里（' + ((g.tiers || []).join('/') || '未声明细分') + '），未保存'};
+  const g = e.grade && ladder ? ladder.find(x => x.name === pg.big) : null;
+  if (e.grade && !g) return { error: '品级「' + e.grade + '」未在「' + category + '」架上立档，请先用 tj_upsert_ladder 立档位'};
+  if (g && pg.tier &&!(g.tiers || []).includes(pg.tier)) return { error: '细分层「' + pg.tier + '」不在档位「' + g.name + '」声明的细分里（' + ((g.tiers || []).join('/') || '未声明细分') + '），未保存'};
   if (Array.isArray(args.aliases) && args.aliases.length) e.aliases = args.aliases.map(x => String(x));
   if (Array.isArray(args.tags) && args.tags.length) e.tags = args.tags.map(x => String(x));
   if (args.stats) e.stats = args.stats as [string, unknown][];
@@ -626,7 +638,7 @@ function tjUpsertEntry(st: GameState, args: Record<string, unknown>): WriteResul
   reg.entries[e.name] = e;
   e.archived = false;
   delete e.archivedAt;
-  let msg = (existing? '已更新：': '已注册：') + e.name + '（' + category + '·' + e.grade + '）';
+  let msg = (existing? '已更新：': '已注册：') + e.name + '（' + category + (e.grade? '·' + e.grade: '') + '）';
   if (existing?.archived) msg += '（原已下架，本次重新上架）';
   if (farHint) msg += farHint;
   // 容量软上限：只提醒不拦截，不做静默删除（P2-FIX-01：只数在架条目，归档卡不占货架）
@@ -839,10 +851,13 @@ function sliceSafeChars(text: string, start: number, end: number): string {
 function readHistory(st: GameState, args: Record<string, unknown>): string {
   const pairs = roundPairs(st);
   const total = pairs.length;
-  const round = typeof args.round === 'number' ? args.round : undefined;
-  const from = typeof args.round_from === 'number' ? args.round_from : undefined;
-  const to = typeof args.round_to === 'number' ? args.round_to : undefined;
-  const page = typeof args.page === 'number' && Number.isSafeInteger(args.page) && args.page > 0 ? args.page : 1;
+  const num = (v: unknown) => typeof v === 'number' ? v
+    : typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : undefined;
+  const round = num(args.round);
+  const from = num(args.round_from);
+  const to = num(args.round_to);
+  const pageRaw = num(args.page);
+  const page = pageRaw !== undefined && Number.isSafeInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
   if (round === undefined && from === undefined && to === undefined) {
     return total
       ? `请填 round（单轮）或 round_from/round_to（起止轮次）。轮次号见较早轮次摘要里的「第N轮」。本局共 ${total} 轮（第 1–${total} 轮）。`
@@ -853,23 +868,45 @@ function readHistory(st: GameState, args: Record<string, unknown>): string {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) {
     return `轮次号无效：round/round_from/round_to 须是 ≥1 的整数，且 round_to ≥ round_from。本局共 ${total} 轮（第 1–${total} 轮）。`;
   }
-  if (start > total) {
+  if (start > (pairs.length ? pairs[pairs.length - 1]!.round : 0)) {
     return `没有第 ${start} 轮。本局共 ${total} 轮（第 1–${total} 轮）。`;
   }
-  const clampedEnd = Math.min(end, total);
-  const clampedNote = end > total ? `（只要到第 ${total} 轮，本局只有 ${total} 轮）` : '';
+  // 时间线边界门：旧界原文未获准继承，不可读（与摘要/窗口同口径）。
+  const boundary = st.timeline?.boundary ?? 0;
+  const firstIdx = pairs.findIndex(pair => pair.assistantIndex > boundary);
+  const firstReadable = firstIdx >= 0 ? pairs[firstIdx]!.round : Number.POSITIVE_INFINITY;
+  if (boundary > 0 && end < firstReadable) {
+    return firstIdx >= 0
+      ? `第 ${start}–${end} 轮属上一界，未获准继承，不可读。本界可读第 ${firstReadable}–${pairs[pairs.length - 1]!.round} 轮。`
+      : `第 ${start}–${end} 轮属上一界，未获准继承，不可读。本界尚无可读轮次。`;
+  }
+  const maxRound = pairs.length ? pairs[pairs.length - 1]!.round : 0;
+  const clampedEnd = Math.min(end, maxRound);
+  const clampedNote = end > maxRound ? `（只要到第 ${maxRound} 轮，本局只有 ${total} 轮）` : '';
   const parts: string[] = [];
-  for (let n = start; n <= clampedEnd; n++) {
-    const pair = pairs[n - 1];
+  for (const pair of pairs) {
+    if (pair.round < start || pair.round > clampedEnd) continue;
+    if (boundary > 0 && pair.assistantIndex <= boundary) continue;
     const input = playerInputOf(st.messages[pair.userIndex]) ?? '';
-    const prose = st.messages[pair.assistantIndex].content;
-    const head = input ? `【第${n}轮】玩家决定：${input}\n` : `【第${n}轮】\n`;
+    const prose = modelHistoryText(st.messages[pair.assistantIndex]);
+    const head = input ? `【第${pair.round}轮】玩家决定：${input}\n` : `【第${pair.round}轮】\n`;
     parts.push(head + prose);
   }
+  if (!parts.length) return `没有第 ${start} 轮（该轮号已随删除留空）。本局共 ${total} 轮。`;
   const full = parts.join('\n\n');
-  const pages = Math.max(1, Math.ceil(full.length / READ_HISTORY_MAX_CHARS));
+  // 页界避开代理对：切点落在高代理项时整对挪到下一页，不丢字不坏字。
+  const bounds = [0];
+  while (bounds[bounds.length - 1] < full.length) {
+    let end = Math.min(full.length, bounds[bounds.length - 1] + READ_HISTORY_MAX_CHARS);
+    if (end < full.length) {
+      const c = full.charCodeAt(end - 1);
+      if (c >= 0xd800 && c <= 0xdbff) end -= 1;
+    }
+    bounds.push(end);
+  }
+  const pages = Math.max(1, bounds.length - 1);
   if (page > pages) return `超出页数，共 ${pages} 页。`;
-  const text = sliceSafeChars(full, (page - 1) * READ_HISTORY_MAX_CHARS, page * READ_HISTORY_MAX_CHARS);
+  const text = sliceSafeChars(full, bounds[page - 1], bounds[page]);
   const range = start === clampedEnd ? `第 ${start} 轮` : `第 ${start}–${clampedEnd} 轮`;
   const pageNote = pages > 1 ? `（第 ${page}/${pages} 页）` : '';
   return `【旧轮原文·${range}】${clampedNote}${pageNote}\n${text}\n\n（本段只在当轮有效；每轮必守的核心规矩已常驻上下文，无需为记住而重读。）`;
@@ -877,7 +914,7 @@ function readHistory(st: GameState, args: Record<string, unknown>): string {
 
 /** 读手册类工具（read_story / read_plot / read_components / read_world_logic）共用一个处理函数，
 靠 ctx.name 查册。读到的章节当轮有效（工具回执本身就在当轮），不再写入 loadedRules 永久常驻；
-每轮必守的核心规矩已由 CORE_RULES 常驻注入，手册降级为按需检索库。 */
+每轮必守的核心规矩已由 CORE_CONTRACT 常驻注入，手册降级为按需检索库。 */
 function readBookSection(st: GameState, args: Record<string, unknown>, ctx: ToolHandlerContext): string {
   const genre = getGenre(st.genre).id;
   const book = booksFor(genre)[ctx.name];
@@ -885,7 +922,7 @@ function readBookSection(st: GameState, args: Record<string, unknown>, ctx: Tool
   const section = typeof args.section === 'string'? args.section: '';
   if (!section ||!Object.hasOwn(book, section)) return '章节不存在，可用章节：' + Object.keys(book).join('、');
   const chapter = book[section];
-  const footnote = '\n\n（本章节当轮有效；每轮必守的核心规矩已常驻上下文，无需为记住而重读。）';
+  const footnote = '\n\n（本章节仅补充其领域；当前阶段合同、结算传输层、玩家授权与组合界面协议优先，不从手册恢复旧格式或固定布局。）';
   // 术语表分层浏览（通用拆分法的第一个应用）：模型事先不知道词条名，不靠猜，逐层往下点——
   // 不填参数先看分类（节名），填 category 点进一类看该类下的词条名，填 term 点进词条看具体内容；
   // 点名要不到回退整章并注明，绝不让模型读不到。
@@ -912,33 +949,16 @@ function readBookSection(st: GameState, args: Record<string, unknown>, ctx: Tool
 }
 
 /* —— 开局底牌抽奖机（雷总 11-23 令）：创角幕抽签定开局大来头，不合用可重抽，本局至多 3 抽；
-跨局防重复：最近 5 局抽中的底牌本局都不再出现（localStorage 存最近 5 张，读写失败静默降级；
-旧版只存一张的仍认，当作 1 张处理）—— */
+跨局防重复：最近 5 局抽中的底牌本局都不再出现。W-C1-W2C-A（第 33 模块接管）：
+最近记录改走槽状态（st.openingRecent，随槽保存），独立 localStorage 键
+wanshi_opening_last_card 已删（旧键不再读写；旧全局 recent 不迁移，新槽从空开始，
+迁移策略 §1.5：只丢可再生的防重复记忆）。抽牌结果 + 最近记录只写传入的 state——
+经管线调时那是 stageWrite 的草稿，回执校验通过才 commit；直接调时就是调用方给的状态。 */
 
 const OPENING_DRAW_LIMIT = 3;
-const OPENING_LAST_KEY = 'wanshi_opening_last_card';
 const OPENING_RECENT_KEEP = 5;
 
-function openingRecentCards(): string[] {
-  try {
-    const raw = window.localStorage.getItem(OPENING_LAST_KEY);
-    if (!raw) return [];
-    try {
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr)) return arr.filter((x): x is string => typeof x === 'string');
-    } catch { /* 旧版单张名字不是 JSON，按单张处理 */}
-    return [raw];
-  } catch { return [];}
-}
-
-function openingSaveRecent(name: string): void {
-  try {
-    const list = [name,...openingRecentCards().filter(c => c!== name)].slice(0, OPENING_RECENT_KEEP);
-    window.localStorage.setItem(OPENING_LAST_KEY, JSON.stringify(list));
-  } catch { /* 存不上不拦抽奖 */}
-}
-
-export function openingDraw(st: GameState): string {
+export function openingDraw(st: GameState, ctx?: ToolHandlerContext): string {
   if (st.phase!== 'character') return '底牌只在创角抽取。';
   const cards = getGenre(st.genre).openings;
   const drawn = (st.openingDraws ||= []);
@@ -947,19 +967,31 @@ export function openingDraw(st: GameState): string {
     const card = cards.find(c => c.name === last);
     return '本局已抽满 ' + OPENING_DRAW_LIMIT + ' 次（首抽 + 2 次重抽），以最近一次底牌为准：\n【开局底牌】' + last + '\n' + (card? card.text: '');
   }
-  const recent = openingRecentCards();
+  const recent = st.openingRecent ?? [];
   const unseen = cards.filter(c =>!drawn.includes(c.name));
   const fresh = unseen.filter(c =>!recent.includes(c.name));
   const pool = fresh.length? fresh: unseen;
   if (!pool.length) return '本题材底牌已抽完，沿用最后一张。';
-  const card = pool[Math.floor(Math.random() * pool.length)];
+  const result = drawUniform({
+    streamId: 'narrative',
+    eventId: 'opening:' + (st.genre ?? 'none'),
+    attemptId: String(drawn.length),
+    branchId: st.timeline ? 'timeline-' + st.timeline.iteration : 'main',
+    conditionKey: pool.map(c => c.name).join('\u0001'),
+    candidates: pool,
+    ruleVersion: 'opening-draw-v1',
+  });
+  const card = result.outcome;
   drawn.push(card.name);
-  openingSaveRecent(card.name);
+  st.openingRecent = [card.name, ...recent.filter(c => c!== card.name)].slice(0, OPENING_RECENT_KEEP);
+  // 随机记录交给调用方：经管线调时由 runToolBody 收进执行结果，调用方拿槽身份
+  // 拼 random.commit 批、经提交门落盘（工具层不提交）；直接调的旧路没有这个通道。
+  ctx?.recordRandomOutcome?.(result);
   return '【开局底牌·第 ' + drawn.length + ' 抽】' + card.name + '\n' + card.text + '\n（构思不合用可再抽，本局至多 ' + OPENING_DRAW_LIMIT + ' 抽；首次人生戏兑现切入，债实际改变机会时才记硬钩子）';
 }
 
 /* —— 身份随机抽（v1.3.114）：身份不再让玩家选，改成程序随机抽。照底牌首抽的机制——
-程序用 Math.random 真随机，模型不许挑；每题材最近 5 局不重复（localStorage 按题材记）。
+程序用带种子的随机核（同事件同条件同尝试结果可复现），模型不许挑；每题材最近 5 局不重复（localStorage 按题材记）。
 只在创角阶段抽一次（st.identityDraw 有值就原样返回，幂等）；没有身份字段的题材返回 ''，
 程序不抽，创角表单里也没有身份这一项。性别冲突不在这里管：创角轮发请求前性别未知，
 提交时由 creationValidation 按性别重抽（性别为准，v1.3.111 原则不变）。 */
@@ -998,7 +1030,15 @@ export function identityDraw(st: GameState): string {
   const recent = identityRecentValues(poolKey);
   const fresh = pool.options.filter(o => !recent.includes(o));
   const candidates = fresh.length ? fresh : [...pool.options];
-  const value = candidates[Math.floor(Math.random() * candidates.length)];
+  const value = drawUniform({
+    streamId: 'character',
+    eventId: 'identity:' + poolKey,
+    attemptId: '0',
+    branchId: st.timeline ? 'timeline-' + st.timeline.iteration : 'main',
+    conditionKey: candidates.join('\u0001'),
+    candidates,
+    ruleVersion: 'identity-draw-v1',
+  }).outcome;
   st.identityDraw = value;
   identitySaveRecent(poolKey, value);
   return value;
@@ -1018,7 +1058,8 @@ export function readImageCfg() {
 
 /** 画图接口是否已配好（url/key/主要模型齐全；次要模型可选）。雷总 11-23 令：默认 AI 不接触生图技能，配好接口才开放调用。 */
 export function imageApiReady(): boolean {
-  return!!readImageCfg();
+  // 自动生图默认关：关时不对模型开放生图工具，也不发任何生图请求。
+  return autoImageEnabled.value && !!readImageCfg();
 }
 
 /* —— 生图提示词模板（雷总 11-23 定稿，只用这一版）：画风母词 + 人物资料 + 画面要求 —— */
@@ -1032,28 +1073,8 @@ function buildImagePrompt(name: string, kind: string, grade: string, desc: strin
   return IMAGE_PROMPT_STYLE + '\n\n\n\n' + info + '\n\n' + IMAGE_PROMPT_RULES;
 }
 
-const imageJobs = new WeakMap<GameState, Map<string, Promise<string | undefined>>>();
-const protagonistImages = new WeakMap<GameState, Map<string, { image: string; prompt: string}>>();
-const imageSuccessors = new WeakMap<GameState, GameState>();
-
-function imageTarget(state: GameState): GameState {
-  let target = toRaw(state);
-  for (let successor = imageSuccessors.get(target); successor; successor = imageSuccessors.get(target)) target = successor;
-  return target;
-}
-
-export function hasPendingTurnImages(state: GameState) {
-  return!!imageJobs.get(imageTarget(state))?.size;
-}
-
-export function carryTurnImages(previous: GameState, current: GameState) {
-  const source = imageTarget(previous);
-  const target = toRaw(current);
-  if (source === target) return;
-  imageSuccessors.set(source, target);
-  imageJobs.set(target, new Map([...(imageJobs.get(source)?? []),...(imageJobs.get(target)?? [])]));
-  protagonistImages.set(target, new Map([...(protagonistImages.get(source)?? []),...(protagonistImages.get(target)?? [])]));
-}
+import { imageJobs, protagonistImages, imageTarget } from './turnImages';
+export { carryTurnImages, hasPendingEntryImage, hasPendingTurnImages } from './turnImages';
 
 async function readGeneratedImage(response: Response, siliconFlow: boolean): Promise<string | undefined> {
   const data = await response.json();
@@ -1077,7 +1098,9 @@ async function readGeneratedImage(response: Response, siliconFlow: boolean): Pro
   return item.url;
 }
 
-function requestEntryImage(st: GameState, cfg: NonNullable<ReturnType<typeof readImageCfg>>, name: string, prompt: string, secondary = false, protagonist = false) {
+export function requestEntryImage(st: GameState, cfg: NonNullable<ReturnType<typeof readImageCfg>>, name: string, prompt: string, secondary = false, protagonist = false) {
+  // 执行层总闸：自动生图关时，任何调用方都不许发出生图请求（已有图不受影响）。
+  if (!autoImageEnabled.value) return Promise.resolve(undefined);
   const raw = imageTarget(st);
   let jobs = imageJobs.get(raw);
   if (!jobs) imageJobs.set(raw, jobs = new Map());
@@ -1146,30 +1169,36 @@ export async function ensureProtagonistImage(st: GameState): Promise<string | un
 
 export type ImageConfig = NonNullable<ReturnType<typeof readImageCfg>>;
 
-function tjGenerateImage(st: GameState, args: Record<string, unknown>, cfg: ImageConfig): string {
+function tjGenerateImage(st: GameState, args: Record<string, unknown>, cfg: ImageConfig): WriteResult {
   const reg = ensureTujian(st);
   const name = String(args.name || '').trim();
   const e = reg.entries[name];
-  if (!e || e.archived) return '图鉴里没有在架条目「' + name + '」，先用 tj_upsert_entry 注册再生图';
+  if (!e || e.archived) return { error: '图鉴里没有在架条目「' + name + '」，先用 tj_upsert_entry 注册再生图' };
   const isProtagonist = protagonistEntry(st) === e;
-  if (!isProtagonist &&!qualifiesForImage(st, e)) return '未达到生图门槛：需在 5 个不同剧情事件里出现过，或图鉴资料已记齐（人物九项；其他品阶、构成、来历、短板四项）。';
-  if (isProtagonist && e.image) return '主角已有卡面图。';
+  if (!isProtagonist &&!qualifiesForImage(st, e)) return { error: '未达到生图门槛：需在 5 个不同剧情事件里出现过，或图鉴资料已记齐（人物九项；其他品阶、构成、来历、短板四项）。' };
+  if (isProtagonist && e.image) return { error: '主角已有卡面图。' };
   const prompt = buildImagePrompt(e.name, e.kind, e.grade, e.desc, String(args.subject || '').trim(), String(args.profile || '').trim());
   e.imagePrompt = prompt;
   // 双档模型（雷总 11-23 令）：主要深度更强，次要更弱更省；AI 按 model_choice 自主挑选，未配次要时回落主要
   const wantSecondary =!isProtagonist && String(args.model_choice || '').indexOf('次要') >= 0;
   const useSecondary = wantSecondary &&!!cfg.model2;
+  // C14-outbox-2：档位随 imagePrompt 同一批进批——记的是模型点的请求档位（不是生效档位）；
+  // outbox 按批里的档位调 requestEntryImage，未配 model2 时它在发送端回落主要。
+  e.imageModelChoice = wantSecondary ? '次要' : '主要';
   const tierNote = wantSecondary &&!cfg.model2? '（未配次要模型，已用主要）': '';
-  void requestEntryImage(st, cfg, isProtagonist? protagonistName(st): name, prompt, useSecondary, isProtagonist);
+  // W-C1-W2C-B：生图命令只进批——imagePrompt 写进草稿、回执校验通过才 commit；
+  // 工具调用里不再发网络请求，真正的出图请求由提交后 outbox 驱动（C14 的活）。
   const dupNote = e.image? '（该条目已有图：若玩家未点名重画，请勿重复生图）': '';
-  return '已受理生图：' + name + '（' + cfg.size + '，' + (useSecondary? '次要模型': '主要模型') + tierNote + '）' + dupNote + '。图成后自动上图，卡片按底纹图路数淡铺、文字压上。';
+  return { receipt: '已受理生图：' + name + '（' + cfg.size + '，' + (useSecondary? '次要模型': '主要模型') + tierNote + '）' + dupNote + '。命令已进批，生图请求待提交后发出，图成后自动上图，卡片按底纹图路数淡铺、文字压上。' };
 }
 
 /* ═══════════ 注册用的处理函数包装（execTool 原来的分发 if 链，改成注册表里的 handler） ═══════════ */
 
 // ev_query / ev_conflict 原来在 execTool 里先取 currentWorld(st) 再调；处理函数只收 st，包装里取。
-function evQueryHandler(st: GameState, args: Record<string, unknown>): string {
-  return evQuery(currentWorld(st), args);
+// W-C1-W2C-A：ev_query 已接管为写工具（writes: 'events'），处理函数按写工具口径回
+// WriteResult——回执字符串不变，走草稿 → 校验 → commit，提取计数才落袋。
+function evQueryHandler(st: GameState, args: Record<string, unknown>): WriteResult {
+  return { receipt: evQuery(currentWorld(st), args) };
 }
 function evConflictHandler(st: GameState): string {
   return evConflict(currentWorld(st));
@@ -1177,14 +1206,16 @@ function evConflictHandler(st: GameState): string {
 function inspireListHandler(st: GameState): string {
   return listInspirations(st);
 }
-function openingDrawHandler(st: GameState): string {
-  return openingDraw(st);
+function openingDrawHandler(st: GameState, _args: Record<string, unknown>, ctx: ToolHandlerContext): WriteResult {
+  return { receipt: openingDraw(st, ctx) };
 }
 // tj_generate_image：守卫已保证画图接口配好（没配好拦在 IMAGE_API_UNCONFIGURED）；
 // 处理函数里重读一次配置（与守卫读的是同一份，同步代码里不会变）。
-function tjGenerateImageHandler(st: GameState, args: Record<string, unknown>): string {
+// W-C1-W2C-B：写工具口径——tjGenerateImage 回 WriteResult，imagePrompt 经草稿 →
+// 回执校验 → commit 落袋；工具调用里不发网络请求，出图请求待提交后 outbox（C14）。
+function tjGenerateImageHandler(st: GameState, args: Record<string, unknown>): WriteResult {
   const cfg = readImageCfg();
-  if (!cfg) return '画图接口未配置（与文字接口独立）。请在设置里填好画图接口地址、密钥与主要模型后重试。';
+  if (!cfg) return { error: '画图接口未配置（与文字接口独立）。请在设置里填好画图接口地址、密钥与主要模型后重试。' };
   return tjGenerateImage(st, args, cfg);
 }
 // web_search / read_link（外部能力预留，2026-12-08）：引擎没接好之前 isAvailable 为 false，
@@ -1272,12 +1303,12 @@ export const GAME_TOOL_REGISTRATIONS: readonly ToolRegistration[] = [
           line_from: { type: 'integer', minimum: 1, description: '起始行号（含）'},
           line_to: { type: 'integer', minimum: 1, description: '结束行号（含）；读单行时与起始行相同'},
         }, required: ['book']}}, exposure: 'deferred', handler: readChronicle, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
-  { name: 'read_history', spec: { description: '【按需查阅】按轮次号读取旧轮原文。旧轮原文被压缩或摘要覆盖、想看原文时才调；结果只在当轮有效。轮次号见较早轮次摘要里的「第N轮」；单次最多 2000 字，超了填 page 翻页。', parameters: { type: 'object', properties: {
+  { name: 'read_history', spec: { description: '【按需查阅】按轮次号读取旧轮原文。旧轮原文被压缩或摘要覆盖、想看原文时才调；结果只在当轮有效。轮次号见较早轮次摘要里的「第N轮」（创角轮也在编号内、摘要不列；静默续写不占新轮，删过的轮号留空）；单次最多 2000 字，超了填 page 翻页。', parameters: { type: 'object', properties: {
           round: { type: 'integer', minimum: 1, description: '单轮轮次号；与 round_from 二选一'},
           round_from: { type: 'integer', minimum: 1, description: '起始轮次号（含）'},
           round_to: { type: 'integer', minimum: 1, description: '结束轮次号（含）；不填默认等于起始轮次'},
           page: { type: 'integer', minimum: 1, description: '页码，每页 2000 字，缺省 1'},
-        }, required: []}}, exposure: 'deferred', scope: '只读，按轮次号读旧轮原文，当轮有效', handler: readHistory, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
+        }, required: []}}, exposure: 'direct', scope: '只读，按轮次号读旧轮原文，当轮有效', handler: readHistory, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   { name: 'read_cleanup', spec: { description: '仅在当轮需要核对清账事项时，分页读取对应类别，不必读完所有类别。', parameters: { type: 'object', properties: { category: { type: 'string', enum: ['账实核对', '死卡候选', '待清任务', '未入册名字', '归档唤醒']}, page: { type: 'integer', minimum: 1}}, required: ['category']}}, exposure: 'deferred', handler: readCleanup, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   // —— 构思集合 ——
   { name: 'ev_query', spec: { description: '查证本轮相关历史；已知事件引用用 event_id 精确查，人物/物品查找可补本地预取缺口。', parameters: { type: 'object', properties: {
@@ -1290,13 +1321,13 @@ export const GAME_TOOL_REGISTRATIONS: readonly ToolRegistration[] = [
           status: { type: 'string', enum: ['active', 'closed', 'void', 'all']},
           sort: { type: 'string', enum: ['relevance', 'turn'], description: '相关度（默认）或消息顺序'},
           limit: { type: 'number', description: '缺省 20，上限 50'},
-        }, required: []}}, exposure: 'direct', scope: '只读，查事件与事实，正文前查', handler: evQueryHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
-  { name: 'opening_draw', spec: { description: '【构思集合】仅在创角用。程序补首抽，只有无牌或需要重抽时才调用，本局至多 3 抽，最近 5 局抽中的牌不重复。底牌只定来路与旧账，不改出身、灵根或其他创角选择，不锁路线。首次人生戏再兑现切入，债实际改变机会时用 ev_record 记 foreshadow、重要性 3，不记录牌名或未发生的结果。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: openingDrawHandler, phases: ['character'], outputSchema: { type: 'string', minLength: 1 }},
+        }, required: []}}, exposure: 'direct', scope: '查事件与事实，命中事件提取计数+1（走批提交），正文前查', handler: evQueryHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }, writes: 'events'},
+  { name: 'opening_draw', spec: { description: '【构思集合】仅在创角用。程序补首抽，只有无牌或需要重抽时才调用，本局至多 3 抽，最近 5 局抽中的牌不重复。底牌只定来路与旧账，不改出身、灵根或其他创角选择，不锁路线。首次人生戏再兑现切入，债实际改变机会时用 ev_record 记 foreshadow、重要性 3，不记录牌名或未发生的结果。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: openingDrawHandler, phases: ['character'], outputSchema: { type: 'string', minLength: 1 }, writes: 'opening'},
   { name: 'inspire_list', spec: { description: '【每轮按需】读灵感库全文：未用与已用的灵感、可用在哪、用在哪。未用的每轮已在上下文里列出，不必每轮重读；想看已用的、或核对全文时再读。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: inspireListHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   // —— 落笔集合 ——
-  { name: 'ev_record', spec: { description: '登记本轮确已发生的事实，不登记计划、推测或重复事实。钩子工作单用 foreshadow / 3；只在正文会写出的真实变化时登记。', parameters: { type: 'object', properties: { kind: { type: 'string', enum: EVENT_KINDS}, summary: { type: 'string', description: '一句话事实，钩子须写明这条线实际改变了什么或如何了结'}, entities: { type: 'array', items: { type: 'string'}}, importance: { type: 'number', enum: [1, 2, 3]}, hook: { type: 'object', properties: { action: { type: 'string', enum: ['开局债', '已亮相硬钩', '有推进', '已兑现', '放弃', '失效']}, ref: { type: 'string', description: '推进或结案必填：工作单原始 E 引用'}, trigger: { type: 'string', description: '新开或推进必填：下一个剧情条件或相对已完成的正文轮数，不报精确游戏日'}}, required: ['action']}}, required: ['kind', 'summary']}}, exposure: 'direct', scope: '写事件，只记正文里已发生的事实', handler: evRecord, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已记|已记过，未重复)：\\s*\\S'}, writes: 'events'},
+  { name: 'ev_record', spec: { description: '登记本轮确已发生的事实，不登记计划、推测或重复事实。钩子工作单用 foreshadow / 3；只在正文会写出的真实变化时登记。', parameters: { type: 'object', properties: { kind: { type: 'string', enum: EVENT_KINDS}, summary: { type: 'string', description: '一句话事实，钩子须写明这条线实际改变了什么或如何了结'}, occurrence: { type: 'string', description: '同轮同简述确属第二次真实发生时才填简短区分词（如“第二次赴约”）；同一事实重报不要填'}, entities: { type: 'array', items: { type: 'string'}}, importance: { type: 'number', enum: [1, 2, 3]}, hook: { type: 'object', properties: { action: { type: 'string', enum: ['开局债', '已亮相硬钩', '有推进', '已兑现', '放弃', '失效']}, ref: { type: 'string', description: '推进或结案必填：工作单原始 E 引用'}, trigger: { type: 'string', description: '新开或推进必填：下一个剧情条件或相对已完成的正文轮数，不报精确游戏日'}}, required: ['action']}}, required: ['kind', 'summary']}}, exposure: 'direct', scope: '写事件，只记正文里已发生的事实', handler: evRecord, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已记|已记过，未重复)：\\s*\\S'}, writes: 'events'},
   { name: 'tj_upsert_ladder', spec: { description: '【落笔集合】图鉴：为某类别立梯子（立品阶梯子，大档+细分层）。条目品级只能引用已立档位。rank 不填取该类别已有最大 rank +1（没有则 1）；color 不填默认 #a9a59b。', parameters: { type: 'object', properties: { category: { type: 'string', enum: [...TUJIAN_CATEGORIES], description: '类别'}, name: { type: 'string', description: '档位名，如 凡品、仙真'}, rank: { type: 'number', description: '位次，数值越大越高；不填取该类别已有最大 rank +1'}, color: { type: 'string', description: '十六进制色，如 #a9a59b；不填默认 #a9a59b'}, tiers: { type: 'array', items: { type: 'string'}, description: '可选细分层，从低到高'}, fx: { type: 'string', enum: ['glow'], description: '可选特效，仅 glow，留给最高档'}}, required: ['category', 'name']}}, exposure: 'deferred', handler: tjUpsertLadder, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^已立档位：\\S[\\s\\S]*·\\S[\\s\\S]*（rank -?\\d+(?:\\.\\d+)?(?:e[+-]\\d+)?）'}, writes: 'tujian'},
-  { name: 'tj_upsert_entry', spec: { description: '【落笔集合】图鉴：注册条目。品级须已立档，否则打回。先写完正文再注册，只注正文里写出的、重要且会再登场的对象。同名沿用正名、别名写进 aliases；内核六项只给主要人物，已知的放 known，未知的放 hidden。人物介绍只写三样：他是谁、长什么样、跟主角什么关系。物品类 desc 写清六样：名字、品级、类型（是什么东西，按题材来）、效果（带数字，写具体数字）、使用条件（要什么才能用）、背景（一两句，哪里来的、有什么来历），缺项打回。组织写清名字、等级、人数、是干嘛的、地点分布、内部关系、主营方向。地点写清名字、是什么地方、跟主角什么关系、有什么特别的。一个东西只注册一次，已注册过的下属、附属不再单独注册。', parameters: { type: 'object', properties: { name: { type: 'string', description: '条目名'}, kind: { type: 'string', description: '类别：人物/丹药/法宝/剑/阵法/功法/符箓/灵兽/材料/货币/宗门/地点'}, grade: { type: 'string', description: '品级，形如 凡品 或 凡品·中品'}, desc: { type: 'string', description: '介绍，可用 {文字|品级} 或 {文字|#色值} 上色标记'}, aliases: { type: 'array', items: { type: 'string'}, description: '可选别名，正文里别名同样点亮'}, core: characterCoreSchema, confirm_similarity: { type: 'boolean', description: '相似名确认：回执提示疑似重复后，确属新对象则带本参数重发'}}, required: ['name', 'kind', 'grade', 'desc']}}, exposure: 'direct', scope: '写图鉴，正文写完后才注册，只注重要且会再登场的', handler: tjUpsertEntry, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已注册|已更新)：\\S[\\s\\S]*（\\S+·\\S[\\s\\S]*）'}, writes: 'tujian'},
+  { name: 'tj_upsert_entry', spec: { description: '【落笔集合】图鉴：注册条目。品级须已立档，否则打回。先写完正文再注册，只注正文里写出的、重要且会再登场的对象。同名沿用正名、别名写进 aliases；内核六项只给主要人物，已知的放 known，未知的放 hidden。人物介绍只写三样：他是谁、长什么样、跟主角什么关系。物品类 desc 写清六样：名字、品级、类型（是什么东西，按题材来）、效果（带数字，写具体数字）、使用条件（要什么才能用）、背景（一两句，哪里来的、有什么来历），缺项打回。组织写清名字、等级、人数、是干嘛的、地点分布、内部关系、主营方向。地点写清名字、是什么地方、跟主角什么关系、有什么特别的。一个东西只注册一次，已注册过的下属、附属不再单独注册。', parameters: { type: 'object', properties: { name: { type: 'string', description: '条目名'}, kind: { type: 'string', description: '类别：按本局世界自拟，如人物/组织/地点/货币/器物/文献/载具；宿主归架，未识别归其他'}, grade: { type: 'string', description: '可选品级，本局确有品级体系才填，形如 凡品 或 凡品·中品'}, desc: { type: 'string', description: '介绍，可用 {文字|品级} 或 {文字|#色值} 上色标记'}, aliases: { type: 'array', items: { type: 'string'}, description: '可选别名，正文里别名同样点亮'}, tags: { type: 'array', items: { type: 'string'}, description: '可选标签'}, stats: { type: 'array', items: { type: 'array'}, description: '可选数值项，格式见图鉴注册册'}, quote: { type: 'string', description: '可选引言'}, note: { type: 'string', description: '可选备注'}, core: characterCoreSchema, confirm_similarity: { type: 'boolean', description: '相似名确认：回执提示疑似重复后，确属新对象则带本参数重发'}}, required: ['name', 'kind', 'desc']}}, exposure: 'direct', scope: '写图鉴，正文写完后才注册，只注重要且会再登场的', handler: tjUpsertEntry, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已注册|已更新)：\\S[\\s\\S]*（\\S+[\\s\\S]*）'}, writes: 'tujian'},
   { name: 'tj_delete', spec: { description: '【落笔集合】图鉴下架：人物退场、物品耗损易主、任务完结时调用。条目移入归档区（数据保留可查，图鉴主货架不再显示，重新注册同名即回架）；状态与任务直接删除。', parameters: { type: 'object', properties: { name: { type: 'string', description: '要下架的名字（条目名/状态名/任务名）'}, type: { type: 'string', enum: ['条目', '状态', '任务'], description: '下架对象类型'}}, required: ['name', 'type']}}, exposure: 'deferred', handler: tjDelete, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已下架归档：\\S[\\s\\S]*（数据保留，|已删除(?:状态|任务)：\\S)'}, writes: 'tujian'},
   // v1.3.67：tj_upsert_state 简化——只两个字段（name、value），只登修行页上有的项（五维、境界、寿元、年岁），写到 stats/cultivation；灵石走 [账]，任务不再走这个工具
   { name: 'tj_upsert_state', spec: { description: '【落笔集合】修行：登记修行页上的值，登完修行页上立刻看得见。同名即更新。只两个字段：name 项名，value 值。只登这 8 项：五维（身体、财产、心性、见识、关系，填数字）；境界（填文字如 筑基·中期）；寿元（填数字年数或文字说明）；年岁（填数字）。灵石余额由 [账] 记，不走这个工具；任务（修行目标、悬念）不再走这个工具。', parameters: { type: 'object', properties: { name: { type: 'string', description: '项名：身体/财产/心性/见识/关系/境界/寿元/年岁'}, value: { type: 'string', description: '当前值：数字（如 62）或文字（如 筑基·中期）'}}, required: ['name', 'value']}}, exposure: 'direct', scope: '写修行页的值，只登修行页上有的项', handler: tjUpsertState, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^已登记：\\S[\\s\\S]* = \\S'}, writes: 'cultivation'},
@@ -1306,13 +1337,13 @@ export const GAME_TOOL_REGISTRATIONS: readonly ToolRegistration[] = [
   // v1.3.16 档二：ev_void + ev_correct → ev_revise（显式 action 枚举；action=作废时 reason 必填，action=修订时 summary 必填；ev_close 不动）
   { name: 'ev_revise', spec: { description: '剧情事件纠错：发现记录本身有误时使用。action 取 作废/修订：作废是无更正事实时用，不物理删除，保留作废原因、时间与原 id，作废为终态不可逆，reason 必填；修订是知道正确事实时用，原事件作废并留追溯，同时写入一条正确的新事件（追加式修订，不覆盖历史），summary 必填，kind/entities/importance 可选填更正后的值。', parameters: { type: 'object', properties: { id: { type: 'string', description: '事件 id'}, action: { type: 'string', enum: ['作废', '修订'], description: '作废还是修订'}, reason: { type: 'string', description: '作废原因（action=作废时必填，保留追溯）或修订原因（可选）'}, kind: { type: 'string', enum: EVENT_KINDS, description: '更正后的事件类型；action=修订时可选'}, summary: { type: 'string', description: '更正后的一句话事实简述；action=修订时必填'}, entities: { type: 'array', items: { type: 'string'}, description: '可选更正后的相关实体名'}, importance: { type: 'number', enum: [1, 2, 3], description: '可选重要性'}}, required: ['id', 'action']}}, exposure: 'deferred', handler: evRevise, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:(?:已作废|该事件已作废过)：\\S[\\s\\S]* [\\s\\S]+（[\\s\\S]+）|已修订：\\S[\\s\\S]* → E[0-9a-z]+（原记录已作废并保留追溯；新事实：\\s*\\S[\\s\\S]*）)$'}, writes: 'events'},
   { name: 'ev_conflict', spec: { description: '事实冲突核查：列出当前事实投影中无法自动判定的待确认冲突、伏笔揭晓提示与异常。配合 ev_revise / ev_close 处理。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: evConflictHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
-  { name: 'tj_generate_image', spec: { description: '【落笔集合】图鉴生图：为已注册条目生成卡面图（深度画图接口，与文字接口独立）。profile 按图鉴注册的九项逐项给实际内容，不用谁都能套的泛词；新角色面部特征须与已出过图的人物大部分不同；条目已有图且玩家未点名重画时不重复调用。画图分主要／次要两档：重要角色用主要，次要人物、路人用次要；不填默认主要。', parameters: { type: 'object', properties: { name: { type: 'string', description: '已注册条目名'}, profile: { type: 'string', description: '人物资料，像写小说一样写一个具体的人，按九项逐项给实际内容：性别／年龄及外貌年龄／脸型与五官／发型与发色／体态／服饰／随身配件／人物气质／当前伤势或特殊状态'}, subject: { type: 'string', description: '可选画面要点：姿态、持物、场景氛围等补充'}, model_choice: { type: 'string', enum: ['主要', '次要'], description: '画图模型档位：主要＝深度更强（重要角色），次要＝深度更弱、更省钱（次要角色）。缺省主要'}}, required: ['name']}}, exposure: 'deferred', handler: tjGenerateImageHandler, phases: ['character', 'life'], isAvailable: imageApiReady, outputSchema: { type: 'string', minLength: 1 }},
+  { name: 'tj_generate_image', spec: { description: '【落笔集合】图鉴生图：为已注册条目生成卡面图（深度画图接口，与文字接口独立）。profile 按图鉴注册的九项逐项给实际内容，不用谁都能套的泛词；新角色面部特征须与已出过图的人物大部分不同；条目已有图且玩家未点名重画时不重复调用。画图分主要／次要两档：重要角色用主要，次要人物、路人用次要；不填默认主要。', parameters: { type: 'object', properties: { name: { type: 'string', description: '已注册条目名'}, profile: { type: 'string', description: '人物资料，像写小说一样写一个具体的人，按九项逐项给实际内容：性别／年龄及外貌年龄／脸型与五官／发型与发色／体态／服饰／随身配件／人物气质／当前伤势或特殊状态'}, subject: { type: 'string', description: '可选画面要点：姿态、持物、场景氛围等补充'}, model_choice: { type: 'string', enum: ['主要', '次要'], description: '画图模型档位：主要＝深度更强（重要角色），次要＝深度更弱、更省钱（次要角色）。缺省主要'}}, required: ['name']}}, exposure: 'deferred', handler: tjGenerateImageHandler, phases: ['character', 'life'], isAvailable: imageApiReady, outputSchema: { type: 'string', minLength: 1 }, writes: 'tujian'},
   { name: 'web_search', spec: { description: '【按需查阅】联网搜索：查本轮剧情需要的现实事实（人名、地名、典故、物价、习俗）。只在故事里要用到、且本地规则书里没有时才用；搜到的只作参考，写进正文前先核对，不直接当设定。未接入搜索引擎时不开放调用。', parameters: { type: 'object', properties: { query: { type: 'string', description: '要查的问题，一句话'}}, required: ['query']}}, exposure: 'deferred', scope: '只读，查网上公开事实，按需', handler: webSearchHandler, phases: ['character', 'life'], isAvailable: isSearchReady, outputSchema: { type: 'string', minLength: 1 }},
   { name: 'read_link', spec: { description: '【按需查阅】读链接：读一个网页的正文，取回可用的事实。只在联网搜索给出的链接需要展开时才用；读到的只作参考，写进正文前先核对。未接入读链引擎时不开放调用。', parameters: { type: 'object', properties: { url: { type: 'string', description: '要读的网页地址'}}, required: ['url']}}, exposure: 'deferred', scope: '只读，读一个网页正文，按需', handler: readLinkHandler, phases: ['character', 'life'], isAvailable: isReadLinkReady, outputSchema: { type: 'string', minLength: 1 }},
   {
     name: TOOL_SEARCH_NAME,
     spec: {
-      description: '按工具名或描述查找工具的完整用法：纠错、结案、作废、立梯子、下架、生图、重抽、灵感列表都在后面。返回完整定义；直接按名调也行，不用先搜。',
+      description: '按工具名或描述查找工具的完整用法：旧轮原文、纠错、结案、作废、立梯子、下架、生图、重抽、灵感列表都在后面。返回完整定义；直接按名调也行，不用先搜。',
       parameters: { type: 'object', properties: { query: { type: 'string', description: '工具名或描述中的关键词'}}, required: ['query']},
     },
     exposure: 'direct', scope: '只读，按名搜工具，拿完整用法',
@@ -1321,7 +1352,7 @@ export const GAME_TOOL_REGISTRATIONS: readonly ToolRegistration[] = [
     outputSchema: { type: 'string', minLength: 1, pattern: '^\\[[\\s\\S]*\\]$' },
   },
   { name: 'read_skill', spec: { description: '按名读一个技能的正文：写打斗、写对话、写悬念。技能只给名与一句话描述常驻提示词，正文读到后当轮有效，写正文时照着用。', parameters: { type: 'object', properties: { name: { type: 'string', enum: ['写打斗', '写对话', '写悬念'], description: '技能名'}}, required: ['name']}}, exposure: 'direct', scope: '只读，按名读一个技能的正文，当轮有效', handler: readSkillHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
-  { name: 'get_context_remaining', spec: { description: '【按需自查】查本轮上下文还剩多少 token：想得太多、调得太多之前先查剩余额度，剩得少就收着写、优先写出正文。算不出来时明确返回 unknown，不编数字。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'direct', scope: '只读，查本轮上下文剩余额度', handler: getContextRemainingHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
+  { name: 'get_context_remaining', spec: { description: '【按需自查】查本轮上下文预算还剩多少字（字数档口径）：想得太多、调得太多之前先查剩余额度，剩得少就收着写、优先写出正文。算不出来时明确返回 unknown，不编数字。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'direct', scope: '只读，查本轮上下文剩余额度', handler: getContextRemainingHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   { name: 'plan_update', spec: { description: '列自己的打算：每项一句目标加状态（待办/进行中/已完成），整表替换，每圈可更新；清单随存档走，下一轮能看到上一轮的打算。', parameters: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { content: { type: 'string', description: '一句目标' }, status: { type: 'string', enum: ['待办', '进行中', '已完成'], description: '状态' } }, required: ['content', 'status'] }, description: '打算清单，最多 5 项；空数组清掉打算' } }, required: ['items'] }}, exposure: 'direct', scope: '写打算，列本轮要做的事、自己打勾', handler: planUpdateHandler, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^已更新打算：[0-9]+ 项' }, writes: 'plan' },
 ];
 

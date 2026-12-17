@@ -45,7 +45,8 @@ function sortJsonValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortJsonValue);
   if (value !== null && typeof value === 'object') {
     const record = value as Record<string, unknown>;
-    const sorted: Record<string, unknown> = {};
+    // Treat __proto__ as data, not a setter; do not conflate distinct arguments.
+    const sorted: Record<string, unknown> = Object.create(null);
     for (const key of Object.keys(record).sort()) {
       sorted[key] = sortJsonValue(record[key]);
     }

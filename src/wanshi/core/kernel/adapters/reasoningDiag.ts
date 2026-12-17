@@ -4,9 +4,13 @@
 // v1.3.94 第 9 项：每条诊断另带一份轮计时画像（turnTiming.ts），
 // 导演日志页的思考诊断区直接看时间花在哪一段。
 import type { TurnTimingProfile } from '../turnTiming';
+import { trimEntriesToByteCap, truncateMiddle } from '../../storageResilience';
 
 export const REASONING_DIAG_KEY = 'wanshi.reasoning-diag.v1';
 export const REASONING_DIAG_KEEP = 3;
+/** 诊断总字节帽：思考全文再长也不能把 localStorage 配额吃光挤掉存档。 */
+export const REASONING_DIAG_BYTE_CAP = 256 * 1024;
+export const REASONING_DIAG_TEXT_CAP = 60_000;
 
 export interface ReasoningDiagRecord {
   /** 轮次序号（单调递增，跨重载接着数）。 */
@@ -66,9 +70,10 @@ export function appendReasoningDiag(input: Omit<ReasoningDiagRecord, 'seq'>): Re
   try {
     const records = readReasoningDiag();
     const seq = (records.length ? records[records.length - 1].seq : 0) + 1;
-    const record: ReasoningDiagRecord = { ...input, seq };
+    const record: ReasoningDiagRecord = { ...input, seq, reasoningText: truncateMiddle(input.reasoningText, REASONING_DIAG_TEXT_CAP) };
     records.push(record);
-    localStorage.setItem(REASONING_DIAG_KEY, JSON.stringify(records.slice(-REASONING_DIAG_KEEP)));
+    const { kept } = trimEntriesToByteCap(records.slice(-REASONING_DIAG_KEEP), REASONING_DIAG_BYTE_CAP);
+    localStorage.setItem(REASONING_DIAG_KEY, JSON.stringify(kept));
     return record;
   } catch (err) {
     console.error('[reasoning-diag] 诊断记录写失败，已跳过：', err);

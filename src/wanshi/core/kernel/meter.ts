@@ -68,6 +68,16 @@ export function measureRequest(input: {
   return { sections, history, currentInput, toolCalls, toolReplies, toolSchemas, envelope, total, unfittedTotal };
 }
 
+/** Replace one already measured system section; all non-system contributions
+ * are identical by construction. This is a meter update, not a budget authority. */
+export function replaceMeasuredSystemSection(previous: MeterBreakdown, key: string, size: ContextSize, total: ContextSize, unfittedTotal: ContextSize): MeterBreakdown | undefined {
+  const old = previous.sections[key];
+  if (!old) return undefined;
+  const { promptTokens: _oldUsage, ...base } = previous;
+  const envelope = add(previous.envelope, sub(sub(total, previous.total), sub(size, old)));
+  return { ...base, sections: { ...previous.sections, [key]: size }, envelope, total, unfittedTotal };
+}
+
 /** 接口流式返回 usage 后，把 prompt_tokens 单列进计量。 */
 export function recordPromptTokens(breakdown: MeterBreakdown, usage?: { prompt_tokens?: number }): void {
   if (typeof usage?.prompt_tokens === 'number') breakdown.promptTokens = usage.prompt_tokens;

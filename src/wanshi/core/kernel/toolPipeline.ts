@@ -50,6 +50,9 @@ export interface PipelineToolResult {
   readonly denied?: ToolGuardDenial;
   /** 输出契约失败（写工具回执不合约、读工具返回不合约、题材不提供此工具）。 */
   readonly invalidOutput: boolean;
+  /** 写工具草稿已 commit 进状态（handler 业务打回/cancel/denied 为 false）；
+   * 工具参数落盘只认这个标记，不靠 denied/invalid 反推。 */
+  readonly committed: boolean;
   /** PreToolUse 决策为 cancel（调用被取消，未执行；本游戏暂无监听器返回 cancel）。 */
   readonly cancelled: boolean;
   /** PostToolUse 拦下（结果改成纠错 feedback；已提交的状态不受影响）。 */
@@ -64,6 +67,9 @@ export interface PipelineToolResult {
   readonly deferredContexts: readonly string[];
   /** v1.3.93 第 11 项：成功结果 concludeTurn，本轮到此为止（失败结果上不生效）。 */
   readonly concludesTurn: boolean;
+  /** W-C1-W2C-A：处理函数交出的随机抽取结果（目前只有 opening_draw 的 RandomOutcome），
+   * 供调用方拼 random.commit 批；工具层只带出、不提交。 */
+  readonly outcomes?: readonly unknown[];
 }
 
 /** DSH ToolRunContext 的同步版：工具体执行时手里的上下文（v1.3.93，第 11 项）。
@@ -108,7 +114,7 @@ export type ToolDispatcher = (input: {
   readonly args: unknown;
   readonly loadedNames?: Set<string>;
   readonly toolCtx: ToolRunContext;
-}) => { receipt: string; invalidOutput: boolean };
+}) => { receipt: string; invalidOutput: boolean; committed?: boolean; outcomes?: readonly unknown[] };
 
 /** v1.3.68 自动加载判定：ok＝注册表里有且本阶段允许（当圈执行）；unknown＝未注册
 // （含 hidden 机制工具）；phase-denied＝注册了但本阶段不提供。由调用方注入（tools.ts）。 */
@@ -175,6 +181,7 @@ export function createToolPipeline(opts: {
         receipt: outcome.receipt,
         ...(outcome.denied !== undefined ? { denied: outcome.denied } : {}),
         invalidOutput: outcome.invalidOutput,
+        committed: false,
         cancelled: outcome.cancelled ?? false,
         blocked: outcome.blocked ?? false,
         truncated: false,
@@ -236,14 +243,15 @@ export function createToolPipeline(opts: {
     const ms = performance.now() - executeStarted;
     const deferredContexts: readonly string[] = [...runCtx.deferredContexts];
     const concludesTurn = runCtx.isConcluded() && !dispatched.invalidOutput;
-    const executed: ToolCallOutcome & { cancelled?: boolean; blocked?: boolean; deferredContexts: readonly string[]; concludesTurn: boolean } = {
-      receipt: dispatched.receipt, invalidOutput: dispatched.invalidOutput, deferredContexts, concludesTurn,
+    const executed: ToolCallOutcome & { cancelled?: boolean; blocked?: boolean; committed?: boolean; deferredContexts: readonly string[]; concludesTurn: boolean; outcomes?: readonly unknown[] } = {
+      receipt: dispatched.receipt, invalidOutput: dispatched.invalidOutput, committed: dispatched.committed ?? false, deferredContexts, concludesTurn,
+      ...(dispatched.outcomes !== undefined ? { outcomes: dispatched.outcomes } : {}),
     };
     const posted = post(executed);
     return Object.freeze({ ...posted, ms });
 
     // —— post 段：PostToolUse 瀑布 + 内置回执截断 ——
-    function post(outcome: ToolCallOutcome & { cancelled?: boolean; blocked?: boolean; deferredContexts?: readonly string[]; concludesTurn?: boolean }): PipelineToolResult {
+    function post(outcome: ToolCallOutcome & { cancelled?: boolean; blocked?: boolean; committed?: boolean; deferredContexts?: readonly string[]; concludesTurn?: boolean; outcomes?: readonly unknown[] }): PipelineToolResult {
       const postDecision: PostToolDecision = bus.runPostToolUse(call, outcome);
       let receipt = outcome.receipt;
       let blocked = false;
@@ -265,12 +273,14 @@ export function createToolPipeline(opts: {
         receipt,
         ...(outcome.denied !== undefined ? { denied: outcome.denied } : {}),
         invalidOutput: outcome.invalidOutput,
+        committed: outcome.committed ?? false,
         cancelled: outcome.cancelled ?? false,
         blocked,
         truncated,
         ms: 0,
         deferredContexts: outcome.deferredContexts ?? [],
         concludesTurn: outcome.concludesTurn ?? false,
+        ...(outcome.outcomes !== undefined ? { outcomes: outcome.outcomes } : {}),
       });
     }
   }
