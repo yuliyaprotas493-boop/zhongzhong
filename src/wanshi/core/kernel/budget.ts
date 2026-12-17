@@ -6,6 +6,7 @@
 // 所有方法接收单调时钟毫秒值（performance.now），单测可直接传模拟时间。
 
 import type { StepOutcome } from './loop';
+import { canonicalizeToolArgs } from './repeatToolReminder';
 
 export type BudgetReason = 'no-progress' | 'tool-limit' | 'cumulative';
 export type StepResultKind = 'delivered' | 'progress' | 'no-progress' | 'downgrade' | 'failed';
@@ -15,7 +16,7 @@ export type UsageDelta =
   | { kind: 'reasoning'; chars: number }
   | { kind: 'prose'; chars: number }
   | { kind: 'tool-call' }
-  | { kind: 'tool-result'; name: string; args: string; result: string };
+  | { kind: 'tool-result'; name: string; args: string; result: string; staticEvidenceScope?: string };
 
 export interface BudgetConfig {
   /** 连续多少圈无进展就熔断。默认 3。 */
@@ -87,13 +88,33 @@ export class BudgetStopError extends Error {
 
 const CONTINUE: Decision = { action: 'continue' };
 
-function hashString(s: string): number {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-  return h;
-}
+// Keep exact references, not a 32-bit hash: distinct receipts can collide and
+// erroneously exhaust the existing adjacent-repeat budget. No new stop policy.
+interface ToolCallRecord { name: string; args: string; result: string; staticEvidenceScope?: string; }
 
-interface ToolCallRecord { name: string; args: string; resultHash: number; }
+/** Only diagnostic. The host marks immutable book receipts after execution.
+ * A repeated receipt is not proof of no cognitive progress or a cache hit. */
+export interface StaticReadRepeatObservation {
+  consecutiveBatches: number;
+  calls: number;
+  receiptChars: number;
+}
+const STATIC_READ_TOOLS = new Set(['read_story', 'read_plot', 'read_components', 'read_world_logic']);
+export function isStaticBookRead(name: string): boolean { return STATIC_READ_TOOLS.has(name); }
+const STATIC_READ_MAX_CHARS = 65_536;
+const STATIC_READ_MAX_RECORDS = 32;
+function staticEvidenceKey(call: ToolCallRecord): string | null {
+  if (!call.staticEvidenceScope || !isStaticBookRead(call.name) || call.args.length > 2048 || call.result.length > 16384) return null;
+  try {
+    const args: unknown = JSON.parse(call.args);
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
+    // JSON.parse accepts overflowing numeric literals. Do not collapse them to null.
+    const valid = (v: unknown): boolean => typeof v === 'number' ? Number.isFinite(v)
+      : v !== null && typeof v === 'object' ? Object.values(v).every(valid) : true;
+    if (!valid(args)) return null;
+    return JSON.stringify([call.name, canonicalizeToolArgs(args), call.result]);
+  } catch { return null; }
+}
 
 export class AttemptBudget {
   private readonly cfg: Required<BudgetConfig>;
@@ -105,6 +126,49 @@ export class AttemptBudget {
   private toolCallsTotal = 0;
   private stepReasoningChars = 0;
   private stepProseChars = 0;
+  private stepRequestedTools = 0;
+  private staticReadSeen = new Set<string>();
+  private staticReadChars = 0;
+  private staticReadScope: string | undefined;
+  private staticReadStreak = 0;
+  private lastStaticReadObservation: StaticReadRepeatObservation | undefined;
+
+  /** Numeric metadata only; receipt bodies and arguments never enter this log. */
+  get staticReadObservation(): StaticReadRepeatObservation | undefined { return this.lastStaticReadObservation; }
+
+  private resetStaticReads(): void {
+    this.staticReadSeen.clear(); this.staticReadChars = 0;
+    this.staticReadScope = undefined; this.staticReadStreak = 0;
+    this.lastStaticReadObservation = undefined;
+  }
+
+  private observeStaticReadBatch(result: StepResultKind): void {
+    this.lastStaticReadObservation = undefined;
+    const calls = this.currentTools;
+    const scope = calls[0]?.staticEvidenceScope;
+    if (result !== 'progress' || this.stepProseChars !== 0 || !scope || !calls.length
+        || this.stepRequestedTools !== calls.length || calls.length > STATIC_READ_MAX_RECORDS
+        || calls.some(c => c.staticEvidenceScope !== scope)) {
+      this.resetStaticReads(); return;
+    }
+    if (scope !== this.staticReadScope) this.resetStaticReads();
+    this.staticReadScope = scope;
+    const keys = calls.map(staticEvidenceKey);
+    if (keys.some(k => k === null)) { this.resetStaticReads(); return; }
+    const completeKeys = keys as string[];
+    const newKeys = [...new Set(completeKeys.filter(k => !this.staticReadSeen.has(k)))];
+    const newChars = newKeys.reduce((n, k) => n + k.length, 0);
+    if (this.staticReadSeen.size + newKeys.length > STATIC_READ_MAX_RECORDS || this.staticReadChars + newChars > STATIC_READ_MAX_CHARS) {
+      this.resetStaticReads(); return;
+    }
+    this.staticReadStreak = newKeys.length === 0 ? this.staticReadStreak + 1 : 0;
+    for (const key of newKeys) this.staticReadSeen.add(key);
+    this.staticReadChars += newChars;
+    if (this.staticReadStreak >= 2) this.lastStaticReadObservation = {
+      consecutiveBatches: this.staticReadStreak, calls: calls.length,
+      receiptChars: calls.reduce((n, c) => n + c.result.length, 0),
+    };
+  }
 
   constructor(config: BudgetConfig = {}) {
     this.cfg = { ...DEFAULT_BUDGET_CONFIG, ...config };
@@ -112,6 +176,9 @@ export class AttemptBudget {
 
   beginStep(step: number, nowMs: number): Decision {
     if (this.noProgressStreak >= this.cfg.maxNoProgressSteps) return { action: 'stop', reason: 'no-progress' };
+    if (step !== this.stepIndex + 1) this.resetStaticReads();
+    this.lastStaticReadObservation = undefined;
+    this.stepRequestedTools = 0;
     this.stepIndex = step;
     this.stepProduced = false;
     this.currentTools = [];
@@ -130,7 +197,7 @@ export class AttemptBudget {
       this.stepProduced = true;
     } else {
       this.stepProduced = true;
-      this.currentTools.push({ name: delta.name, args: delta.args, resultHash: hashString(delta.result) });
+      this.currentTools.push({ name: delta.name, args: delta.args, result: delta.result, staticEvidenceScope: delta.staticEvidenceScope });
     }
     return CONTINUE;
   }
@@ -139,15 +206,17 @@ export class AttemptBudget {
   // kernelEngine.test.ts 验收 7 与 v1.3.70 钉住：即使配了 10，超过 10 个调用仍执行、无圈数上限）。
   reserveTools(count: number, nowMs: number): Decision {
     this.toolCallsTotal += count;
+    this.stepRequestedTools += count;
     return CONTINUE;
   }
 
   endStep(result: StepResultKind, nowMs: number): Decision {
+    this.observeStaticReadBatch(result);
     let kind = result;
     // 同一阶段、同一参数、同一结果的重复查询不算推进：本圈工具全是上一圈的原样重复时降级为无进展。
     if (kind === 'progress' && this.currentTools.length > 0 && this.previousTools.length > 0) {
       const allRepeat = this.currentTools.every(c =>
-        this.previousTools.some(p => p.name === c.name && p.args === c.args && p.resultHash === c.resultHash));
+        this.previousTools.some(p => p.name === c.name && p.args === c.args && p.result === c.result));
       if (allRepeat) kind = 'no-progress';
     }
     if (kind === 'progress' || kind === 'delivered') this.noProgressStreak = 0;

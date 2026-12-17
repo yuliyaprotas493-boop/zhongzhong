@@ -466,11 +466,18 @@ export class SessionLog {
  * 按 attemptId 分组、每组一个摘要；没结束且不是当前尝试的算“中断”。
  * 与旧的 listRecent 逐项一致；listRecent 现在就是它的薄包装。
  */
-export function deriveAttemptSummaries(
+/** 尝试摘要分页（REPORT-265）：shown+omitted=total，只报数不报未列内容。 */
+export interface AttemptSummaryPage {
+  summaries: readonly AttemptSummary[];
+  total: number;
+  omitted: number;
+}
+
+export function deriveAttemptSummariesPage(
   events: readonly KernelEvent[],
   currentAttemptId: string | null,
   limit: number,
-): readonly AttemptSummary[] {
+): AttemptSummaryPage {
   const byAttempt = new Map<string, KernelEvent[]>();
   for (const e of events) {
     const list = byAttempt.get(e.attemptId);
@@ -487,5 +494,15 @@ export function deriveAttemptSummaries(
     });
   }
   summaries.sort((a, b) => b.startedAt - a.startedAt);
-  return summaries.slice(0, Math.max(0, limit));
+  const cap = limit === Infinity ? summaries.length : Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  const shown = summaries.slice(0, cap);
+  return { summaries: shown, total: summaries.length, omitted: summaries.length - shown.length };
+}
+
+export function deriveAttemptSummaries(
+  events: readonly KernelEvent[],
+  currentAttemptId: string | null,
+  limit: number,
+): readonly AttemptSummary[] {
+  return deriveAttemptSummariesPage(events, currentAttemptId, limit).summaries;
 }

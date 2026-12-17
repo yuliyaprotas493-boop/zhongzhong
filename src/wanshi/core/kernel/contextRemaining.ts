@@ -37,7 +37,7 @@ export function readContextRemainingTokens(): number | null {
 export function formatContextRemaining(tokensLeft: number | null): string {
   return tokensLeft === null
     ? '本轮上下文剩余额度未知（unknown）。'
-    : `本轮上下文还剩 ${tokensLeft} token。`;
+    : `本轮上下文预算还剩约 ${tokensLeft} 字（请求字数档口径，不是模型窗口 token）。`;
 }
 
 /** 工具处理函数用的唯一入口：读提供方并渲染成回执。 */

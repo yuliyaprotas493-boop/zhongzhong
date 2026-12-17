@@ -8,6 +8,7 @@
 import type { ContextSize} from '../requestBudget';
 import { measureText, COMPACTION_SUMMARY_PREFIX } from '../requestBudget';
 import type { SessionLog } from './sessionLog';
+import { secureUuidOrToken } from '../random/secure';
 
 export { COMPACTION_SUMMARY_PREFIX };
 
@@ -69,7 +70,7 @@ end: number;
 replacedChars: number;
 }
 
-export type CompactionReason = 'under-limit' | 'no-compressible' | 'summary-invalid' | 'no-shrink' | 'applied';
+export type CompactionReason = 'under-limit' | 'no-compressible' | 'summary-invalid' | 'no-shrink' | 'applied' | 'negative-cache';
 
 export interface CompactionResult {
 applied: boolean;
@@ -105,6 +106,10 @@ shadowedSeqs: number[];
 shadowedTokenCount: number;
 /** 被影子区间的字数（measureText 的 chars）。 */
 shadowedChars: number;
+/** 摘要来源：checkpoint 复用 / fresh 新生成（推进或坏检查点回退）。 */
+summarySource?: 'checkpoint' | 'fresh';
+/** checkpoint 复用成功但 fresh 推进失败的原因（供负缓存记录，复用结果照常返回）。 */
+freshFailure?: CompactionReason;
 }
 
 /** 空的记账字段（未选区 / 未触发时用）。 */
@@ -122,7 +127,7 @@ const EMPTY_ACCOUNTING = {
 };
 
 /** 摘要生成器：模型调用由 engine 注入；测试用桩。返回 null 表示生成失败。 */
-export type Summarizer = (input: { texts: string[]; focus: string}) => Promise<string | null>;
+export type Summarizer = (input: { texts: string[]; focus: string; fresh?: boolean}) => Promise<string | null>;
 
 type HistoryMessage = { role?: string; content?: unknown};
 
@@ -145,8 +150,16 @@ for (let i = 0; i < messages.length - 1; i++) {
 if (messages[i]?.role === 'assistant' && messageText(messages[i])!== null) assistantIndices.push(i);
 }
 if (assistantIndices.length <= keepRecentAssistantTurns) return null;
-const cutAssistant = assistantIndices[assistantIndices.length - keepRecentAssistantTurns - 1];
-const end = cutAssistant + 1;
+let end = assistantIndices[assistantIndices.length - keepRecentAssistantTurns - 1] + 1;
+// 带图等非文本消息不一票否决整段：区间收尾到它之前最近的整轮边界。
+for (let i = 0; i < end; i++) {
+  if (messageText(messages[i]) === null) {
+    const before = assistantIndices.filter(idx => idx < i).at(-1);
+    end = before === undefined ? 0 : before + 1;
+    break;
+  }
+}
+if (end <= 0) return null;
 let replacedChars = 0;
 for (let i = 0; i < end; i++) {
 const text = messageText(messages[i]);
@@ -253,12 +266,19 @@ export function selectRetainedUserMessages(history: object[], range: CompactionR
       incomplete = true;
       continue;
     }
-    const tokens = measureText(message.content).estimatedTokens;
+    // 只保留玩家原话：整坨旧状态 JSON 回放会让陈旧数值与现行状态冲突、
+    // 场外注入随摘要复活。解析不出玩家输入时原样保留（旧格式消息）。
+    let content = message.content;
+    try {
+      const parsed = JSON.parse(content) as { 玩家输入?: unknown };
+      if (typeof parsed?.玩家输入 === 'string' && parsed.玩家输入.trim()) content = parsed.玩家输入;
+    } catch { /* 非 JSON 原样 */ }
+    const tokens = measureText(content).estimatedTokens;
     if (tokens <= remaining) {
-      selected.push({ index: i, content: message.content, chars: message.content.length, tokens, truncated: false });
+      selected.push({ index: i, content, chars: content.length, tokens, truncated: false });
       remaining -= tokens;
     } else {
-      const truncated = truncateUserTextToTokens(message.content, remaining);
+      const truncated = truncateUserTextToTokens(content, remaining);
       if (truncated === null) {
         incomplete = true;
         break;
@@ -284,12 +304,8 @@ export function isPairingBalanced(history: object[], end: number): boolean {
   if (end <= 0 || end > messages.length) return false;
   if (messages[end - 1]?.role !== 'assistant') return false;
   if (end < messages.length && messages[end]?.role !== 'user') return false;
-  for (let i = 0; i < end; i++) {
-    const text = messageText(messages[i]);
-    if (text === null || messages[i]?.role !== 'assistant') continue;
-    const lines = text.split('\n');
-    if (lines.some(line => LEDGER_LINE_RE.test(line)) && !lines.some(line => STATS_LINE_RE.test(line))) return false;
-  }
+  // 只查切分边界整轮：区间内旧消息 [账] 缺 [状] 是既成事实，
+  // 不许一条旧消息长期封死压缩；保留行抽取仍成对抽。
   return true;
 }
 
@@ -320,7 +336,9 @@ summarize: Summarizer;
 focus?: string;
 keepRecentAssistantTurns?: number;
 checkpointEnd?: number;
-/** 本次触发口径（默认 tier）；调用方按实际触发条件传，记账用。 */
+checkpoint?: { end: number; summary: string; replacedChars?: number; storedEnd?: number; orphan?: boolean } | null;
+/** 负缓存生效时 false：只许 checkpoint 复用，不许 fresh 现压（推进/回退都不调模型）。 */
+allowFresh?: boolean;
 trigger?: CompactionTrigger;
 }): Promise<CompactionResult> {
 const trigger = input.trigger ?? 'tier';
@@ -328,67 +346,113 @@ const currentTotal = input.measureHistory(input.history);
 if (currentTotal.chars <= input.limit) {
 return { applied: false, history: input.history, summary: null, replacedChars: 0, newTotal: currentTotal, reason: 'under-limit', needsRebuild: false, ...EMPTY_ACCOUNTING, trigger };
 }
-const range = selectCompressibleRange(input.history, input.keepRecentAssistantTurns);
-if (!range) {
+const fullRange = selectCompressibleRange(input.history, input.keepRecentAssistantTurns);
+if (!fullRange) {
 return { applied: false, history: input.history, summary: null, replacedChars: 0, newTotal: currentTotal, reason: 'no-compressible', needsRebuild: false, ...EMPTY_ACCOUNTING, trigger };
 }
-// 匹配历史前缀时仅替换原摘要实际覆盖的区间，随后追加的剧情原样送入组装器。
-if (input.checkpointEnd !== undefined && input.checkpointEnd < range.end) {
-  range.end = input.checkpointEnd;
-  range.replacedChars = (input.history as HistoryMessage[]).slice(0, range.end)
-    .reduce((sum, message) => sum + (messageText(message)?.length ?? 0), 0);
-}
-// 切分点须配对平衡（[账]/[状] 不拆对）；不平衡时不压，用原请求。
-if (!isPairingBalanced(input.history, range.end)) {
-return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars, newTotal: currentTotal, reason: 'no-compressible', needsRebuild: false, trigger, ...EMPTY_ACCOUNTING, shadowedRange: { start: range.start, end: range.end }, shadowedSeqs: Array.from({ length: range.end - range.start }, (_, i) => range.start + i) };
-}
-// 保留行与影子价格在选区定稿后算：保留行只抽一次，摘要生成失败也不重抽。
-const retained = extractRetainedLines(input.history, range);
-const retainedSegment = retained.lines.length > 0 ? '\n\n' + COMPACTION_RETAIN_MARKER + '\n' + retained.lines.join('\n') : '';
-// 最近用户消息原样保留（Codex build_compacted_history_with_limit）：
-// 从新到旧挑被影子区间里的用户消息，20k token 预算内逐字留，超预算只留文本部分。
-const retainedUser = selectRetainedUserMessages(input.history, range);
-const retainedUserInfo = {
-  retainedUserMessages: retainedUser.messages.map(message => ({ index: message.index, chars: message.chars, truncated: message.truncated })),
-  retainedUserChars: retainedUser.messages.reduce((sum, message) => sum + message.chars, 0),
-  retainedUserIncomplete: retainedUser.incomplete,
+const rangeChars = (end: number) => (input.history as HistoryMessage[]).slice(0, end)
+  .reduce((sum, message) => sum + (messageText(message)?.length ?? 0), 0);
+const attempt = async (
+  range: CompactionRange,
+  source: 'checkpoint' | 'fresh',
+  checkpointSummary?: string,
+  validityChars?: number,
+  priorSummary?: string,
+): Promise<CompactionResult> => {
+  if (source === 'fresh' && input.allowFresh === false) {
+    return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars, newTotal: currentTotal, reason: 'negative-cache', needsRebuild: false, trigger, ...EMPTY_ACCOUNTING, shadowedRange: { start: range.start, end: range.end }, shadowedSeqs: Array.from({ length: range.end - range.start }, (_, i) => range.start + i), summarySource: source };
+  }
+  if (!isPairingBalanced(input.history, range.end)) {
+    return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars, newTotal: currentTotal, reason: 'no-compressible', needsRebuild: false, trigger, ...EMPTY_ACCOUNTING, shadowedRange: { start: range.start, end: range.end }, shadowedSeqs: Array.from({ length: range.end - range.start }, (_, i) => range.start + i), summarySource: source };
+  }
+  const retained = extractRetainedLines(input.history, range);
+  const retainedSegment = retained.lines.length > 0 ? '\n\n' + COMPACTION_RETAIN_MARKER + '\n' + retained.lines.join('\n') : '';
+  const retainedUser = selectRetainedUserMessages(input.history, range);
+  const retainedUserInfo = {
+    retainedUserMessages: retainedUser.messages.map(message => ({ index: message.index, chars: message.chars, truncated: message.truncated })),
+    retainedUserChars: retainedUser.messages.reduce((sum, message) => sum + message.chars, 0),
+    retainedUserIncomplete: retainedUser.incomplete,
+  };
+  const shadowed = measureText(input.history.slice(range.start, range.end));
+  const accounting = {
+    trigger,
+    retainedLines: retained.lines,
+    retainedSourceIndices: retained.sourceIndices,
+    retainedChars: retainedSegment.length,
+    shadowedRange: { start: range.start, end: range.end },
+    shadowedSeqs: Array.from({ length: range.end - range.start }, (_, i) => range.start + i),
+    shadowedTokenCount: shadowed.estimatedTokens,
+    shadowedChars: shadowed.chars,
+    summarySource: source,
+  };
+  const retainedMessages = retainedUser.messages.map(message => ({ role: 'user', content: message.content }));
+  const replacement = (summary: string) => [
+    { role: 'user', content: COMPACTION_SUMMARY_PREFIX + '\n' + summary + retainedSegment },
+    ...retainedMessages,
+  ];
+  let summary: string | null = checkpointSummary ?? null;
+  if (source === 'fresh') {
+    // Even the cheapest nonempty legal summary adds one JSON character.
+    // If that lower bound cannot shrink the wire prefix, never pay a model
+    // to produce a candidate that the unchanged no-shrink gate must reject.
+    if (measureText(replacement('1')).chars >= shadowed.chars) {
+      return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars,
+        newTotal: currentTotal, reason: 'no-compressible', needsRebuild: false, ...accounting, ...retainedUserInfo };
+    }
+    const texts = [...(priorSummary?.trim() ? [`此前摘要（更早剧情的交接摘要，必须与下面原文合并成一份新摘要，不得丢弃其中未兑现事项）：${priorSummary.trim()}`] : []), ...(input.history as HistoryMessage[]).slice(range.start, range.end).map(message => {
+      let text = messageText(message) ?? '';
+      if (message.role === 'user') {
+        try {
+          const parsed = JSON.parse(text) as { 玩家输入?: unknown };
+          if (typeof parsed?.玩家输入 === 'string' && parsed.玩家输入.trim()) text = parsed.玩家输入;
+        } catch { /* 非 JSON 原样 */ }
+      }
+      return message.role === 'user' ? `玩家：${text}` : `正文：${text}`;
+    })];
+    try { summary = await input.summarize({ texts, focus: input.focus ?? '', fresh: true }); }
+    catch { summary = null; }
+  }
+  if (!isValidSummary(summary, (validityChars ?? range.replacedChars) + (source === 'fresh' ? (priorSummary?.trim().length ?? 0) : 0))) {
+    return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars, newTotal: currentTotal, reason: 'summary-invalid', needsRebuild: false, ...accounting, ...retainedUserInfo };
+  }
+  const compactedHistory: object[] = [
+    ...input.history.slice(0, range.start),
+    ...replacement(summary.trim()),
+    ...input.history.slice(range.end),
+  ];
+  const newTotal = input.measureHistory(compactedHistory);
+  if (newTotal.chars >= currentTotal.chars) {
+    return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars, newTotal, reason: 'no-shrink', needsRebuild: false, ...accounting, ...retainedUserInfo };
+  }
+  return { applied: true, history: compactedHistory, summary: (summary as string).trim(), replacedChars: range.replacedChars, newTotal, reason: 'applied', needsRebuild: true, ...accounting, ...retainedUserInfo };
 };
-const shadowed = measureText(input.history.slice(range.start, range.end));
-const accounting = {
-  trigger,
-  retainedLines: retained.lines,
-  retainedSourceIndices: retained.sourceIndices,
-  retainedChars: retainedSegment.length,
-  shadowedRange: { start: range.start, end: range.end },
-  shadowedSeqs: Array.from({ length: range.end - range.start }, (_, i) => range.start + i),
-  shadowedTokenCount: shadowed.estimatedTokens,
-  shadowedChars: shadowed.chars,
-};
-const texts = (input.history as HistoryMessage[]).slice(range.start, range.end).map(message => {
-const text = messageText(message)?? '';
-return message.role === 'user'? `玩家：${text}`: `正文：${text}`;
-});
-let summary: string | null = null;
-try {
-summary = await input.summarize({ texts, focus: input.focus?? ''});
-} catch {
-summary = null;
+const checkpoint = input.checkpoint
+  ?? (input.checkpointEnd !== undefined ? { end: input.checkpointEnd, summary: '', replacedChars: undefined } : null);
+if (checkpoint && checkpoint.summary) {
+  const end = Math.min(checkpoint.end, fullRange.end);
+  if (end > 0) {
+    const cpRange: CompactionRange = { start: 0, end, replacedChars: rangeChars(end) };
+    const cpResult = await attempt(cpRange, 'checkpoint', checkpoint.summary,
+      Math.max(checkpoint.replacedChars ?? 0, cpRange.replacedChars));
+    if (cpResult.applied) {
+      // 复用后仍超触发线，或重叠已缩到可压区一半/4 条以内：fresh 推进并接链旧摘要，
+      // 不等窗口全量滑出才发现摘要链断了；fresh 失败保留复用结果。
+      const overlapThin = end < fullRange.end && (end <= 4 || end * 2 <= fullRange.end);
+      if (end < fullRange.end && ((cpResult.newTotal?.chars ?? 0) > input.limit || overlapThin)) {
+        const fresh = await attempt(fullRange, 'fresh', undefined, undefined, checkpoint.summary);
+        if (fresh.applied) return fresh;
+        if (fresh.reason !== 'negative-cache' && fresh.reason !== 'no-compressible') return { ...cpResult, freshFailure: fresh.reason };
+      }
+      return cpResult;
+    }
+    // 坏检查点：fresh 回退全量并接链旧摘要，调用方覆盖保存。
+    return attempt(fullRange, 'fresh', undefined, undefined, checkpoint.summary);
+  }
+  // 孤儿检查点（身份已证明覆盖区整体在当前窗之前）：旧摘要只作 fresh 输入接链，
+  // 不直接注入，避免把已滑出剧情当本轮原文重复呈现。
+  if (checkpoint.orphan) return attempt(fullRange, 'fresh', undefined, undefined, checkpoint.summary);
 }
-if (!isValidSummary(summary, range.replacedChars)) {
-return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars, newTotal: currentTotal, reason: 'summary-invalid', needsRebuild: false, ...accounting, ...retainedUserInfo };
-}
-const compactedHistory: object[] = [
-...input.history.slice(0, range.start),
-{ role: 'user', content: COMPACTION_SUMMARY_PREFIX + '\n' + (summary as string).trim() + retainedSegment},
-// 原样保留的最近用户消息：摘要之后、后缀之前，按原顺序排（Codex 保留项按位置、摘要附后的游戏版）。
-...retainedUser.messages.map(message => ({ role: 'user', content: message.content })),
-...input.history.slice(range.end),
-];
-const newTotal = input.measureHistory(compactedHistory);
-if (newTotal.chars >= currentTotal.chars) {
-return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars, newTotal, reason: 'no-shrink', needsRebuild: false, ...accounting, ...retainedUserInfo };
-}
-return { applied: true, history: compactedHistory, summary: (summary as string).trim(), replacedChars: range.replacedChars, newTotal, reason: 'applied', needsRebuild: true, ...accounting, ...retainedUserInfo };
+return attempt(fullRange, 'fresh');
 }
 
 /**
@@ -400,12 +464,8 @@ export function measureRetainedPrice(lines: string[]): { chars: number; estimate
   return { chars: text.length, estimatedTokens: size.estimatedTokens };
 }
 
-function newCompactionId(): string {
-  try {
-    const cryptoApi = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-    if (cryptoApi?.randomUUID) return cryptoApi.randomUUID();
-  } catch { /* 没有 randomUUID 时用下面的回退 id */ }
-  return 'cmp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+export function newCompactionId(): string {
+  return secureUuidOrToken('cmp-');
 }
 
 /**
@@ -563,7 +623,7 @@ export function mapCompactionFailure(input: {
   aborted: boolean;
 }): CompactionFailureCode | undefined {
   if (input.aborted || input.summaryCancelled) return 'cancelled';
-  if (input.reason === 'summary-invalid' || input.reason === 'no-shrink') return 'summary';
+  if (input.reason === 'summary-invalid' || input.reason === 'no-shrink' || input.reason === 'negative-cache') return 'summary';
   if (input.reason === 'rebuild-failed' || input.reason === 'summary-not-admitted') return 'commit';
   return undefined;
 }

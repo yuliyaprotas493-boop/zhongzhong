@@ -6,7 +6,7 @@
 // localStorage 写满时 append 记 error、不抛错，游戏照常跑。
 
 import { KERNEL_LOG_KEY } from '../../../text/storageKeys';
-import { deriveAttemptSummaries } from '../sessionLog';
+import { deriveAttemptSummaries, deriveAttemptSummariesPage, type AttemptSummaryPage } from '../sessionLog';
 import { repairKernelEvents } from '../crashTailRepair';
 import { loadSuspendedTurn } from '../turnSuspension';
 import { type KernelEvent } from '../events';
@@ -24,12 +24,21 @@ export interface AttemptSummary {
   lastPlanLabel: string | null;
 }
 
-export interface StoreHealth { ok: boolean; error?: string; pruned: boolean; }
+export interface StoreHealth {
+  ok: boolean;
+  error?: string;
+  pruned: boolean;
+  /** REPORT-265：容量清理累计计数，只报数；无清理不带字段，旧档无计数不猜。 */
+  prunedAttempts?: number;
+  prunedEvents?: number;
+}
 
 export interface EventStore {
   append(event: KernelEvent): Promise<void>;
   read(slotId: string, attemptId: string): Promise<readonly KernelEvent[]>;
   listRecent(limit: number): Promise<readonly AttemptSummary[]>;
+  /** REPORT-265：带 total/omitted 的分页，shown+omitted=total。 */
+  listRecentPage?(limit: number): Promise<AttemptSummaryPage>;
   /** 批 C（v1.3.59）：读全部已存事件（供 sessionLog 派生视图用，不改存储内容）。 */
   readAll(): Promise<readonly KernelEvent[]>;
   /** 批 C（v1.3.59）：当前尝试的标记（running 与 interrupted 的分界）。 */
@@ -48,7 +57,17 @@ export interface StorageLike {
 const MAX_EVENTS = 2000;
 const MAX_ATTEMPTS = 100;
 
-interface StoredLog { version: 1; currentAttemptId: string | null; events: KernelEvent[]; }
+interface StoredLog {
+  version: 1;
+  currentAttemptId: string | null;
+  events: KernelEvent[];
+  prunedAttempts?: number;
+  prunedEvents?: number;
+}
+
+function validCount(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -71,10 +90,16 @@ export function createBrowserEventStore(provided?: StorageLike | null): EventSto
   let events: KernelEvent[] = [];
   let currentAttemptId: string | null = null;
   let health: StoreHealth = { ok: true, pruned: false };
+  let prunedAttempts = 0;
+  let prunedEvents = 0;
 
   const persist = (): void => {
     try {
-      storage.setItem(KERNEL_LOG_KEY, JSON.stringify({ version: 1, currentAttemptId, events } satisfies StoredLog));
+      storage.setItem(KERNEL_LOG_KEY, JSON.stringify({
+        version: 1, currentAttemptId, events,
+        ...(prunedAttempts > 0 ? { prunedAttempts } : {}),
+        ...(prunedEvents > 0 ? { prunedEvents } : {}),
+      } satisfies StoredLog));
     } catch (err) {
       health = { ...health, ok: false, error: String((err as Error)?.message ?? err) };
     }
@@ -88,6 +113,9 @@ export function createBrowserEventStore(provided?: StorageLike | null): EventSto
       if (parsed && Array.isArray(parsed.events)) {
         events = parsed.events.filter(e => e && typeof e.attemptId === 'string' && typeof e.type === 'string');
         currentAttemptId = typeof parsed.currentAttemptId === 'string' ? parsed.currentAttemptId : null;
+        prunedAttempts = validCount(parsed.prunedAttempts);
+        prunedEvents = validCount(parsed.prunedEvents);
+        if (prunedAttempts > 0 || prunedEvents > 0) health = { ...health, pruned: true };
         // 上次刷新/崩溃时正在跑的尝试：没有 end 事件，算中断，清掉当前标记。
         if (currentAttemptId && !events.some(e => e.attemptId === currentAttemptId && e.type === 'attempt-end')) {
           currentAttemptId = null;
@@ -118,6 +146,8 @@ export function createBrowserEventStore(provided?: StorageLike | null): EventSto
       const completedId = attemptIds.find(id =>
         id !== currentAttemptId && events.some(e => e.attemptId === id && e.type === 'attempt-end'));
       if (completedId) {
+        prunedEvents += events.filter(e => e.attemptId === completedId).length;
+        prunedAttempts += 1;
         events = events.filter(e => e.attemptId !== completedId);
         attemptIds.splice(attemptIds.indexOf(completedId), 1);
         dropped = true;
@@ -128,7 +158,9 @@ export function createBrowserEventStore(provided?: StorageLike | null): EventSto
       if (idx < 0) break;
       const removed = events[idx];
       events.splice(idx, 1);
+      prunedEvents += 1;
       if (!events.some(e => e.attemptId === removed.attemptId)) {
+        prunedAttempts += 1;
         const at = attemptIds.indexOf(removed.attemptId);
         if (at >= 0) attemptIds.splice(at, 1);
       }
@@ -150,6 +182,9 @@ export function createBrowserEventStore(provided?: StorageLike | null): EventSto
       // 批 C（v1.3.59）：派生唯一事实来源是 sessionLog 的折叠；存储层只提供原始事件。
       return deriveAttemptSummaries(events, currentAttemptId, limit);
     },
+    async listRecentPage(limit: number): Promise<AttemptSummaryPage> {
+      return deriveAttemptSummariesPage(events, currentAttemptId, limit);
+    },
     async readAll(): Promise<readonly KernelEvent[]> {
       return [...events];
     },
@@ -167,7 +202,11 @@ export function createBrowserEventStore(provided?: StorageLike | null): EventSto
       }
     },
     health(): StoreHealth {
-      return { ...health };
+      return {
+        ...health,
+        ...(prunedAttempts > 0 ? { prunedAttempts } : {}),
+        ...(prunedEvents > 0 ? { prunedEvents } : {}),
+      };
     },
   };
 }

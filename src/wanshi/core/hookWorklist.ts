@@ -1,4 +1,8 @@
 import type { GameEvent, GameState } from '../types';
+import { unframedLines } from './kernel/proseFraming';
+
+export function proseLines(text: string): string[] { return [...unframedLines(text)].filter(isProseLine); }
+export function hasProse(text: string): boolean { for (const line of unframedLines(text)) if (isProseLine(line)) return true; return false; }
 
 const OUTCOMES = ['有推进', '已兑现', '放弃', '失效'] as const;
 const LIMIT = 2;
@@ -53,7 +57,7 @@ export function readHookWorklist(st: GameState): HookItem[] {
     if (!update) continue;
     if (!verified.has(event.turn)) {
       const message = st.messages[event.turn];
-      verified.set(event.turn, message?.role === 'assistant' && message.content.split('\n').some(isProseLine));
+      verified.set(event.turn, message?.role === 'assistant' && hasProse(message.content));
     }
     if (!verified.get(event.turn)) continue;
     if (!update.ref) {
@@ -104,7 +108,7 @@ export function buildHookContext(st: GameState, focus: string): string {
   const completed = new Map<number, number>();
   let scenes = 0;
   st.messages.forEach((message, index) => {
-    if (message.role === 'assistant' && message.content.split('\n').some(isProseLine)) completed.set(index, ++scenes);
+    if (message.role === 'assistant' && message.turnKind !== 'meta' && hasProse(message.content)) completed.set(index, ++scenes);
   });
   return '# 钩子工作单（只读，以下提醒不是新进展；只挑与本轮因果相符的一条）\n' + items.map(item =>
     `${item.ref}｜${item.status}｜来源：已完成第 ${completed.get(item.source.turn)} 轮 ${readHookSummary(item.source.summary).fact}` +

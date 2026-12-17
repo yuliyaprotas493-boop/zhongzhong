@@ -1,6 +1,10 @@
+import { safeClone } from './safeClone';
 import { z } from 'zod';
-import { appendEvent } from './eventLog';
+import { appendEvent, repeatOccurrenceDiscriminator } from './eventLog';
+import { noteTimelineTransition } from './history/pending';
+import { mergeTimelineMemory, validTrimmedMemory } from './timelineMemory';
 import type { GameState } from '../types';
+import type { SettlementCommand } from './settlement';
 
 const text = z.string().trim().min(1).max(240);
 const command = z.object({
@@ -11,8 +15,16 @@ const command = z.object({
   ties: z.array(text).max(8).default([]),
 });
 
+// REPORT-254：检查点只保存最近 12 条决定，超出的此前静默
+// 丢弃，回返后模型当只有这 12 条。未列计数随快照落档
+// （decisionsOmitted），只报数不报被裁内容；恰 12 条
+// 不产生新字段，旧档缺省合法（规模不可知，不猜）。
+export const CHECKPOINT_DECISIONS_CAP = 12;
 const snapshot = (st: GameState) => structured({ stats: st.stats, character: st.character, dash: st.dash, chronicle: st.chronicle,
-  ledger: st.ledger, gameTime: st.gameTime, tujian: st.tujian, decisions: st.decisions.slice(-12) });
+  ledger: st.ledger, gameTime: st.gameTime, tujian: st.tujian,
+  decisions: st.decisions.slice(-CHECKPOINT_DECISIONS_CAP),
+  ...(st.decisions.length > CHECKPOINT_DECISIONS_CAP
+    ? { decisionsOmitted: st.decisions.length - CHECKPOINT_DECISIONS_CAP } : {}) });
 const structured = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export interface Timeline {
   checkpoint: ReturnType<typeof snapshot>;
@@ -20,6 +32,8 @@ export interface Timeline {
   boundary: number;
   iteration: number;
   memory: string[];
+  /** REPORT-253：继承事实超帽 24 累计裁剪条数，只报数不报内容；旧档缺省合法。 */
+  trimmedMemory?: number;
 }
 
 // 玩法决定时间线模式（v1.3.117 世界和玩法分开选）：无限流/快穿/时间循环是玩法，
@@ -36,22 +50,40 @@ export function timelineInstructions(mechanismId: string | undefined) {
 export function timelineContext(st: GameState) {
   const t = st.timeline;
   if (!t) return '';
-  return `# 当前续接范围\n轮次 ${t.iteration}。${t.checkpointTurn < 0 ? '正在等待新界的检查点。' : '本界有局部检查点。'}只以本界状态与允许跨界的事实推进。主角的回忆不代表本界人物知情。\n继承事实：${t.memory.join('｜') || '无'}`;
+  const trimmed = validTrimmedMemory(t.trimmedMemory);
+  // REPORT-254：只在检查点可用时报未保存决定数；next 后旧
+  // 快照不可用，不拿旧计数冒充新界。坏计数按 0 不猜。
+  const decisionsOmitted = t.checkpointTurn >= 0
+    ? validTrimmedMemory((t.checkpoint as { decisionsOmitted?: unknown }).decisionsOmitted) : 0;
+  return `# 当前续接范围\n轮次 ${t.iteration}。${t.checkpointTurn < 0 ? '正在等待新界的检查点。' : '本界有局部检查点。'}只以本界状态与允许跨界的事实推进。主角的回忆不代表本界人物知情。\n继承事实：${t.memory.join('｜') || '无'}${trimmed ? `（另有${trimmed}条较早继承事实已超上限裁剪未列，勿当不存在）` : ''}${decisionsOmitted ? `\n检查点另有${decisionsOmitted}条较早决定未保存，勿当不存在。` : ''}`;
 }
 
 // 原世界事件留在存档备查，主持与检索只读取当前界事件。
+// REPORT-252：视图须保 trimmedEvents 裁剪计数（只报数不报
+// 内容），否则时间线模式注入/检索的裁剪明说失效；
+// 无裁剪不带新字段。
 export function currentWorld(st: GameState): GameState {
   const boundary = st.timeline?.boundary;
   if (!boundary || !st.eventLog) return st;
   return { ...st, eventLog: { events: st.eventLog.events.filter(event => event.turn > boundary
-    || (event.turn === boundary && event.source === 'auto' && event.summary.startsWith('局部世界转换：'))) } };
+    || (event.turn === boundary && event.source === 'auto' && event.summary.startsWith('局部世界转换：'))),
+    ...(st.eventLog.trimmedEvents !== undefined ? { trimmedEvents: st.eventLog.trimmedEvents } : {}) } };
 }
 
-export function commitTimeline(st: GameState, raw: string, turn: number) {
+/**
+ * W2b：仍直接改传入的 state（引擎新路传隔离工作克隆、旧路传 live state），
+ * 另返回本轮的批内命令。无 batchId 时不做 before 快照、不派生命令，行为与
+ * 今天完全一致（只多返回 {commands: []}）。有 batchId 时：anchor 派生一条
+ * branch.anchor（带检查点快照）；next/restart 派生一条 branch.transition，
+ * 其 reset 是逐字段 {expectedPrior, next} 差量——规划里不出现整对象覆盖，
+ * 世界事件本身不进批（走 appendEvent → flush 草案）。
+ */
+export function commitTimeline(st: GameState, raw: string, turn: number, opts: { batchId?: string; startIndex?: number } = {}): { commands: SettlementCommand[] } {
+  const before = opts.batchId ? safeClone(st) : null;
   const mode = timelineMode(st.mechanism);
   const lines = raw.split('\n').map(line => line.trim()).filter(Boolean);
   const markers = lines.filter(line => line.startsWith('[界]'));
-  if (!markers.length) return;
+  if (!markers.length) return { commands: [] };
   if (!mode || markers.length !== 1 || lines.at(-1) !== markers[0] || lines.some(line => line.startsWith('[终]'))) {
     throw Error('局部世界转换与回合协议不一致，本轮未保存。');
   }
@@ -61,11 +93,19 @@ export function commitTimeline(st: GameState, raw: string, turn: number) {
   const previous = st.timeline;
   if (action.move === 'anchor') {
     if (previous && previous.checkpointTurn >= 0) throw Error('当前世界已有检查点。');
+    const keptTrimmed = validTrimmedMemory(previous?.trimmedMemory);
     st.timeline = { checkpoint: snapshot(st), checkpointTurn: turn, boundary: previous?.boundary ?? 0,
-      iteration: previous?.iteration ?? 1, memory: previous?.memory ?? [] };
-    return;
+      iteration: previous?.iteration ?? 1, memory: previous?.memory ?? [],
+      ...(keptTrimmed ? { trimmedMemory: keptTrimmed } : {}) };
+    if (!before || !opts.batchId) return { commands: [] };
+    const tl = st.timeline;
+    return { commands: [{ kind: 'branch.anchor', commandId: `${opts.batchId}#${opts.startIndex ?? 0}`,
+      businessKey: `timeline:T${turn}:anchor`,
+      payload: { move: 'anchor', reason: action.reason, checkpointTurn: turn, boundary: tl.boundary,
+        iteration: tl.iteration, memory: tl.memory, checkpoint: tl.checkpoint,
+        ...(tl.trimmedMemory ? { trimmedMemory: tl.trimmedMemory } : {}) } }] };
   }
-  if (lines.some(line => /^\[(?:选|输入|议|按钮|定)\]/u.test(line))) throw Error('新界行动须在转换后另开一幕。');
+  if (lines.some(line => /^\[(?:输入|议|按钮|定)\]/u.test(line))) throw Error('新界行动须在转换后另开一幕。');
   if (!previous || previous.checkpointTurn < 0 || (mode === 'time-loop' && action.move === 'next')) throw Error('当前世界没有可用的转换检查点。');
   const carried = mode === 'infinite' && action.sealed ? st.dash.items.find(item => item.name === action.sealed && item.qty > 0) : undefined;
   if (action.sealed && !carried) throw Error('封存物不在行囊内。');
@@ -73,6 +113,9 @@ export function commitTimeline(st: GameState, raw: string, turn: number) {
   const ticket = mode === 'infinite' ? st.dash.items.find(item => item.name === '重试签' && item.qty > 0) : undefined;
   if (mode === 'infinite' && action.move === 'restart' && !ticket) throw Error('没有重试签，不能重开副本。');
   const base = structured(previous.checkpoint);
+  // REPORT-254：decisionsOmitted 是快照元数据，不是 GameState
+  // 字段；回返赋值前剥掉，计数仍留在 timeline.checkpoint。
+  delete base.decisionsOmitted;
   if (action.move === 'next') {
     base.dash = { items: [], people: [] };
     base.chronicle = {};
@@ -91,6 +134,27 @@ export function commitTimeline(st: GameState, raw: string, turn: number) {
   for (const tie of ties) base.dash.people = [...base.dash.people.filter(person => person.name !== tie.name), tie];
   Object.assign(st, base, { ledger: base.ledger, gameTime: base.gameTime, tujian: base.tujian, lastDeltas: undefined });
   st.timeline = { checkpoint: previous.checkpoint, checkpointTurn: action.move === 'next' ? -1 : previous.checkpointTurn,
-    boundary: turn, iteration: previous.iteration + 1, memory: [...new Set([...previous.memory, ...action.memory])].slice(-24) };
-  appendEvent(st, { kind: 'world', turn, source: 'auto', importance: 3, summary: `局部世界转换：${action.reason}` });
+    boundary: turn, iteration: previous.iteration + 1,
+    ...mergeTimelineMemory(previous.memory, action.memory, previous.trimmedMemory) };
+  // 同幕同理由第二次转界（restart 后再 restart/next）是第二次真实发生：
+  // repeat 区分符异键落新条；首条默认键不变，currentWorld 边界过滤照常认。
+  const transitionSummary = `局部世界转换：${action.reason}`;
+  const transitionOccurrence = repeatOccurrenceDiscriminator(st, turn, 'world', transitionSummary, `timeline:${action.move}`);
+  appendEvent(st, { kind: 'world', turn, source: 'auto', importance: 3, summary: transitionSummary,
+    ...(transitionOccurrence ? { occurrence: transitionOccurrence } : {}) });
+  // C10 接线：转界不继承已提交世界时钟——新界分支（iteration+1）基线未知，
+  // 无可信转换依据不复制读数；restart 携带的 gameTime 只是旧记录值，不当已验证基线。
+  noteTimelineTransition(st, action.move, turn);
+  if (!before || !opts.batchId) return { commands: [] };
+  const tl = st.timeline;
+  const reset: Record<string, { expectedPrior: unknown; next: unknown }> = {};
+  for (const field of ['stats', 'character', 'dash', 'chronicle', 'ledger', 'gameTime', 'tujian', 'decisions', 'lastDeltas'] as const) {
+    if (JSON.stringify((before as unknown as Record<string, unknown>)[field]) !== JSON.stringify((st as unknown as Record<string, unknown>)[field])) {
+      reset[field] = { expectedPrior: (before as unknown as Record<string, unknown>)[field], next: (st as unknown as Record<string, unknown>)[field] };
+    }
+  }
+  return { commands: [{ kind: 'branch.transition', commandId: `${opts.batchId}#${opts.startIndex ?? 0}`,
+    businessKey: `timeline:T${turn}:${action.move}`,
+    payload: { move: action.move, reason: action.reason, memory: action.memory,
+      checkpointTurn: tl.checkpointTurn, boundary: tl.boundary, iteration: tl.iteration, reset } }] };
 }

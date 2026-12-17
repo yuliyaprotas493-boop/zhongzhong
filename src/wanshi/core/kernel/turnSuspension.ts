@@ -19,11 +19,11 @@
 //   同时写同一轮。
 // 映射到我们的形状：turn ID 就是引擎尝试的 reqId；flush 是会话日志与
 // 内核日志落盘（浏览器适配器本身就是同步写 localStorage）；挂起记录存在
-// 独立键 wanshi.suspended-turn.v1，不进游戏存档；恢复是新开一次尝试，
+// 独立键 wanshi.pending-retry.v1，不进游戏存档；恢复是新开一次尝试，
 // 用同一 turnId + 同一份玩家输入，已执行过的工具调用跳过并给模型一句
 // “已执行过、不再重调、先核对再定”的回执。
 
-import { SUSPENDED_TURN_KEY, SUSPEND_RESUME_KEY } from '../../text/storageKeys';
+import { SUSPENDED_TURN_KEY, PENDING_RETRY_KEY, SUSPEND_RESUME_KEY } from '../../text/storageKeys';
 import type { StorageLike } from './adapters/browserEventStore';
 
 /** 挂起记录的版本（记录格式变了就升版，旧版读到直接不认）。 */
@@ -31,6 +31,14 @@ export const SUSPENDED_TURN_VERSION = 1;
 
 /** 挂起原因：切后台/刷新/关页时挂起，或手动挂起。 */
 export type SuspendReason = 'pagehide' | 'manual';
+
+const PREVIEW_LIMIT = 4000;
+export type SuspendedProsePreview = { text: string; clipped: boolean };
+/** Accept only the application's visible prose projection, not a provider frame. */
+export function boundedSuspendedProse(visible: string): SuspendedProsePreview | undefined {
+  const text = visible.trim();
+  if (text) return { text: text.slice(0, PREVIEW_LIMIT).replace(/[\uD800-\uDBFF]$/, ''), clipped: text.length > PREVIEW_LIMIT };
+}
 
 /** 一条被挂起的轮：新 worker 按同一 turnId 恢复它的全部输入。 */
 export interface SuspendedTurn {
@@ -44,14 +52,18 @@ export interface SuspendedTurn {
   reason: SuspendReason;
   /** 本轮的玩家输入原文（挂起时还没认领、或正在跑的那份）。 */
   inputText: string;
-  /** 挂起前已采到的正文（只做诊断与展示，恢复时由模型重写，不直接当正文交）。 */
+  /** Legacy diagnostic or explicit Stop receipt; new pagehide records omit provider frames. */
   sampledProse: string;
+  /** Read-only UI witness; never replayed, carried into a prompt, or published as story. */
+  prosePreview?: SuspendedProsePreview;
   /** 挂起前已执行过的工具调用 ID（恢复后不再重调）。 */
   executedCallIds: string[];
   /** 没被本轮认领的输入（收件箱 next-turn 里剩下的玩家输入原文）。 */
   unclaimedInputs: string[];
   /** 挂起时跑到的圈号。 */
   step: number;
+  /** Optional witness, never authority. Older records remain readable but cannot issue a request. */
+  retryHead?: { savedAt: string; branch: string; revision: number; count: number; silent: boolean };
 }
 
 /** 拼一条挂起记录（纯函数；缺 turnId/slotId/输入时直接抛错，不造记录）。 */
@@ -91,11 +103,29 @@ function resolveStorage(provided?: StorageLike | null): StorageLike | null {
   return null;
 }
 
+// Deliberately do not migrate, consume, or arm a legacy record.
+export function hasLegacySuspendedTurn(slot: string): boolean {
+  try {
+    const old = JSON.parse(resolveStorage()?.getItem(SUSPENDED_TURN_KEY) || 'null');
+    return old?.version === 1 && old.slotId === slot && !!old.turnId;
+  } catch { return false; }
+}
+
 /** 存一条挂起记录（同步写盘；同一时间只留一条，新记录覆盖旧记录）。 */
 export function saveSuspendedTurn(record: SuspendedTurn, storage?: StorageLike | null): void {
   const store = resolveStorage(storage);
   if (!store) return;
-  store.setItem(SUSPENDED_TURN_KEY, JSON.stringify(record));
+  try {
+    store.setItem(PENDING_RETRY_KEY, JSON.stringify(record));
+  } catch {
+    // Keep retry guidance before optional display data when storage is full.
+    // Manual Stop has its own existing bounded checkpoint in sessionStorage.
+    try {
+      const { prosePreview: _discard, ...base } = record;
+      const slim = { ...base, sampledProse: typeof base.sampledProse === 'string' ? base.sampledProse.slice(-4000) : base.sampledProse };
+      store.setItem(PENDING_RETRY_KEY, JSON.stringify(slim));
+    } catch { /* no writable storage; no unverified preview or automatic resend */ }
+  }
 }
 
 /** 读挂起记录：没有、坏了、版本不对都返回 null，不抛错。 */
@@ -103,13 +133,24 @@ export function loadSuspendedTurn(storage?: StorageLike | null): SuspendedTurn |
   const store = resolveStorage(storage);
   if (!store) return null;
   try {
-    const raw = store.getItem(SUSPENDED_TURN_KEY);
+    const raw = store.getItem(PENDING_RETRY_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SuspendedTurn>;
     if (parsed?.version !== SUSPENDED_TURN_VERSION) return null;
     if (typeof parsed.turnId !== 'string' || !parsed.turnId) return null;
     if (typeof parsed.slotId !== 'string' || !parsed.slotId) return null;
     if (typeof parsed.inputText !== 'string' || !parsed.inputText) return null;
+    const head = parsed.retryHead;
+    const retry = parsed.reason === 'pagehide' && parsed.step === 0
+      && Array.isArray(parsed.executedCallIds) && !parsed.executedCallIds.length
+      && Array.isArray(parsed.unclaimedInputs) && !parsed.unclaimedInputs.length
+      && head && typeof head.savedAt === 'string' && !!head.savedAt && typeof head.branch === 'string'
+      && Number.isSafeInteger(head.revision) && Number.isSafeInteger(head.count) && head.count > 0
+      && typeof head.silent === 'boolean' && (!head.silent || parsed.inputText === '继续');
+    const visible = retry && parsed.prosePreview;
+    const prosePreview = visible && typeof visible.text === 'string' && visible.text.trim()
+      && visible.text.length <= PREVIEW_LIMIT && typeof visible.clipped === 'boolean'
+      ? { text: visible.text, clipped: visible.clipped } : undefined;
     return {
       version: SUSPENDED_TURN_VERSION,
       turnId: parsed.turnId,
@@ -123,6 +164,8 @@ export function loadSuspendedTurn(storage?: StorageLike | null): SuspendedTurn |
       unclaimedInputs: Array.isArray(parsed.unclaimedInputs)
         ? parsed.unclaimedInputs.filter((text): text is string => typeof text === 'string') : [],
       step: typeof parsed.step === 'number' ? parsed.step : 0,
+      ...(retry ? { retryHead: head } : {}),
+      ...(prosePreview ? { prosePreview } : {}),
     };
   } catch {
     return null;
@@ -133,7 +176,7 @@ export function loadSuspendedTurn(storage?: StorageLike | null): SuspendedTurn |
 export function clearSuspendedTurn(storage?: StorageLike | null): void {
   const store = resolveStorage(storage);
   if (!store) return;
-  store.removeItem(SUSPENDED_TURN_KEY);
+  store.removeItem(PENDING_RETRY_KEY);
 }
 
 /**

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // 图鉴主体 · 收纳版：分组手风琴默认收起；「人物」双栏目（名录 / 按等级陈列）；
 // 陈列页境界架照外面的路子收放，AI 立了哪几档就自动出几架；点卡放大左右换人；点条目推入详情页
+import AdaptiveList from './AdaptiveList.vue';
 import { computed, ref, watch, type Component } from 'vue';
 import {
   Activity, BookOpen, ClipboardList, Coins, Flag, Gem, Layers, MapPin, MountainSnow,
   ChevronRight, Orbit, Package, PawPrint, Pill, ScrollText, Search, Shapes, Sword, User,
-} from 'lucide-vue-next';
+} from './icons';
 import type { GameState } from '../types';
+import type { SidebarCategory } from '../genui/art-policy/sidebar';
 import { EV_KIND_LABELS, expandEntityTerm } from '../core/eventLog';
 import {
   TUJIAN_CATEGORIES, findGrade, kindToCategory, knownCharacterCoreRows, matchesTujianEntry, type TujianRelation,
@@ -15,7 +17,7 @@ import {
 
 import { chapterRangeLabel, readChapters } from '../core/chapters';
 
-const props = defineProps<{ state: GameState }>();
+const props = defineProps<{ state: GameState; focusCategory?: { category: SidebarCategory; revision: number } }>();
 const chapterTurns = computed(() => readChapters(props.state).turns);
 
 const query = ref('');
@@ -63,7 +65,7 @@ const shelves = computed<Shelf[]>(() => {
   }).filter(s => s.rows.some(r => r.entries.length) || (!q.value && s.hasLadder));
 });
 
-const isEmpty = computed(() => !Object.keys(reg.value.ladders).length && !Object.keys(reg.value.entries).length);
+const isEmpty = computed(() => !Object.keys(reg.value.entries).length);
 const totalCount = computed(() => Object.values(reg.value.entries).filter(e => !e.archived).length);
 const archivedCount = computed(() => Object.values(reg.value.entries).filter(e => e.archived).length);
 
@@ -71,35 +73,90 @@ const archivedCount = computed(() => Object.values(reg.value.entries).filter(e =
 const activeCat = ref<string>('全部');
 const catOrder = TUJIAN_CATEGORIES as readonly string[];
 
-const picked = computed<TujianEntry[]>(() => {
-  const list = Object.values(reg.value.entries).filter(onShelf);
-  const scoped = activeCat.value === '全部' ? list : list.filter(e => kindToCategory(e.kind) === activeCat.value);
-  return scoped.sort((a, b) => {
-    const ca = catOrder.indexOf(kindToCategory(a.kind));
-    const cb = catOrder.indexOf(kindToCategory(b.kind));
-    if (ca !== cb) return ca - cb;
-    const ra = gradeOf(a).rank, rb = gradeOf(b).rank;
-    if (ra !== rb) return rb - ra;
-    return a.name.localeCompare(b.name, 'zh');
-  });
-});
-
-function catCount(cat: string): number {
-  const list = Object.values(reg.value.entries).filter(onShelf);
-  return cat === '全部' ? list.length : list.filter(e => kindToCategory(e.kind) === cat).length;
+// One filtered collection drives categories, counts, search and pagination.
+const matches = computed(() => Object.values(reg.value.entries).filter(onShelf))
+const counts = computed(() => {
+  const result = new Map<string,number>()
+  for (const entry of matches.value) {
+    const category = kindToCategory(entry.kind)
+    result.set(category, (result.get(category) ?? 0) + 1)
+  }
+  return result
+})
+function catCount(cat:string) {
+  return cat === '全部' ? matches.value.length : counts.value.get(cat) ?? 0
 }
-const chips = computed<string[]>(() => ['全部', ...catOrder.filter(cat => catCount(cat) > 0)]);
-const recordedAll = computed(() => Object.values(reg.value.entries).filter(e => !e.archived).length);
-
+const chips = computed(() => ['全部', ...catOrder.filter(cat => catCount(cat) > 0)])
+const collator = new Intl.Collator('zh',{numeric:true})
+const picked = computed(() => {
+  const list = matches.value.filter(e => activeCat.value === '全部' || kindToCategory(e.kind) === activeCat.value)
+  return list.sort((a,b) =>
+    catOrder.indexOf(kindToCategory(a.kind)) - catOrder.indexOf(kindToCategory(b.kind)) ||
+    gradeOf(b).rank - gradeOf(a).rank || collator.compare(a.name,b.name))
+})
+const pageSize = 24
+const visibleCount = ref(pageSize)
+const scrollArea = ref<HTMLElement>()
+watch([q, showArchived, activeCat], () => {
+  visibleCount.value = pageSize
+  if (scrollArea.value) scrollArea.value.scrollTop = 0
+})
+watch(chips, available => {
+  if (!available.includes(activeCat.value)) activeCat.value = '全部'
+})
 function sealChar(e: TujianEntry): string {
   return (e.name || '录').trim().slice(0, 1);
 }
 
-function recordedIn(e: TujianEntry): number {
-  const cat = kindToCategory(e.kind);
-  return Object.values(reg.value.entries).filter(x => !x.archived && kindToCategory(x.kind) === cat).length;
+function openDetail(e: TujianEntry) { clearTimeout(detailTimer); detail.value = e; detailOpen.value = true; }
+const detailOpen = ref(false);
+let detailTimer: ReturnType<typeof setTimeout> | undefined;
+function closeDetail() {
+  detailOpen.value = false;
+  clearTimeout(detailTimer);
+  detailTimer = setTimeout(() => { detail.value = null; }, 310);
 }
-function openDetail(e: TujianEntry) { detail.value = e; flipped.value = false; }
+const galleryMounted = ref(false);
+const galleryOpen = ref(false);
+let galleryTimer: ReturnType<typeof setTimeout> | undefined;
+function openGallery() { clearTimeout(galleryTimer); galleryMounted.value = true; galleryOpen.value = true; }
+function closeGallery() {
+  galleryOpen.value = false; zoomIdx.value = -1;
+  clearTimeout(galleryTimer);
+  galleryTimer = setTimeout(() => { galleryMounted.value = false; }, 310);
+}
+// 推入面板边缘右滑返回跟手（详情/陈列共用）：1:1 位移，松手按位移/速度关闭或弹回。
+let panelDrag: { id: number; x0: number; y0: number; x: number; t: number; vx: number; locked: boolean; el: HTMLElement; close: () => void } | undefined;
+function panelPointerDown(e: PointerEvent, close: () => void) {
+  const el = e.currentTarget as HTMLElement;
+  if (e.clientX - el.getBoundingClientRect().left > 28) return;
+  panelDrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, t: e.timeStamp, vx: 0, locked: false, el, close };
+}
+function panelPointerMove(e: PointerEvent) {
+  const d = panelDrag;
+  if (!d || e.pointerId !== d.id) return;
+  const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+  if (!d.locked) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { panelDrag = undefined; return; }
+    if (dx < 8) return;
+    d.locked = true;
+    d.el.setPointerCapture?.(e.pointerId);
+    d.el.style.transition = 'none';
+  }
+  const dt = Math.max(1, e.timeStamp - d.t);
+  d.vx = 0.7 * d.vx + 0.3 * ((e.clientX - d.x) / dt);
+  d.x = e.clientX; d.t = e.timeStamp;
+  d.el.style.transform = `translateX(${Math.max(0, dx - 8)}px)`;
+}
+function panelPointerEnd(e: PointerEvent) {
+  const d = panelDrag;
+  panelDrag = undefined;
+  if (!d || e.pointerId !== d.id || !d.locked) return;
+  const dx = e.clientX - d.x0;
+  d.el.style.transition = '';
+  d.el.style.transform = '';
+  if (e.type !== 'pointercancel' && (dx > 80 || (dx > 24 && d.vx > 0.5))) d.close();
+}
 const hasPeople = computed(() => catCount('人物') > 0);
 
 
@@ -111,7 +168,7 @@ function groupOpen(shelf: Shelf): boolean {
 }
 
 /* ---------- 人物双栏目 ---------- */
-const showGallery = ref(false);
+const showGallery = galleryMounted;
 const personShelf = computed(() => shelves.value.find(s => s.cat === '人物'));
 const galOpenMap = ref<Record<string, boolean>>({});
 function galOpen(row: TierRow): boolean {
@@ -133,8 +190,8 @@ function stepZoom(d: number) {
 /* ---------- 详情页（推入） ---------- */
 const detail = ref<TujianEntry | null>(null);
 const knownCore = computed(() => detail.value ? knownCharacterCoreRows(reg.value.entries[detail.value.name] ?? detail.value) : []);
-const flipped = ref(false);
-const brief = computed(() => briefOf(detail.value as TujianEntry));
+
+
 const personDetail = computed(() => {
   const entry = detail.value;
   if (!entry || kindToCategory(entry.kind) !== '人物') return null;
@@ -176,8 +233,14 @@ function unitOf(cat: string): string {
 }
 
 watch(() => props.state, () => {
-  showGallery.value = false; detail.value = null; zoomIdx.value = -1; flipped.value = false;
+  galleryMounted.value = false; galleryOpen.value = false; detail.value = null; detailOpen.value = false; zoomIdx.value = -1;
 });
+// Explicit sidebar navigation: reuse the existing filter and clear stale search/gallery state.
+watch(() => props.focusCategory, target => {
+  if (!target || !catOrder.includes(target.category)) return;
+  query.value = ''; showArchived.value = false; activeCat.value = target.category;
+  galleryMounted.value = false; galleryOpen.value = false; detail.value = null; detailOpen.value = false; zoomIdx.value = -1;
+}, { immediate: true });
 </script>
 
 <template>
@@ -190,64 +253,49 @@ watch(() => props.state, () => {
         <button v-if="archivedCount" type="button" class="tj-ghost" :class="{ on: showArchived }" :aria-pressed="showArchived" @click="showArchived = !showArchived">
           归档 {{ archivedCount }}
         </button>
-        <button v-if="hasPeople" type="button" class="tj-ghost" @click="showGallery = true">
+        <button v-if="hasPeople" type="button" class="tj-ghost" @click="openGallery()">
           <Layers aria-hidden="true" />按等级陈列
         </button>
       </div>
     </header>
     <template v-if="!isEmpty">
-      <div class="tujian-search">
-        <label class="more-search tj-search">
-          <Search class="more-search-icon" aria-hidden="true" />
-          <input v-model="query" type="search" placeholder="寻一处山川，或一个人名" aria-label="搜索图鉴" />
-        </label>
-        <span class="tj-search-hint" aria-hidden="true">搜名、别名、释义</span>
-      </div>
-
-      <nav class="tj-chips" aria-label="图鉴分类">
+      <nav v-if="chips.length > 2 || activeCat !== '全部'" class="tj-chips" :inert="!!detail || showGallery" aria-label="图鉴分类">
         <button v-for="cat in chips" :key="cat" type="button" class="tj-chip" :class="{ on: activeCat === cat }" :aria-pressed="activeCat === cat" @click="activeCat = cat">
           <span class="tj-chip-name">{{ cat }}</span>
           <span class="tj-chip-num">{{ catCount(cat) }}</span>
         </button>
       </nav>
 
-      <div class="tj-body">
-        <div class="tj-scroll">
-          <div v-if="picked.length" class="tj-grid">
-            <article v-for="(e, i) in picked" :key="e.name" class="tj-card" :class="{ archived: e.archived }" @click="openDetail(e)">
-              <div class="tj-art" :class="{ 'has-image': !!e.image }">
-                <img v-if="e.image" class="tj-img" :src="e.image" alt="" loading="lazy" decoding="async">
-                <span v-else class="tj-glyph" aria-hidden="true">{{ sealChar(e) }}</span>
-                <span class="tj-plate" aria-hidden="true"></span>
-                <span class="tj-wash" aria-hidden="true"></span>
-                <span class="tj-index" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
-              </div>
+      <div class="tj-body" @keydown.esc="detail ? closeDetail() : closeGallery()">
+        <div ref="scrollArea" class="tj-scroll" :inert="!!detail || showGallery">
+          <div v-if="picked.length" class="tj-grid" :class="{dense: picked.length > 8}">
+            <article v-for="e in picked.slice(0,visibleCount)" :key="e.name" class="tj-card pb-tj-card" :class="{ archived: e.archived, 'pb-no-art': true,wide:e.name.length>7 || briefOf(e).length>42 }" role="button" tabindex="0" @click="openDetail(e)" @keydown.enter="openDetail(e)" @keydown.space.prevent="openDetail(e)">
               <div class="tj-copy">
                 <div class="tj-name-row">
                   <span class="tj-seal" aria-hidden="true"><i>{{ sealChar(e) }}</i></span>
                   <h3 class="tj-name">{{ e.name }}</h3>
                 </div>
-                <p class="tj-meta"><span>{{ kindToCategory(e.kind) }}</span><span class="tj-dot">·</span><span>已录 {{ recordedIn(e) }}</span></p>
+                <p class="tj-meta"><span>{{ kindToCategory(e.kind) }}</span><template v-if="e.grade"><span class="tj-dot">·</span><span>{{ e.grade }}</span></template></p>
                 <p class="tj-desc">{{ briefOf(e) }}</p>
                 <div class="tj-foot">
-                  <span class="tj-more">展卷详阅</span>
+                  <span class="tj-more">查看详情</span>
                   <ChevronRight class="tj-arrow" aria-hidden="true" />
                 </div>
               </div>
             </article>
           </div>
           <div v-else class="tj-none">
-            <p class="tj-none-title">这一架还空着</p>
-            <p class="tj-none-hint">{{ q ? '换个名字再寻一回。' : '等主持提到，自会入录。' }}</p>
+            <p class="tj-none-title">暂无匹配记录</p>
+            <p class="tj-none-hint">{{ q ? '试试其他名称或别名。' : '有新内容时会自动显示。' }}</p>
           </div>
 
-          <p class="tj-footnote">已录 {{ recordedAll }} 项 · 仍在生长</p>
+          <button v-if="picked.length > visibleCount" class="catalog-more" type="button" @click="visibleCount += pageSize">查看更多（剩余 {{ picked.length - visibleCount }}）</button>
         </div>
 
         <!-- 人物 · 按等级陈列（推入） -->
-        <div class="tj-gallery" :class="{ open: showGallery }">
+        <div v-if="galleryMounted" class="tj-gallery" :class="{ open: galleryOpen }" @pointerdown="panelPointerDown($event, closeGallery)" @pointermove="panelPointerMove" @pointerup="panelPointerEnd" @pointercancel="panelPointerEnd">
           <div class="tj-panel-head">
-            <button type="button" class="backbtn" aria-label="返回名录" @click="showGallery = false">‹</button>
+            <button type="button" class="backbtn" aria-label="返回名录" @click="closeGallery">‹</button>
             <div class="tj-panel-title">人物 · 按等级</div>
             <div class="tj-panel-spacer"></div>
           </div>
@@ -263,12 +311,10 @@ watch(() => props.state, () => {
               <div class="gbody"><div class="ginner">
                 <div class="card-grid">
                   <div v-for="e in row.entries" :key="e.name" class="pcard" @click="zoomIdx = persons.indexOf(e)">
-                    <div class="pc-art" :class="{ 'has-image': !!e.image }" aria-hidden="true">
-                      <img v-if="e.image" class="pc-img" :src="e.image" alt="" loading="lazy" decoding="async">
-                      <component v-else :is="iconOf(e.kind)" class="pc-placeholder" />
+                    <div class="pc-art" aria-hidden="true">
+                      <component :is="iconOf(e.kind)" class="pc-placeholder" />
                     </div>
                     <div class="pc-caption">
-                      <component v-if="e.image" :is="iconOf(e.kind)" class="pc-kind" :size="15" :stroke-width="1.7" aria-hidden="true" />
                       <span class="pc-nm">{{ e.name }}</span>
                       <span class="grade" :style="{ '--gc': row.grade.color }">{{ e.grade }}</span>
                     </div>
@@ -284,12 +330,10 @@ watch(() => props.state, () => {
             <button type="button" class="zclose" aria-label="收回" @click="zoomIdx = -1">✕</button>
             <button type="button" class="zbtn prev" aria-label="上一位" @click="stepZoom(-1)">‹</button>
             <div v-if="zoomEntry" class="zoom-card" :key="zoomEntry.name">
-              <div class="pc-art" :class="{ 'has-image': !!zoomEntry.image }" aria-hidden="true">
-                <img v-if="zoomEntry.image" class="pc-img" :src="zoomEntry.image" alt="">
-                <component v-else :is="iconOf(zoomEntry.kind)" class="pc-placeholder" />
+              <div class="pc-art" aria-hidden="true">
+                <component :is="iconOf(zoomEntry.kind)" class="pc-placeholder" />
               </div>
               <div class="pc-caption">
-                <component v-if="zoomEntry.image" :is="iconOf(zoomEntry.kind)" class="pc-kind" :size="15" :stroke-width="1.7" aria-hidden="true" />
                 <span class="pc-nm">{{ zoomEntry.name }}</span>
                 <span class="grade-lg" :style="{ '--gc': gradeOf(zoomEntry).color }">{{ zoomEntry.grade }}</span>
                 <span class="brief">{{ briefOf(zoomEntry) }}</span>
@@ -301,40 +345,16 @@ watch(() => props.state, () => {
         </div>
 
         <!-- 详情页（推入） -->
-        <div class="tj-detail" :class="{ open: !!detail }">
+        <div v-if="detail" class="tj-detail" :class="{ open: detailOpen }" @pointerdown="panelPointerDown($event, closeDetail)" @pointermove="panelPointerMove" @pointerup="panelPointerEnd" @pointercancel="panelPointerEnd">
           <template v-if="detail">
             <div class="tj-panel-head">
-              <button type="button" class="backbtn" aria-label="返回图鉴" @click="detail = null">‹</button>
+              <button type="button" class="backbtn" aria-label="返回图鉴" @click="closeDetail">‹</button>
               <div class="tj-panel-title">{{ detail.name }}</div>
               <div class="tj-panel-spacer"></div>
             </div>
             <div class="tj-detail-scroll">
-              <div class="flip" :class="{ on: flipped }" role="button" tabindex="0" aria-label="条目卡"
-                @click="flipped = !flipped" @keydown.enter="flipped = !flipped">
-                <div class="flip-inner">
-                  <div class="face front">
-                    <div class="pc-art" :class="{ 'has-image': !!detail.image }" aria-hidden="true">
-                      <img v-if="detail.image" class="pc-img" :src="detail.image" alt="">
-                      <component v-else :is="iconOf(detail.kind)" class="pc-placeholder" />
-                      <span class="face-kicker">{{ detail.kind }}</span>
-                    </div>
-                    <div class="face-body">
-                      <div class="face-name-row">
-                        <span class="face-seal" aria-hidden="true">{{ detail.name.slice(0, 1) }}</span>
-                        <span class="face-name">{{ detail.name }}</span>
-                        <span class="grade-lg" :style="{ '--gc': gradeOf(detail).color }">{{ detail.grade }}</span>
-                      </div>
-                      <p class="face-brief">{{ brief }}</p>
-                      <span class="face-hint">轻按展卷</span>
-                    </div>
-                  </div>
-                  <div class="face back">
-                    <div class="face-kicker back-kicker">卷末 · 记述</div>
-                    <p class="desc">{{ detail.desc }}</p>
-                    <span class="face-hint">再按合卷</span>
-                  </div>
-                </div>
-              </div>
+              <p v-if="detail.grade && !personDetail" class="entry-grade">{{ detail.grade }}</p>
+              <p class="entry-description">{{ detail.desc }}</p>
               <div class="dcat">{{ detail.kind }}<template v-if="detail.aliases?.length"> · 别名 {{ detail.aliases.join(' · ') }}</template></div>
               <div v-if="detail.stats?.length" class="dstats">
                 <div v-for="[k, v] in detail.stats" :key="k" class="dstat-row">
@@ -345,7 +365,7 @@ watch(() => props.state, () => {
               <p v-if="detail.quote" class="dquote">{{ detail.quote }}</p>
               <p v-if="detail.note" class="dnote">{{ detail.note }}</p>
               <div v-if="personDetail" class="tj-person-record">
-                <section>
+                <section v-if="detail.grade || detail.tags?.length">
                   <h3>品阶</h3>
                   <p>{{ detail.grade }}</p>
                   <p v-if="personDetail.grade?.desc" class="record-meta">{{ personDetail.grade.desc }}</p>
@@ -365,13 +385,13 @@ watch(() => props.state, () => {
                   </ul>
                 </section>
                 <section v-if="personDetail.events.length">
-                  <h3>剧情事件</h3>
-                  <ul>
-                    <li v-for="event in personDetail.events" :key="event.id">
+                  <h3>剧情事件 · {{ personDetail.events.length }}</h3>
+                  <AdaptiveList :rows="personDetail.events" name="事件" :text="r => r.summary" :identity="r => String(r.id)" v-slot="{row:event}">
+                    <div class="catalog-event">
                       <p class="record-meta">{{ chapterRangeLabel(event.interrupted ? undefined : chapterTurns.get(event.turn)) }} · {{ EV_KIND_LABELS[event.kind] || event.kind }}</p>
                       <p>{{ event.summary }}</p>
-                    </li>
-                  </ul>
+                    </div>
+                  </AdaptiveList>
                 </section>
                 <section v-if="personDetail.statuses.length">
                   <h3>关联状态</h3>
@@ -411,17 +431,25 @@ watch(() => props.state, () => {
           </template>
         </div>
       </div>
+      <div v-if="!detail && !showGallery" class="tujian-search pb-bottom-search">
+        <label class="more-search tj-search">
+          <Search class="more-search-icon" aria-hidden="true" />
+          <input v-model="query" type="search" placeholder="搜索名称或别名" aria-label="搜索图鉴" />
+        </label>
+        <span class="tj-search-hint" aria-hidden="true">{{ picked.length }} 项</span>
+      </div>
+
     </template>
     <div v-else class="tj-empty">
-      <span class="empty-seal" aria-hidden="true">录</span>
-      <p class="empty-title">图鉴尚空</p>
-      <p class="empty-hint">遇见的人物、地方与旧物，都会在此留下一笔。</p>
-      <p class="empty-hint">续写入卷后，来处自会显影。</p>
+      <p class="empty-title">暂无条目</p>
+      <p class="empty-hint">首次登场的人物、物件与地点会收录到这里。</p>
     </div>
   </div>
 </template>
 
 <style scoped>
+@layer components {
+
 .tj-board { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .tj-body { position: relative; flex: 1; min-height: 0; }
 .tj-scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 0 var(--sp-6); }
@@ -434,11 +462,11 @@ watch(() => props.state, () => {
   border-bottom: 1px solid rgba(var(--line-rgb), .7); font: inherit; text-align: left;
 }
 .ghead .gl { display: flex; align-items: baseline; gap: 8px; }
-.ghead .gname { font-size: 13px; letter-spacing: .25em; color: var(--ink); font-weight: 600; }
-.ghead .gcount { font-size: 10px; color: var(--muted); letter-spacing: .15em; }
-.ghead .chev { font-size: 11px; color: var(--muted); transition: transform var(--dur-menu) var(--ease-out); }
+.ghead .gname { font-size: var(--t-sub); letter-spacing: .08em; color: var(--ink); font-weight: 600; }
+.ghead .gcount { font-size: var(--t-mini); color: var(--muted); letter-spacing: .08em; }
+.ghead .chev { font-size: var(--t-mini); color: var(--muted); transition: transform var(--dur-menu) var(--ease-out); }
 .tj-group.closed .chev { transform: rotate(-90deg); }
-.gbody { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-modal) var(--ease-out); }
+.gbody { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms var(--ease-out); }
 .tj-group:not(.closed) .gbody { grid-template-rows: 1fr; }
 .gbody > .ginner { overflow: hidden; min-height: 0; }
 
@@ -455,23 +483,23 @@ watch(() => props.state, () => {
   color: var(--ink); background: rgba(var(--ink-rgb), .06);
 }
 .it { flex: 1; min-width: 0; }
-.it .n { display: block; font-size: 14px; color: var(--ink); letter-spacing: .1em; line-height: 1.4; }
+.it .n { display: block; font-size: 14px; color: var(--ink); letter-spacing: .08em; line-height: 1.4; }
 .it .m {
-  display: block; font-size: 10.5px; color: var(--muted); letter-spacing: .1em; line-height: 1.5;
+  display: block; font-size: var(--t-mini); color: var(--muted); letter-spacing: .08em; line-height: 1.5;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .grade {
-  font-size: 9.5px; letter-spacing: .12em; border-radius: 3px; padding: 1px 6px; flex-shrink: 0; white-space: nowrap;
+  font-size: var(--t-mini); letter-spacing: .08em; border-radius: 3px; padding: 1px 6px; flex-shrink: 0; white-space: nowrap;
   color: var(--gc, var(--muted)); border: 1px solid var(--gc, var(--muted));
   background: color-mix(in srgb, var(--gc, var(--muted)) 8%, transparent);
 }
-.item .go { font-size: 11px; color: var(--muted); }
+.item .go { font-size: var(--t-mini); color: var(--muted); }
 
 /* 人物两个小栏目 */
 .seg { display: flex; gap: 8px; padding: 10px 0 4px; }
 .segbtn {
   flex: 1; border: 1px solid rgba(var(--line-rgb), .9); border-radius: 16px; background: transparent;
-  padding: 6px 0; font: 12px/1.6 inherit; letter-spacing: .18em; color: var(--muted); cursor: pointer; transition: transform var(--dur-press) var(--ease-out);
+  padding: 6px 0; font: 12px/1.6 inherit; letter-spacing: .08em; color: var(--muted); cursor: pointer; transition: transform var(--dur-press) var(--ease-out);
 }
 .segbtn.on { color: var(--red-text); border-color: rgba(var(--red-rgb), .55); background: rgba(var(--red-rgb), .07); }
 
@@ -519,48 +547,52 @@ watch(() => props.state, () => {
 /* 放大切换层 */
 .zoomlayer {
   position: absolute; inset: 0; z-index: 6; background: rgba(var(--paper-rgb), .97);
-  display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 200ms var(--ease-out), visibility 0s linear 200ms;
 }
-.zoomlayer.open { display: flex; }
+.zoomlayer.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 200ms var(--ease-out), visibility 0s; }
 .zoom-card {
   position: relative; width: 220px; max-width: calc(100% - 100px); max-height: calc(100% - 52px);
   overflow-y: auto; scrollbar-width: none;
-  box-shadow: var(--sh-4); animation: zslideL var(--dur-menu) var(--ease-out);
+  box-shadow: var(--sh-4); transform: translateX(26px) scale(.95); opacity: 0; transition: transform var(--dur-menu) var(--ease-out), opacity var(--dur-menu) var(--ease-out);
 }
-@keyframes zslideL { from { transform: translateX(26px) scale(.95); opacity: 0; } to { transform: none; opacity: 1; } }
-.zoom-card .pc-nm { font-size: 16px; }
+.zoomlayer.open .zoom-card { transform: none; opacity: 1; }
+.zoom-card .pc-nm { font-size: var(--t-reading); }
 .zoom-card .pc-caption { height: 132px; }
 .grade-lg {
-  font-size: 10.5px; letter-spacing: .15em; border-radius: 3px; padding: 1px 8px;
+  font-size: var(--t-mini); letter-spacing: .08em; border-radius: 3px; padding: 1px 8px;
   color: var(--gc, var(--muted)); border: 1px solid var(--gc, var(--muted));
   background: color-mix(in srgb, var(--gc, var(--muted)) 8%, transparent);
 }
-.brief { font-size: 11px; line-height: 1.75; color: var(--text-2); }
+.brief { font-size: var(--t-mini); line-height: 1.75; color: var(--text-2); }
 .zbtn {
   position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 50%;
   border: 1px solid rgba(var(--line-rgb), .9); background: rgba(var(--paper-rgb), .92);
-  font-size: 17px; color: var(--ink); cursor: pointer; z-index: 2; transition: transform var(--dur-press) var(--ease-out);
+  font-size: var(--t-head); color: var(--ink); cursor: pointer; z-index: 2; transition: transform var(--dur-press) var(--ease-out);
 }
 .zbtn.prev { left: 12px; }
 .zbtn.next { right: 12px; }
 .zclose {
   position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; border-radius: 50%;
-  border: 1px solid rgba(var(--line-rgb), .9); background: transparent; font-size: 13px; color: var(--muted); cursor: pointer; transition: transform var(--dur-press) var(--ease-out);
+  border: 1px solid rgba(var(--line-rgb), .9); background: transparent; font-size: var(--t-sub); color: var(--muted); cursor: pointer; transition: transform var(--dur-press) var(--ease-out);
 }
-.zhint { font-size: 10px; letter-spacing: .18em; color: var(--muted); }
+.zhint { font-size: var(--t-mini); letter-spacing: .08em; color: var(--muted); }
 
 /* 推入面板（陈列页 / 详情页）共用 */
 .tj-gallery, .tj-detail {
   position: absolute; inset: 0; z-index: 4; background: var(--paper);
   display: flex; flex-direction: column;
-  transform: translateX(100%); transition: transform var(--dur-modal) var(--ease-out); visibility: hidden;
+  transform: translateX(100%); transition: transform 300ms var(--ease-out), visibility 0s linear 300ms; visibility: hidden;
 }
-.tj-gallery.open, .tj-detail.open { transform: translateX(0); visibility: visible; }
+.tj-gallery.open, .tj-detail.open { transform: translateX(0); visibility: visible; transition: transform 300ms var(--ease-out), visibility 0s; }
+@starting-style { .tj-gallery.open, .tj-detail.open { transform: translateX(100%); } }
+.tj-gallery, .tj-detail { touch-action: pan-y; }
 .tj-panel-head {
   flex: none; display: flex; align-items: center; justify-content: space-between;
   padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--grey-1);
 }
-.tj-panel-title { font-size: var(--fs-14); letter-spacing: .2em; color: var(--grey-9); }
+.tj-panel-title { font-size: var(--fs-14); letter-spacing: .08em; color: var(--grey-9); }
 .tj-panel-spacer { width: 44px; }
 .backbtn {
   width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
@@ -577,7 +609,7 @@ watch(() => props.state, () => {
 }
 .flip-inner {
   position: relative; width: 100%; min-height: 372px;
-  transform-style: preserve-3d; transition: transform var(--dur-modal) var(--ease-out);
+  transform-style: preserve-3d; transition: transform 300ms var(--ease-out);
 }
 .flip.on .flip-inner { transform: rotateY(180deg); }
 .face {
@@ -595,7 +627,7 @@ watch(() => props.state, () => {
 .face-kicker {
   position: absolute; top: 12px; left: 12px; z-index: 2;
   padding: 2px 9px; border-radius: 3px;
-  font: 10px/1.6 var(--sans, ui-sans-serif); letter-spacing: .2em;
+  font: 11px/1.6 var(--sans, ui-sans-serif); letter-spacing: .08em;
   color: var(--accent); background: color-mix(in srgb, var(--surface) 82%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
 }
@@ -624,22 +656,22 @@ watch(() => props.state, () => {
 }
 .face-hint {
   margin-top: auto; align-self: center;
-  font: 10px/1 var(--sans, ui-sans-serif); letter-spacing: .24em;
+  font: 11px/1 var(--sans, ui-sans-serif); letter-spacing: .08em;
   color: color-mix(in srgb, var(--muted) 76%, transparent);
 }
 .face .desc {
   flex: 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere;
-  margin: 0; font: 12.5px/1.95 var(--serif, "Noto Serif SC", serif); letter-spacing: .04em;
+  margin: 0; font: 13px/1.95 var(--serif, "Noto Serif SC", serif); letter-spacing: .04em;
   color: var(--ink); text-align: justify; text-indent: 2em;
 }
 .tip-hint { display: none; }
-.dcat { margin-top: 14px; font-size: 10.5px; letter-spacing: .2em; color: var(--muted); text-align: center; }
+.dcat { margin-top: 14px; font-size: var(--t-mini); letter-spacing: .08em; color: var(--muted); text-align: center; }
 .dstats { margin-top: 14px; border-top: .5px solid rgba(var(--line-rgb), .8); padding-top: 8px; }
 .dstat-row { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-14); line-height: 2; }
 .dstat-row .dk { color: var(--grey-7); letter-spacing: .06em; }
 .dstat-row .dv { color: var(--grey-9); font-variant-numeric: tabular-nums; text-align: right; }
-.dquote { margin: 12px 0 0; font: 13px/1.7 "Noto Serif SC", serif; color: var(--text-2); letter-spacing: .1em; text-align: center; }
-.dnote { margin: 8px 0 0; font-size: 11px; color: var(--muted); text-align: center; }
+.dquote { margin: 12px 0 0; font: 13px/1.7 "Noto Serif SC", serif; color: var(--text-2); letter-spacing: .08em; text-align: center; }
+.dnote { margin: 8px 0 0; font-size: var(--t-mini); color: var(--muted); text-align: center; }
 .tj-person-record { margin: var(--sp-4) auto 0; max-width: 36rem; color: var(--grey-9); overflow-wrap: anywhere; }
 .tj-person-record section { border-top: 1px solid var(--grey-1); padding: var(--sp-3) var(--sp-1); }
 .tj-person-record h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-14); font-weight: 600; }
@@ -655,19 +687,19 @@ watch(() => props.state, () => {
 
 /* ===== 图鉴 · 收录页（卡片网格） ===== */
 .tj-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); padding: calc(var(--sp-4) + var(--safe-top)) var(--sp-1) 0; }
-.tj-title { margin: 0; font: 400 var(--fs-20)/1.3 var(--serif, "Noto Serif SC", serif); letter-spacing: .16em; color: var(--grey-9); }
+.tj-title { margin: 0; font: 400 var(--fs-20)/1.3 var(--serif, "Noto Serif SC", serif); letter-spacing: .08em; color: var(--grey-9); }
 .tj-head-actions { display: flex; align-items: center; gap: var(--sp-2); }
-.tj-ghost { display: inline-flex; align-items: center; gap: var(--sp-1); height: 44px; padding: 0 var(--sp-3); border-radius: 4px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); background: transparent; font: var(--fs-12)/1 var(--sans, ui-sans-serif); letter-spacing: .1em; color: var(--grey-7); cursor: pointer; transition: color .16s ease, border-color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out); }
+.tj-ghost { display: inline-flex; align-items: center; gap: var(--sp-1); height: 44px; padding: 0 var(--sp-3); border-radius: 4px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); background: transparent; font: var(--fs-12)/1 var(--sans, ui-sans-serif); letter-spacing: .08em; color: var(--grey-7); cursor: pointer; transition: color .16s ease, border-color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out); }
 .tj-ghost svg { width: 14px; height: 14px; stroke-width: 1.6; }
 .tj-ghost:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 42%, transparent); }
 .tj-ghost.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 48%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 
 .tujian-search { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-1) 0; }
 .tj-search { flex: 1; min-width: 0; }
-.tj-search-hint { flex: none; font: var(--fs-12)/1 var(--sans, ui-sans-serif); letter-spacing: .12em; color: color-mix(in srgb, var(--muted) 62%, transparent); }
+.tj-search-hint { flex: none; font: var(--fs-12)/1 var(--sans, ui-sans-serif); letter-spacing: .08em; color: color-mix(in srgb, var(--muted) 62%, transparent); }
 
 .tj-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-3) var(--sp-1) 0; }
-.tj-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: 44px; padding: 0 var(--sp-3); border: 1px solid transparent; border-radius: 4px; background: transparent; font: var(--fs-14)/1 var(--sans, ui-sans-serif); letter-spacing: .1em; color: var(--grey-7); cursor: pointer; transition: color .16s ease, background-color .16s ease, border-color .16s ease, transform var(--dur-press) var(--ease-out); }
+.tj-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: 44px; padding: 0 var(--sp-3); border: 1px solid transparent; border-radius: 4px; background: transparent; font: var(--fs-14)/1 var(--sans, ui-sans-serif); letter-spacing: .08em; color: var(--grey-7); cursor: pointer; transition: color .16s ease, background-color .16s ease, border-color .16s ease, transform var(--dur-press) var(--ease-out); }
 .tj-chip-num { font: var(--fs-12)/1 var(--num, ui-monospace); letter-spacing: .04em; color: color-mix(in srgb, var(--muted) 70%, transparent); }
 .tj-chip:hover { color: var(--grey-9); background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .tj-chip.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
@@ -678,16 +710,16 @@ watch(() => props.state, () => {
 .tj-card {
   display: flex; flex-direction: column; min-width: 0; overflow: hidden; cursor: pointer;
   border: 1px solid color-mix(in srgb, var(--line) 72%, transparent); border-radius: 8px;
-  background: var(--surface); transition: transform var(--dur-pop) var(--ease-out), box-shadow var(--dur-pop) var(--ease-out), border-color var(--dur-pop) var(--ease-out), background-color var(--dur-pop) var(--ease-out);
+  background: var(--surface); transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out), border-color 220ms var(--ease-out), background-color 220ms var(--ease-out);
 }
-.tj-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: var(--sh-4); }
+@media (hover:hover) and (pointer:fine){ .tj-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: var(--sh-4); } }
 .tj-card.archived { opacity: .62; }
 .tj-art { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; background: linear-gradient(160deg, var(--paper) 0%, color-mix(in srgb, var(--paper) 62%, var(--surface)) 100%); }
 .tj-glyph { font: 400 var(--fs-24)/1 var(--serif, "Noto Serif SC", serif); letter-spacing: 0; color: var(--grey-2); user-select: none; transform: translateY(-2px); }
 .tj-art.has-image .tj-glyph, .tj-art.has-image .tj-index { display: none; }
 .tj-art.has-image .tj-plate { border-color: color-mix(in srgb, var(--surface) 40%, transparent); }
 .tj-plate { position: absolute; inset: 10px; border: 1px solid color-mix(in srgb, var(--line) 54%, transparent); border-radius: 3px; pointer-events: none; }
-.tj-index { position: absolute; top: 15px; left: 16px; font: var(--fs-12)/1 var(--num, ui-monospace); letter-spacing: .1em; color: color-mix(in srgb, var(--muted) 66%, transparent); }
+.tj-index { position: absolute; top: 15px; left: 16px; font: var(--fs-12)/1 var(--num, ui-monospace); letter-spacing: .08em; color: color-mix(in srgb, var(--muted) 66%, transparent); }
 .tj-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .tj-art.has-image .tj-icon { display: none; }
 .tj-wash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 90% at 50% 0%, rgba(var(--paper-rgb), .34) 0%, rgba(var(--paper-rgb), .06) 46%, transparent 74%); }
@@ -697,34 +729,41 @@ watch(() => props.state, () => {
 .tj-seal { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border: 1px solid color-mix(in srgb, var(--accent) 62%, transparent); border-radius: 2px; }
 .tj-seal i { display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent); border-radius: 1px; font: normal var(--fs-12)/1 var(--serif, "Noto Serif SC", serif); color: var(--accent); }
 .tj-name { margin: 0; min-width: 0; font: 400 var(--fs-16)/1.4 var(--serif, "Noto Serif SC", serif); letter-spacing: .06em; color: var(--grey-9); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tj-meta { margin: 0; display: flex; align-items: baseline; gap: var(--sp-1); font-size: var(--fs-12); letter-spacing: .1em; color: color-mix(in srgb, var(--muted) 90%, transparent); }
+.tj-meta { margin: 0; display: flex; align-items: baseline; gap: var(--sp-1); font-size: var(--fs-12); letter-spacing: .08em; color: color-mix(in srgb, var(--muted) 90%, transparent); }
 .tj-meta .tj-dot { opacity: .6; }
 .tj-desc {
   margin: 0; font-size: var(--fs-12); line-height: 1.75; letter-spacing: .04em; color: color-mix(in srgb, var(--muted) 92%, transparent);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .tj-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent); }
-.tj-more { font-size: var(--fs-12); letter-spacing: .14em; color: color-mix(in srgb, var(--ink) 82%, transparent); }
-.tj-arrow { width: 14px; height: 14px; stroke-width: 1.6; color: color-mix(in srgb, var(--muted) 80%, transparent); transition: transform var(--dur-pop) var(--ease-out), color var(--dur-pop) var(--ease-out); }
-.tj-card:hover .tj-arrow { transform: translateX(3px); color: var(--accent); }
+.tj-more { font-size: var(--fs-12); letter-spacing: .08em; color: color-mix(in srgb, var(--ink) 82%, transparent); }
+.tj-arrow { width: 14px; height: 14px; stroke-width: 1.6; color: color-mix(in srgb, var(--muted) 80%, transparent); transition: transform 220ms var(--ease-out), color 220ms var(--ease-out); }
+@media (hover:hover) and (pointer:fine){ .tj-card:hover .tj-arrow { transform: translateX(3px); color: var(--accent); } }
 .tj-none { padding: var(--sp-8) 0 var(--sp-2); text-align: center; }
-.tj-none-title { margin: 0; font: 400 var(--fs-14)/1.5 var(--serif, "Noto Serif SC", serif); letter-spacing: .18em; color: color-mix(in srgb, var(--ink) 82%, transparent); }
-.tj-none-hint { margin: var(--sp-1) 0 0; font-size: var(--fs-12); letter-spacing: .1em; color: color-mix(in srgb, var(--muted) 82%, transparent); }
-.tj-footnote { margin: var(--sp-6) 0 0; padding: var(--sp-3) var(--sp-1) 0; border-top: 1px solid color-mix(in srgb, var(--line) 52%, transparent); text-align: center; font: var(--fs-12)/1.6 var(--sans, ui-sans-serif); letter-spacing: .16em; color: color-mix(in srgb, var(--muted) 72%, transparent); }
+.tj-none-title { margin: 0; font: 400 var(--fs-14)/1.5 var(--serif, "Noto Serif SC", serif); letter-spacing: .08em; color: color-mix(in srgb, var(--ink) 82%, transparent); }
+.tj-none-hint { margin: var(--sp-1) 0 0; font-size: var(--fs-12); letter-spacing: .08em; color: color-mix(in srgb, var(--muted) 82%, transparent); }
+.tj-footnote { margin: var(--sp-6) 0 0; padding: var(--sp-3) var(--sp-1) 0; border-top: 1px solid color-mix(in srgb, var(--line) 52%, transparent); text-align: center; font: var(--fs-12)/1.6 var(--sans, ui-sans-serif); letter-spacing: .08em; color: color-mix(in srgb, var(--muted) 72%, transparent); }
 
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .tj-head { padding-top: calc(var(--sp-6) + var(--safe-top)); }
   .tj-title { font-size: var(--fs-24); }
+  /* 桌面宽列：搜索不拉满整列，提示紧邻；人物陈列同步多列 */
+  .tujian-search { max-width: 640px; }
+  .card-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-4); }
   .tj-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); padding-top: var(--sp-4); }
   .tj-copy { padding: var(--sp-4) var(--sp-4) var(--sp-3); gap: var(--sp-2); }
   .tj-name { font-size: var(--fs-16); }
+}
+@media (min-width: 1536px) {
+  .tj-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .card-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (max-width: 380px) {
   .tj-grid { grid-template-columns: minmax(0, 1fr); }
   .tj-search-hint { display: none; }
 }
 
-@media (max-width: 899px) {
+@media (max-width: 1023px) {
   .tj-search-hint { display: none; }
   /* 分类标签：横向单行滚动，不折行 */
   .tj-chips {
@@ -754,5 +793,7 @@ watch(() => props.state, () => {
   .zoom-card { animation: none; }
   .flip-inner, .tj-gallery, .tj-detail, .gbody, .ghead .chev, .tj-card, .tj-ghost, .tj-chip, .ghead, .segbtn, .zbtn, .zclose, .backbtn, .pcard { transition: none; }
   .tj-ghost:active, .tj-chip:active, .tj-card:active, .ghead:active, .segbtn:active, .zbtn:active, .zclose:active, .backbtn:active, .pcard:active { transform: none; }
+}
+
 }
 </style>

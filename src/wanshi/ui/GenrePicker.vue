@@ -1,101 +1,111 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
-import { GENRES, genreGroups, type GenreId } from '../text/genres';
-import { MECHANISM_ORDER, MECHANISMS, type MechanismId } from '../text/mechanisms';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { activateModal } from './modalLifecycle'
+import { ArrowLeft, ChevronRight, Search, X } from './icons'
+import { GENRES, genreGroups, type GenreId } from '../text/genres'
+import { MECHANISM_ORDER, MECHANISMS, type MechanismId } from '../text/mechanisms'
 
-const query = ref('');
-const groups = computed(() => genreGroups(query.value));
-// 玩法（机制，可选）：世界和玩法分开选。玩法是故事在世界里怎么走的结构，
-// 不是世界本身；不选就是在那个世界里按正常路子走。
-const mechanism = ref<MechanismId | undefined>(undefined);
-const selectedGenre = ref<GenreId>();
-const mechanismOpen = ref(false);
-const mechanismLabel = computed(() => mechanism.value ? MECHANISMS[mechanism.value].label : '不用玩法');
-let pointerStart: { id: number; x: number; y: number } | undefined;
-let suppressClick = false;
-function onPointerDown(event: PointerEvent) {
-  pointerStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  suppressClick = false;
-}
-function onPointerUp(event: PointerEvent) {
-  if (pointerStart?.id === event.pointerId) {
-    suppressClick = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 8;
-    pointerStart = undefined;
-  }
-}
-function onPointerCancel() {
-  pointerStart = undefined;
-  suppressClick = true;
-}
-function selectGenre(event: MouseEvent, id: GenreId) {
-  if (event.detail !== 0 && suppressClick) { suppressClick = false; return; }
-  selectedGenre.value = id;
-}
-function chooseMechanism(id: MechanismId | undefined) {
-  mechanism.value = id;
-  mechanismOpen.value = false;
-}
-
-const props = defineProps<{ open: boolean }>();
-const emit = defineEmits<{ choose: [GenreId, MechanismId | undefined]; cancel: [] }>();
-const dialog = ref<HTMLDialogElement>();
+const props = defineProps<{open:boolean;initialQuery:string;initialGenre:string}>()
+const emit = defineEmits<{ choose:[GenreId, MechanismId | undefined]; cancel:[] }>()
+const query = ref('')
+const selected = ref('')
+const mechanism = ref<MechanismId>()
+const groups = computed(() => genreGroups(query.value))
+const genre = computed(() => GENRES[selected.value])
+const dialog = ref<HTMLDialogElement>()
+const heading = ref<HTMLElement>()
+const list = ref<HTMLElement>()
+let previousScroll = 0
+let closeModal: (() => void) | undefined
 watch(() => props.open, async open => {
-  await nextTick();
-  if (!dialog.value || props.open !== open) return;
-  if (open && !dialog.value.open) dialog.value.showModal();
-  if (!open && dialog.value.open) dialog.value.close();
-});
+  if (!open) { closeModal?.(); closeModal = undefined; if (dialog.value?.open) dialog.value.close(); return }
+  previousScroll = 0
+  query.value = props.initialQuery
+  selected.value = props.initialGenre
+  mechanism.value = undefined
+  await nextTick()
+  // immediate：chunk 慢时组件挂载时 open 已是 true，只等变化会永远不 showModal（空白卡死）。
+  if (props.open && dialog.value && !dialog.value.open) {
+    closeModal = activateModal(dialog.value)
+    heading.value?.focus()
+    if (list.value) list.value.scrollTop = 0
+  }
+}, { immediate: true })
+watch([() => props.open, selected, mechanism], ([open, id]) => {
+  window.dispatchEvent(new CustomEvent('zz:seed-cue', { detail: { open, id } }))
+}, { flush: 'post', immediate: true })
+onBeforeUnmount(() => { closeModal?.(); closeModal = undefined })
+async function select(id:string) {
+  if (id) previousScroll = list.value?.scrollTop ?? 0
+  selected.value = id
+  await nextTick()
+  if (list.value) list.value.scrollTop = id ? 0 : previousScroll
+  heading.value?.focus()
+}
 </script>
 
 <template>
-  <dialog ref="dialog" class="genre-picker" aria-labelledby="genre-title" @cancel.prevent="emit('cancel')">
-    <h2 id="genre-title">这一世，走哪条路？</h2>
-    <input v-model="query" type="search" class="form-input" aria-label="搜索题材或别名" placeholder="搜索题材或别名" />
-    <p v-if="!groups.length" role="status">没有找到题材。</p>
-    <details v-for="group in groups" :key="group.label" :open="!!query.trim() || groups.length <= 4">
-      <summary>{{ group.label }} · {{ group.genres.length }}</summary>
-      <button v-for="(genre, index) in group.genres" :key="genre.id" :data-genre="genre.id" type="button" class="genre-option" :style="{ '--i': Math.min(index, 8) }" :class="{ 'is-selected': selectedGenre === genre.id }" :aria-pressed="selectedGenre === genre.id" @pointerdown="onPointerDown" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @click="selectGenre($event, genre.id)">
-        <strong>{{ genre.label }}</strong>
-        <span>{{ genre.tradeoff }}</span>
-      </button>
-    </details>
-    <button type="button" class="mechanism-toggle" :aria-expanded="mechanismOpen" @click="mechanismOpen = !mechanismOpen">玩法：{{ mechanismLabel }} ›</button>
-    <fieldset v-if="mechanismOpen" class="mechanism-picker">
-      <legend>玩法（可选，故事在世界里怎么走）</legend>
-      <label class="mechanism-option">
-        <span class="mechanism-radio"><input v-model="mechanism" :value="undefined" type="radio" name="mechanism" @change="chooseMechanism(undefined)" /></span>
-        <span><strong>不用玩法</strong>在世界里按正常路子走</span>
-      </label>
-      <label v-for="id in MECHANISM_ORDER" :key="id" class="mechanism-option">
-        <span class="mechanism-radio"><input v-model="mechanism" :value="id" type="radio" name="mechanism" @change="chooseMechanism(id)" /></span>
-        <span><strong>{{ MECHANISMS[id].label }}</strong>{{ MECHANISMS[id].description }}</span>
-      </label>
-    </fieldset>
-    <div class="genre-confirm-bar">
-      <button type="button" class="genre-confirm" :disabled="!selectedGenre" @click="selectedGenre && emit('choose', selectedGenre, mechanism)">{{ selectedGenre ? `入世 · ${GENRES[selectedGenre]?.label} · ${mechanismLabel}` : '入世' }}</button>
+  <dialog ref="dialog" class="catalog-dialog" aria-labelledby="catalog-heading" @cancel.prevent="emit('cancel')">
+    <header>
+      <button v-if="genre" aria-label="返回全部题材" @click="select('')"><ArrowLeft/></button>
+      <h2 id="catalog-heading" ref="heading" tabindex="-1">{{ genre ? genre.label : '选择题材' }}</h2>
+      <button aria-label="关闭" @click="emit('cancel')"><X/></button>
+    </header>
+    <label v-if="!genre"><Search/><input type="search" placeholder="搜索题材或别名" aria-label="搜索题材或别名" v-model="query"></label>
+    <div ref="list" class="results">
+      <template v-if="genre">
+        <h3 class="genre-context">{{genre.category}}</h3>
+        <h3>叙事方式</h3>
+        <button class="row" :aria-pressed="!mechanism" @click="mechanism = undefined"><i/>自然发展</button>
+        <button v-for="id in MECHANISM_ORDER" class="row" :key="id" :aria-pressed="mechanism === id" @click="mechanism = id">
+          <i/><span>{{ MECHANISMS[id].label }}<small>{{ MECHANISMS[id].description }}</small></span>
+        </button>
+      </template>
+      <template v-else>
+        <p v-if="!groups.length" role="status">没找到相关题材，试试更短的关键词。</p>
+        <section class="genre-group" v-for="group in groups" :key="group.label">
+          <h3>{{ group.label }}</h3>
+          <button class="row" v-for="item in group.genres" :key="item.id" :data-genre="item.id" @click="select(item.id)">
+            {{ item.label }}<ChevronRight/>
+          </button>
+        </section>
+      </template>
     </div>
-    <button type="button" class="genre-cancel" @click="emit('cancel')">返回山门</button>
+    <footer v-if="genre"><button @click="emit('choose', selected, mechanism)">开始</button></footer>
   </dialog>
 </template>
-
 <style scoped>
-.genre-picker { width: min(90vw, 460px); max-height: 90vh; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--radius-24); color: var(--ink); background: var(--surface); }
-.genre-picker::backdrop { background: rgba(var(--shade-rgb), .65); }
-h2 { margin: 0 0 var(--sp-4); font-size: 1.1rem; }
-.genre-option { display: block; width: 100%; min-height: 44px; margin: 8px 0; padding: 12px; text-align: start; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; }
-.genre-option:hover, .genre-option:focus-visible { border-color: var(--accent); }
-.genre-option.is-selected{ border-color:#95372D; background:color-mix(in srgb,#95372D 6%,#fff); }
-.genre-option span { display: block; margin-top: 4px; color: var(--muted); }
-.mechanism-toggle { display: block; width: 100%; min-height: 44px; margin-top: 12px; padding: 0; text-align: start; color: var(--ink); background: transparent; cursor: pointer; }
-.genre-confirm-bar{ position:sticky; bottom:0; padding:12px 0 calc(12px + env(safe-area-inset-bottom)); background:linear-gradient(to top,var(--surface) 70%,transparent); }
-.genre-confirm { width: 100%; min-height: 44px; border-radius: 8px; background: #95372D; color: #fff; cursor: pointer; }
-.genre-confirm:disabled { opacity: .5; cursor: not-allowed; }
-.mechanism-picker { margin: 12px 0 4px; padding: 0; border: 0; }
-.mechanism-picker legend { margin-bottom: 4px; color: var(--muted); font-size: 0.9rem; }
-.mechanism-option { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; cursor: pointer; }
-.mechanism-option .mechanism-radio { display: grid; place-items: center; flex: none; width: var(--size-24); height: var(--size-24); margin-top: calc((1lh - var(--size-24)) / 2); }
-.mechanism-option input { width: var(--size-16); height: var(--size-16); margin: 0; accent-color: var(--accent); }
-.mechanism-option span { display: block; }
-.mechanism-option strong { margin-right: 8px; }
-.genre-cancel { margin-top: 8px; min-height: 44px; background: transparent; color: var(--ink); cursor: pointer; }
+.catalog-dialog{border:none;padding:0;opacity:0;transform:translateY(18px) scale(.985);transition:opacity 220ms var(--ease-out),transform 300ms var(--ease-drawer),display 300ms allow-discrete,overlay 300ms allow-discrete} .catalog-dialog[open]{opacity:1;transform:none} @starting-style{.catalog-dialog[open]{opacity:0;transform:translateY(18px) scale(.985)}} @media(prefers-reduced-motion:reduce){.catalog-dialog{transition:none}} .catalog-dialog{width:min(470px,94vw);max-width:none;height:min(680px,88dvh);max-height:none;background:white;color:#1c1c1e;border-radius:24px;box-shadow:0 12px 70px #1112;overflow:hidden;margin:auto}
+.catalog-dialog[open]{display:flex;flex-direction:column}
+.catalog-dialog::backdrop{background:#12151b55;transition:background-color 220ms var(--ease-out),display 260ms allow-discrete,overlay 260ms allow-discrete} @starting-style{.catalog-dialog[open]::backdrop{background:#12151b00}}
+header,label,button{display:flex;align-items:center;gap:10px}
+button{border:0;background:none;color:inherit;cursor:pointer;font:inherit;text-align:left;min-height:46px;justify-content:center;border-radius:12px}
+button:hover{background:#f3f0e9}
+header{padding:10px 14px;flex:none}
+header button{width:44px;border-radius:50%}
+h2{font:600 19px/1.4 var(--sans);margin:0 auto 0 8px;outline:none}
+svg{width:19px;height:19px;stroke-width:1.8}
+label{background:#efece5;margin:0 20px 8px;padding:0 14px;border-radius:14px;color:#6f6455;flex:none}
+label:focus-within{outline:1px solid #a3967f}
+input{border:0;outline:none;min-width:0;flex:1;background:none;font-size:var(--t-reading);height:44px;color:#181819}
+.results{overflow:auto;padding:0 12px 16px;overscroll-behavior:contain;scrollbar-width:thin}
+h3{font:500 13px/1.5 var(--sans);margin:18px 12px 6px;color:#6a6a70}
+.row{width:100%;justify-content:flex-start;padding:11px 12px;font-size:var(--t-body);line-height:1.55;align-items:flex-start}
+.row svg{margin-left:auto;color:#888;width:16px}
+.row i{flex:none;width:18px;height:18px;margin-top:3px;border-radius:50%;border:1px solid #b3a892}
+.row[aria-pressed=true]{background:#efece5}
+.row[aria-pressed=true] i{border:5px solid #181819}
+small{display:block;color:#716657;margin-top:4px;font-size:var(--t-sub)}
+p{margin:6px 12px 18px;font-size:var(--t-body);line-height:1.75}
+footer{padding:12px 20px max(14px,env(safe-area-inset-bottom));border-top:1px solid #eee}
+footer button{width:100%;background:#19191b;color:white;border-radius:30px;font-weight:550}
+@media(max-width:540px){.catalog-dialog{width:100%;border-radius:22px 22px 0 0;margin:auto auto 0;height:90dvh}}
+ .genre-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:4px 8px;padding:0 6px 10px}
+.genre-group h3{grid-column:1/-1;color:#535f75;margin:16px 4px 6px}
+.genre-group .row{background:#f6f3ec;align-items:center;font-weight:500}
+.genre-group .row:hover{background:#efe9dc}
+.genre-context{margin-top:2px}
+.results .row[aria-pressed=true]{background:#f3eee2}
+.row[aria-pressed=true] i{border-color:#315ce1}
+.catalog-dialog footer button:hover{background:#2a303c}
 </style>

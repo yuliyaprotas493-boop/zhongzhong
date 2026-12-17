@@ -6,13 +6,20 @@
 import { EXTERNAL_PROVIDERS_KEY } from '../text/storageKeys';
 
 export type ExternalCapability = 'search' | 'readLink' | 'tts';
-export type ExternalProviderId = 'none' | 'deepseek' | 'own';
+export type ExternalProviderId = 'none' | 'browser' | 'deepseek' | 'own';
 
 export const EXTERNAL_PROVIDERS: ReadonlyArray<{ id: ExternalProviderId; label: string }> = [
   { id: 'none', label: '未接入' },
+  { id: 'browser', label: '浏览器内置' },
   { id: 'deepseek', label: 'DeepSeek' },
   { id: 'own', label: '自研' },
 ];
+
+/** 各能力可选引擎：浏览器内置只对朗读成立（speechSynthesis），搜索/读链没有这一家。
+ *  默认一律 'none'——TTS 默认关，用户自己选了才开。 */
+export function providersForCapability(capability: ExternalCapability): ReadonlyArray<{ id: ExternalProviderId; label: string }> {
+  return capability === 'tts' ? EXTERNAL_PROVIDERS : EXTERNAL_PROVIDERS.filter(p => p.id !== 'browser');
+}
 
 export interface ExternalProviderChoice { search: ExternalProviderId; readLink: ExternalProviderId; tts: ExternalProviderId; }
 
@@ -22,7 +29,8 @@ export function externalProviderLabel(id: ExternalProviderId): string {
   return EXTERNAL_PROVIDERS.find((p) => p.id === id)?.label ?? '未接入';
 }
 
-function isProviderId(value: unknown): value is ExternalProviderId {
+function isProviderId(value: unknown, capability?: ExternalCapability): value is ExternalProviderId {
+  if (value === 'browser') return capability === 'tts';
   return value === 'none' || value === 'deepseek' || value === 'own';
 }
 
@@ -34,7 +42,7 @@ export function getExternalProviders(): ExternalProviderChoice {
     return {
       search: isProviderId(parsed.search) ? parsed.search : 'none',
       readLink: isProviderId(parsed.readLink) ? parsed.readLink : 'none',
-      tts: isProviderId(parsed.tts) ? parsed.tts : 'none',
+      tts: isProviderId(parsed.tts, 'tts') ? parsed.tts : 'none',
     };
   } catch { return { ...DEFAULT_EXTERNAL_PROVIDERS }; }
 }
@@ -46,7 +54,7 @@ export function setExternalProvider(capability: ExternalCapability, provider: Ex
 }
 
 /** 各家引擎的接线：是否配好、怎么跑。现在两家都没接，run 一律回未接入；接好一家就把它的 run 换成真调用。 */
-const PROVIDER_WIRING: Readonly<Record<Exclude<ExternalProviderId, 'none'>, {
+const PROVIDER_WIRING: Readonly<Record<Exclude<ExternalProviderId, 'none' | 'browser'>, {
   isConfigured: () => boolean;
   search: (query: string) => string;
   readLink: (url: string) => string;
@@ -66,25 +74,25 @@ const PROVIDER_WIRING: Readonly<Record<Exclude<ExternalProviderId, 'none'>, {
 /** 联网搜索是否已开放给主持：选了引擎且那家真的接好了。现在两家都没接，永远 false。 */
 export function isSearchReady(): boolean {
   const choice = getExternalProviders();
-  return choice.search !== 'none' && PROVIDER_WIRING[choice.search].isConfigured();
+  return choice.search !== 'none' && choice.search !== 'browser' && PROVIDER_WIRING[choice.search].isConfigured();
 }
 
 /** 读链接是否已开放给主持：同上。 */
 export function isReadLinkReady(): boolean {
   const choice = getExternalProviders();
-  return choice.readLink !== 'none' && PROVIDER_WIRING[choice.readLink].isConfigured();
+  return choice.readLink !== 'none' && choice.readLink !== 'browser' && PROVIDER_WIRING[choice.readLink].isConfigured();
 }
 
 /** 工具 handler 调的同步入口：没接好就明说未接入，不调网络、不花钱。 */
 export function runWebSearch(query: string): string {
   const choice = getExternalProviders();
-  if (choice.search === 'none') return '联网搜索未接入。接好引擎后自动开放。';
+  if (choice.search === 'none' || choice.search === 'browser') return '联网搜索未接入。接好引擎后自动开放。';
   return PROVIDER_WIRING[choice.search].search(query);
 }
 
 /** 同上，读链接。 */
 export function runReadLink(url: string): string {
   const choice = getExternalProviders();
-  if (choice.readLink === 'none') return '读链接未接入。接好引擎后自动开放。';
+  if (choice.readLink === 'none' || choice.readLink === 'browser') return '读链接未接入。接好引擎后自动开放。';
   return PROVIDER_WIRING[choice.readLink].readLink(url);
 }

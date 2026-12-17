@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Check } from 'lucide-vue-next';
+import { Check } from './icons';
 import type { ApiModel, ApiProfile } from '../core/storage';
 const props = defineProps<{ profile: ApiProfile; entries?: { profile: ApiProfile; model: ApiModel }[] }>();
 const emit = defineEmits<{ select: [model: string]; 'open-settings': [] }>();

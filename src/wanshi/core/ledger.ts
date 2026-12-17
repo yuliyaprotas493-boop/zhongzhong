@@ -3,7 +3,7 @@
 // 货币不写死：主币是 AI 经 [货币] 声明的首个货币条目，未声明时为题材首币种，题材也无币种时为空。
 import type { GameState, LedgerEntry, LedgerKind, PendingLedgerEntry } from '../types';
 import { findGrade, peekTujian } from './tujian';
-import { getGenre, isXianxia } from '../text/genres';
+import { getGenreMeta, isXianxia } from '../text/genreMeta';
 
 /** 货币名合规口径（与账本白名单一致）：1–24 字中文/字母/数字/·/-/_ */
 const CURRENCY_NAME_RE = /^[\p{L}\p{N}·_-]{1,24}$/u;
@@ -45,12 +45,12 @@ function registeredCurrencyNames(st: GameState): string[] {
 }
 
 export function ledgerCurrencyNames(st: GameState): string[] {
-  return [...new Set<string>([...getGenre(st.genre).currencies, ...registeredCurrencyNames(st)])];
+  return [...new Set<string>([...getGenreMeta(st.genre).currencies, ...registeredCurrencyNames(st)])];
 }
 
 /** 本局主币：AI 经 [货币] 声明的首个货币条目；未声明时为题材首币种；题材也无币种时为空 */
 export function defaultCurrencyFor(st: GameState): string {
-  return registeredCurrencyNames(st)[0] ?? getGenre(st.genre).currencies[0] ?? '';
+  return registeredCurrencyNames(st)[0] ?? getGenreMeta(st.genre).currencies[0] ?? '';
 }
 
 /** 白名单里含“灵石”的币种（精确名优先）：裸字“灵石”的映射目标；没有返回 undefined */
@@ -103,8 +103,20 @@ export function parseLedgerRow(raw: string, legacy = false, defaultCurrency = ''
   return { kind, amount, currency, reason, amountText: match[2], integer: !match[2].includes('.') };
 }
 
+/** 单位归一（2026-12-12 [账] 掉档根治）：模型把币种截短（文钱→文）时，
+ * 截短形是白名单币种的唯一前缀才归一到全名；多候选/无候选原样返回，
+ * 照旧进待核对，绝不猜。已是白名单全名原样返回。 */
+export function normalizeLedgerCurrency(st: GameState, currency: string): string {
+  const names = ledgerCurrencyNames(st);
+  if (!currency || names.includes(currency)) return currency;
+  const hits = names.filter(name => name.startsWith(currency));
+  return hits.length === 1 ? hits[0] : currency;
+}
+
 export function readLedgerOperation(raw: string, turn: number, ordinal: number, defaultCurrency = '') {
-  const tagged = /^@([A-Za-z0-9][A-Za-z0-9_-]{0,31})\s+(.+)$/.exec(raw);
+  // 操作号 @N 与 #N 同认（#N 本是摘要承诺/钩子编号，模型混写进 [账] 时
+  // 语境无歧义；解析器宽容接住，不逼模型不出错）。
+  const tagged = /^[@#]([A-Za-z0-9][A-Za-z0-9_-]{0,31})\s+(.+)$/.exec(raw);
   const row = parseLedgerRow(tagged?.[2] ?? raw, false, defaultCurrency);
   if (!row) return;
   const id = tagged ? `L2:${turn}:@${tagged[1]}` : `L2:${turn}:#${ordinal}`;
@@ -117,7 +129,7 @@ export function sameLedgerOperation(entry: LedgerEntry, op: Pick<LedgerEntry, 'k
 
 export function samePendingLedgerOperation(raw: string, op: NonNullable<ReturnType<typeof readLedgerOperation>>, defaultCurrency = ''): boolean {
   const previous = readLedgerOperation(raw, 0, 0, defaultCurrency);
-  if (!previous || previous.kind !== op.kind || previous.currency !== op.currency || !!previous.reason !== !!op.reason) return false;
+  if (!previous || previous.kind !== op.kind || !(previous.currency === op.currency || op.currency.startsWith(previous.currency)) || !!previous.reason !== !!op.reason) return false;
   if (previous.integer && op.integer && Number.isSafeInteger(previous.amount) && Number.isSafeInteger(op.amount)) {
     return previous.amount === op.amount;
   }

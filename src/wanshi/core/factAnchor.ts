@@ -6,6 +6,9 @@
 import type { GameState } from '../types';
 import { characterCoreRows, peekTujian } from './tujian';
 import { defaultCurrencyFor, ledgerCurrencyNames, readLedgerAccount } from './ledger';
+import { readSceneAnchor } from './sceneAnchor';
+import { knownUnitPrice, visibleDesc } from './itemPrice';
+import { omittedNote, truncExcerpt } from './mind/omittedNote';
 
 function charValue(st: GameState, key: string): string {
   const value = st.character?.[key];
@@ -14,16 +17,11 @@ function charValue(st: GameState, key: string): string {
 
 export function buildFactAnchor(st: GameState): string {
   if (st.phase !== 'life') return '';
-  const age = charValue(st, '年龄') || (st.cultivation?.ageYears ? `${st.cultivation.ageYears}岁` : '');
-  const identity = [
-    charValue(st, '姓名') || '未知',
-    charValue(st, '性别'),
-    age,
-    charValue(st, '灵根'),
-    charValue(st, '天赋'),
-    charValue(st, '出身'),
-    charValue(st, '容貌特征'),
-  ].filter(Boolean).join('，');
+  const identityEntries = Object.entries(st.character ?? {})
+    .filter(([, value]) => typeof value === 'string' && value.trim())
+    .slice(0, 12)
+    .map(([key, value]) => `${key}：${String(value).trim()}`);
+  const identity = identityEntries.length ? identityEntries.join('，') : '未记录';
   const draw = st.identityDraw ? `；抽定身份：${st.identityDraw}` : '';
   const realm = st.cultivation?.realm
     ? `${st.cultivation.realm}${st.cultivation.realmTier ?? ''}${st.cultivation.status ? `（${st.cultivation.status}）` : ''}`
@@ -32,27 +30,53 @@ export function buildFactAnchor(st: GameState): string {
     const account = readLedgerAccount(st.ledger?.entries ?? [], currency, defaultCurrencyFor(st));
     return account.balance !== undefined ? `${currency}：余额 ${account.balance}；欠账 ${account.debt}` : '';
   }).filter(Boolean);
-  const items = (st.dash?.items ?? []).slice(0, 8).map(item => `${item.name}×${item.qty}`);
+  // 持有物带 desc 与已知单价进上下文（真实存档算总价）：desc 经 hidden 过滤、
+  // 压成一行并截断；单价字段优先、旧档从 desc 派生，没有就不写、不编。
+  const allItems = st.dash?.items ?? [];
+  const items = allItems.slice(0, 8).map(item => {
+    const known = knownUnitPrice(item);
+    // desc 里的单价短语已单列，剥掉防重复，其余说明保留。
+    const descFull = visibleDesc(item.desc)
+      .replace(/(?:单价|每件|每份|每斤|每株|每枚|每颗|每瓶|每张|收购价|售价|市价)\s*[:：]?\s*(?:约|大约)?\s*\d+(?:\.\d+)?\s*[\u4e00-\u9fff]{0,4}/, '')
+      .replace(/^[，,；;、。\s]+|[，,；;、。\s]+$/g, '');
+    // REPORT-209/222：说明截 40 字报未列字数，不静默截断。
+    const desc = truncExcerpt(descFull, 40);
+    const parts = [
+      ...(known ? [`单价${known.price}${known.priceCurrency ?? ''}`] : []),
+      ...(desc ? [desc] : []),
+    ];
+    return parts.length ? `${item.name}×${item.qty}（${parts.join('；')}）` : `${item.name}×${item.qty}`;
+  });
   // 102：已抵押的物品单独列出来——押物还在行囊里，但卖不得、再押不得，模型别再拿它成交。
   const pledges = (st.pledges ?? [])
     .filter(p => p.qty - (p.releasedQty ?? 0) > 0)
     .map(p => `${p.item}×${p.qty - (p.releasedQty ?? 0)}（押给${p.party}）`);
-  const dashPeople = (st.dash?.people ?? []).slice(0, 6).map(person => `${person.name}（${person.role || '关系未记'}）`);
-  const bookPeople = Object.values(peekTujian(st).entries)
-    .filter(entry => entry.kind === '人物' && !dashPeople.some(p => p.startsWith(entry.name)))
+  const allDashPeople = st.dash?.people ?? [];
+  const dashPeople = allDashPeople.slice(0, 6).map(person => `${person.name}（${person.role || '关系未记'}）`);
+  const allBookPeople = Object.values(peekTujian(st).entries)
+    .filter(entry => entry.kind === '人物' && !dashPeople.some(p => p.startsWith(entry.name)));
+  const bookPeople = allBookPeople
     .slice(0, 6).map(entry => {
-      const known = characterCoreRows(entry.core?.known).slice(0, 2).map(([, value]) => value).join('，');
-      return known ? `${entry.name}（${known}）` : entry.name;
+      const rows = characterCoreRows(entry.core?.known);
+      const known = rows.slice(0, 2).map(([, value]) => value).join('，');
+      // REPORT-211：每人已知帽 2 之外明说，不静默截断。
+      const note = rows.length > 2 ? omittedNote(rows.length - 2) : '';
+      return known ? `${entry.name}（${known}${note}）` : entry.name;
     });
   const people = [...dashPeople, ...bookPeople];
+  // 171 4c：近期相关人物只是弱线索（不代表在场），没有就不列；位置仍无可靠来源，写未知、不编，
+  // 不再要求模型“按本轮正文实际地点写”（空指，已删）。
+  const scene = readSceneAnchor(st);
+  const recentPeople = scene.recentPeople;
   return [
     '# 本轮事实锚点（程序核对的事实，不许改写；不知道的写“未知”，不许补造）',
-    `主角：${identity}${draw}`,
-    `境界：${realm}`,
+    `人物事实：${identity}${draw}`,
+    ...(st.cultivation?.realm ? [`当前阶位：${realm}`] : []),
     `资产：${accounts.length ? accounts.join('；') : '未知（结构账无明确收入，不编数）'}`,
-    `持有物：${items.length ? items.join('、') : '未登记'}`,
+    `持有物：${items.length ? items.join('、') + (allItems.length > items.length ? omittedNote(allItems.length - items.length) : '') : '未登记'}`,
     ...(pledges.length ? [`已抵押：${pledges.join('、')}（押物卖不得、再押不得）`] : []),
-    `已登记人物：${people.length ? people.join('；') : '未登记（只用玩家输入与创角定案里提到的关系，不编）'}`,
-    '位置：未知（按本轮正文实际地点写，不编）',
+    `已登记人物：${people.length ? people.join('；') + ((allDashPeople.length - dashPeople.length) + (allBookPeople.length - bookPeople.length) > 0 ? omittedNote((allDashPeople.length - dashPeople.length) + (allBookPeople.length - bookPeople.length)) : '') : '未登记（只用玩家输入与创角定案里提到的关系，不编）'}`,
+    ...(recentPeople.length ? [`近期相关人物（不代表在场）：${recentPeople.join('、')}${scene.recentPeopleOmitted > 0 ? omittedNote(scene.recentPeopleOmitted) : ''}`] : []),
+    '位置：未知（不编）',
   ].join('\n');
 }

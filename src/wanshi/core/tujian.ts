@@ -1,6 +1,9 @@
 // 图鉴注册系统 · 数据层：品阶梯子 + 注册条目
 // 两层结构：① 各类别先立品阶梯子（大档 + 细分层）；② 条目品级只能引用已立档位，否则打回。
 import type { GameState } from '../types';
+import type { CharacterRegistry } from './characters/identity';
+import { createRegistry } from './characters/identity';
+import { isCharacterId, type CharacterId } from './characters/ids';
 
 /* ---------- 类型 ---------- */
 
@@ -106,12 +109,15 @@ export function mergeCharacterCore(previous: CharacterCore | undefined, value: u
   return { known, hidden };
 }
 
-/** 注册条目：grade 形如「凡品」或「凡品·上品」；archived=退场下架（归档不删数据，重新注册同名即回架） */
+/** 注册条目：grade 形如「凡品」或「凡品·上品」；archived=退场下架（归档不删数据，重新注册同名即回架）
+ * personId（C11 接线）：人物条目绑定的程序发号 w1:person:<UUID>，同名不合并、改名不换号；
+ * 只有人物条目能带 personId；旧条目没有它（缺省即未绑定，迁移计划见 characters/migration.ts）。 */
 export interface TujianEntry {
   name: string;
   kind: string;
   grade: string;
   desc: string;
+  personId?: CharacterId;
   core?: CharacterCore;
   aliases?: string[];
   tags?: string[];
@@ -126,6 +132,8 @@ export interface TujianEntry {
   image?: string;
   /** 生成该图用的提示词，重生成时可对照微调 */
   imagePrompt?: string;
+  /** 生图档位（C14-outbox-2）：模型点的 model_choice，随 imagePrompt 同一批进批，只记“主要/次要”；旧档无此字段按主要处理 */
+  imageModelChoice?: '主要' | '次要';
 }
 
 export interface TujianRegistry {
@@ -135,6 +143,10 @@ export interface TujianRegistry {
   status?: Record<string, TujianStatus>;
   /** 任务条目：进行/完成/失败，含关联 */
   tasks?: Record<string, TujianTask>;
+  /** 人物身份册（C11 接线）：程序发号的权威登记，随整份 GameState 走既有存档路保存，
+   * 不经 execute 门——门里目前没有人物写命令 kind，门控持久化仍是未解决项，见接线报告。
+   * 缺省即本档尚未建立身份册，调用方按旧名口径走，不许凭空发号。 */
+  characters?: CharacterRegistry;
 }
 
 /** 状态与人物/物品/任务的关系：target 为已注册条目名或人物名 */
@@ -203,10 +215,31 @@ function seedDefaultLadders(reg: TujianRegistry): void {
 /** 旧档补图鉴字段；已损坏的注册表重置为空表 */
 export function ensureTujian(state: GameState): TujianRegistry {
   const t = (state as GameState & { tujian?: TujianRegistry }).tujian;
-  if (t && typeof t === 'object' && t.ladders && typeof t.ladders === 'object'
-    && t.entries && typeof t.entries === 'object') {
-    if (!t.status || typeof t.status !== 'object') t.status = {};
-    if (!t.tasks || typeof t.tasks !== 'object') t.tasks = {};
+  const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (t && plain(t) && plain(t.ladders) && plain(t.entries)) {
+    // 深层形状修复：梯子值必须是数组、条目必须是对象且核心字段是文本，
+    // 否则 seedDefaultLadders/prompt 投影会在启动或生成时抛错拖死整档。
+    for (const cat of Object.keys(t.ladders)) {
+      const ladder = (t.ladders as Record<string, unknown>)[cat];
+      if (!Array.isArray(ladder)) { delete (t.ladders as Record<string, unknown>)[cat]; continue; }
+      (t.ladders as Record<string, unknown>)[cat] = ladder.filter(g => plain(g) && typeof g.name === 'string');
+    }
+    for (const name of Object.keys(t.entries)) {
+      const e = (t.entries as Record<string, unknown>)[name];
+      if (!plain(e) || typeof e.name !== 'string' || typeof e.kind !== 'string'
+        || typeof e.grade !== 'string' || typeof e.desc !== 'string') {
+        delete (t.entries as Record<string, unknown>)[name];
+        continue;
+      }
+      for (const key of ['aliases', 'tags'] as const) {
+        if (e[key] !== undefined && !(Array.isArray(e[key]) && (e[key] as unknown[]).every(x => typeof x === 'string'))) delete e[key];
+      }
+      for (const key of ['quote', 'note', 'image', 'imagePrompt'] as const) {
+        if (e[key] !== undefined && typeof e[key] !== 'string') delete e[key];
+      }
+    }
+    if (!plain(t.status)) t.status = {};
+    if (!plain(t.tasks)) t.tasks = {};
     seedDefaultLadders(t);
     return t;
   }
@@ -219,9 +252,56 @@ export function ensureTujian(state: GameState): TujianRegistry {
 /** 只读注册表访问（MEMORY-2.1-04）：上下文构建链使用，缺失时返回局部空表不写回存档 */
 export function peekTujian(state: GameState): TujianRegistry {
   const t = (state as GameState & { tujian?: TujianRegistry }).tujian;
-  if (t && typeof t === 'object' && t.ladders && typeof t.ladders === 'object'
-    && t.entries && typeof t.entries === 'object') return t;
+  const plain = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (t && plain(t) && plain(t.ladders) && plain(t.entries)) return t;
   return { ladders: {}, entries: {}, status: {}, tasks: {} };
+}
+
+/* ---------- 人物身份册（C11 接线） ---------- */
+
+/** 取身份册，没有就地建一个空册（与 ensureTujian 同口径：就地建册，不写盘；
+ * 身份册随整份 GameState 走既有存档路，不另建写盘旁路）。 */
+export function ensureCharacterRegistry(reg: TujianRegistry): CharacterRegistry {
+  if (!reg.characters || typeof reg.characters !== 'object'
+    || !reg.characters.people || typeof reg.characters.people !== 'object'
+    || !Array.isArray(reg.characters.unresolved)) {
+    reg.characters = createRegistry();
+  }
+  return reg.characters;
+}
+
+/** 只读身份册：没有返回 undefined，不建册、不写回。 */
+export function peekCharacterRegistry(reg: TujianRegistry | undefined): CharacterRegistry | undefined {
+  const c = reg?.characters;
+  if (!c || typeof c !== 'object' || !c.people || typeof c.people !== 'object' || !Array.isArray(c.unresolved)) return undefined;
+  return c;
+}
+
+/** 查某个人物 ID 名下绑了哪些图鉴条目（只记 ID 与引用，不塞快照）。 */
+export function findEntriesByPersonId(reg: TujianRegistry, personId: CharacterId): TujianEntry[] {
+  if (!isCharacterId(personId)) throw new Error('Invalid character ID');
+  return Object.values(reg.entries).filter(entry => entry.personId === personId);
+}
+
+/** 查某条目名绑的人物 ID；旧条目未绑定返回 undefined，不猜。 */
+export function personIdForEntryName(reg: TujianRegistry, name: string): CharacterId | undefined {
+  const entry = reg.entries[name];
+  return entry?.personId;
+}
+
+/**
+ * 把已有条目绑到已在册的人物上。调用方须先经 resolvePersonByName 精确解析
+ * （唯一命中才调这里）；歧义、未知人物、条目已绑另一人一律拒绝，不合并、不覆盖。
+ */
+export function linkEntryToPerson(reg: TujianRegistry, registry: CharacterRegistry, name: string, personId: CharacterId): TujianEntry {
+  if (!isCharacterId(personId)) throw new Error('Invalid character ID');
+  if (!registry.people[personId]) throw new Error('人物未在册，不能绑定条目');
+  const entry = reg.entries[name];
+  if (!entry) throw new Error('图鉴条目不存在：' + name);
+  if (entry.kind !== '人物') throw new Error('只有人物条目能绑定人物 ID');
+  if (entry.personId && entry.personId !== personId) throw new Error('同名不同人：条目已属于另一人物，不覆盖');
+  entry.personId = personId;
+  return entry;
 }
 
 /* ---------- 状态与任务 ---------- */
@@ -266,20 +346,31 @@ export function upsertLadder(reg: TujianRegistry, category: string, g: TujianGra
   if (!reg.ladders[category]) reg.ladders[category] = [];
   const ladder = reg.ladders[category];
   const i = ladder.findIndex(x => x.name === g.name);
-  if (i >= 0) ladder[i] = g; else ladder.push(g);
+  if (i >= 0) {
+    const prev = ladder[i];
+    ladder[i] = { ...prev, ...g, tiers: g.tiers?.length ? g.tiers : prev.tiers, fx: g.fx ?? prev.fx };
+  } else ladder.push(g);
   ladder.sort((a, b) => b.rank - a.rank);
 }
 
-/** 注册条目：品级必须引用该类已立档位，否则打回；同名重注册即回架（清除归档标记） */
+/** 注册条目：品级必须引用该类已立档位，否则打回；同名重注册即回架（清除归档标记）
+ * C11 接线：人物条目的 personId 是身份，不许借重注册换人——新 personId 与已绑的不同
+ * 直接打回（同名不同人）；新条目没带 personId 时保留旧绑定，不剥离身份；非人物条目带 personId 打回。 */
 export function upsertEntry(reg: TujianRegistry, e: TujianEntry): void {
-  if (!e.name || !e.kind || !e.grade || !e.desc) throw new Error('条目缺少名字、类别、品级或介绍');
+  if (!e.name || !e.kind || !e.desc) throw new Error('条目缺少名字、类别或介绍');
   const category = kindToCategory(e.kind);
-  if (!findGrade(reg, category, e.grade)) {
+  if (e.grade && !findGrade(reg, category, e.grade)) {
     throw new Error(`品级「${e.grade}」未在「${category}」架上立档，请先立梯子`);
   }
   const previous = Object.hasOwn(reg.entries, e.name) ? reg.entries[e.name] : undefined;
   if (e.kind !== '人物' && (e.core !== undefined || previous?.core)) throw new Error('只有人物条目可以带内核，未保存');
+  if (e.kind !== '人物' && e.personId !== undefined) throw new Error('只有人物条目可以绑定人物 ID，未保存');
   if (e.kind === '人物') {
+    if (e.personId !== undefined && !isCharacterId(e.personId)) throw new Error('人物 ID 格式非法，未保存');
+    if (previous?.personId && e.personId !== undefined && previous.personId !== e.personId) {
+      throw new Error(`同名不同人：${e.name}已绑定另一人物，不覆盖`);
+    }
+    if (previous?.personId && e.personId === undefined) e.personId = previous.personId;
     const core = mergeCharacterCore(previous?.core, e.core);
     if (core) e.core = core;
     else delete e.core;
@@ -298,8 +389,12 @@ export const TUJIAN_MAX_ENTRIES = 300;
 export function archiveEntry(reg: TujianRegistry, name: string): boolean {
   const e = reg.entries[name];
   if (!e) return false;
-  e.archived = true;
-  e.archivedAt = Date.now();
+  // 重复下架是幂等 no-op：已归档的条目不再重打 archivedAt 时间戳，
+  // 否则同一张卡重提一次快照就变一次（毫秒边界抖动，toolGateW2cb ③ 全量偶发失败）。
+  if (!e.archived) {
+    e.archived = true;
+    e.archivedAt = Date.now();
+  }
   return true;
 }
 

@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>种种 · SGR R11 演示</title><style>
+:root{color-scheme:light dark;--paper:#faf9f5;--ink:#292e2b;--muted:#737a73;--line:#dedfd6;--accent:#416d5c}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.85 system-ui,sans-serif}main{max-width:700px;margin:auto;padding:28px 22px 80px}header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}h1{font-size:21px;letter-spacing:.08em;margin:0}small,.meta{font-size:12px;color:var(--muted)}.controls{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 8px}button{font:inherit;font-size:13px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:9px;padding:6px 12px;cursor:pointer}button.primary{background:var(--accent);color:white;border-color:transparent}button:disabled{opacity:.4;cursor:default}#status{margin:8px 0 18px;min-height:24px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}#out{min-height:300px}article{margin:16px 0}p,h3,blockquote{margin:0}h3{font-weight:550;font-size:18px;letter-spacing:.06em}.sgr-column,.sgr-group{display:grid;gap:12px}.sgr-row{display:flex;gap:14px;flex-wrap:wrap}.sgr-text{white-space:pre-wrap}.sgr-quote{border-left:2px solid var(--line);padding-left:14px;color:var(--muted)}.sgr-toggle{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--accent)}input{accent-color:var(--accent);width:17px;height:17px}.note{border-top:1px solid var(--line);padding-top:12px;margin-top:24px}.meta{margin:8px 0} @media(prefers-color-scheme:dark){:root{--paper:#1e2321;--ink:#e6e6db;--muted:#a3aaa2;--line:#414a43;--accent:#8bb7a2}button.primary{color:#18251e}}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+</style><main><header><h1>种种 · 雨夜渡口</h1><small>SGR / R11</small></header><p class="meta">真实 DOM 增量投影 · 合成数据回放 · 非 Rust/WASM 实测</p><div class="controls"><button id="start" class="primary">开始生成</button><button id="network" disabled>暂停传输</button><button id="replay" disabled>重复投递</button><button id="reset">重置</button></div><div id="status" role="status"></div><section id="out" aria-label="小说与交互"></section><p class="note meta">生成时可以勾选「改走北岸」：关联的渡船信息分支将被撤销，小说正文继续生成。暂停传输时，合成源继续产生增量；恢复后只补发未接收的数据。</p></main><script type="module">
+// SGR R10 experimental DOM receiver. No model HTML, CSS, scripts or action eval.
+// A packet is preflighted against a small overlay, then applied synchronously.
+// Unexpected DOM exception is fail-stop: never ACK, discard this projection.
+const tags={Group:'section',Row:'div',Column:'div',Text:'p',Title:'h3',Caption:'small',Quote:'blockquote',Emphasis:'strong',Label:'span',Toggle:'label'};
+const containers=new Set(['Group','Row','Column']);
+const isId=x=>Number.isInteger(x)&&x>0&&x<=0xffffffff;
+const decimal=x=>typeof x==='string'&&/^(0|[1-9]\d{0,19})$/.test(x)&&BigInt(x)<=18446744073709551615n;
+const must=(v,msg='invalid packet')=>{if(!v)throw new Error(msg)};
+class Projection {
+  constructor(root,epoch,edit=()=>{}){must(decimal(epoch)&&epoch!=='0');this.root=root;this.epoch=epoch;this.cursor=0n;this.generations=new Map();this.cells=new Map();this.bindings=new Map();this.edit=edit;this.broken=false;}
+  receive(packet){
+    must(!this.broken,'projection failed');const {stamp}=packet;must(stamp?.epoch===this.epoch&&decimal(stamp.seq),'epoch/stamp');const seq=BigInt(stamp.seq);if(seq<=this.cursor)return 'duplicate';must(seq===this.cursor+1n,'gap');
+    // This adapter covers generation-local trees + local boolean cells only.
+    must(packet.topology===null,'persistent topology adapter not installed');must(Array.isArray(packet.frames)&&Array.isArray(packet.state));
+    const shadows=new Map(),cellChanges=new Map();
+    const shadow=g=>{if(!shadows.has(g)){const old=this.generations.get(g);shadows.set(g,{old,status:old?.status??'active',nodes:new Map(),newIds:0,seen:old?.nodes.size??0});}return shadows.get(g)};
+    const get=(s,id)=>s.nodes.get(id)??s.old?.nodes.get(id);
+    const touch=(s,id)=>{const n=get(s,id);must(n,'unknown node');if(!s.nodes.has(id))s.nodes.set(id,{...n});return s.nodes.get(id)};
+    for(const c of packet.state){must(isId(c.field)&&c.owner==='Player'&&typeof c.value==='boolean'&&decimal(c.version)&&!cellChanges.has(c.field),'unsupported cell');const old=this.cells.get(c.field);must(!old||BigInt(c.version)>BigInt(old.version),'stale cell');cellChanges.set(c.field,c)}
+    for(const f of packet.frames){must(decimal(f.generation)&&f.generation!=='0'&&Array.isArray(f.patches));const s=shadow(f.generation);for(const p of f.patches){must(s.status==='active','terminal generation');if(p.op==='mount'){
+      must(isId(p.id)&&!get(s,p.id)&&Object.hasOwn(tags,p.kind)&&++s.seen<=120,'mount');let depth=1;
+      if(p.parent!==null){must(isId(p.parent));const n=touch(s,p.parent);must(containers.has(n.kind)&&!n.closed,'parent');n.openChildren++;depth=n.depth+1;}must(depth<=10);
+      if(p.kind==='Toggle'){const b=p.binding;must(b&&isId(b.field)&&typeof b.label==='string'&&b.label.length>0&&b.label.length<=200&&typeof b.value==='boolean'&&decimal(b.version),'binding');}else must(p.binding===null,'binding');
+      s.nodes.set(p.id,{kind:p.kind,parent:p.parent,depth,closed:false,openChildren:0,units:0,binding:p.binding});
+    }else if(p.op==='append'){const n=touch(s,p.id);must(!n.closed&&!containers.has(n.kind)&&n.kind!=='Toggle'&&typeof p.text==='string'&&p.text.length>0&&n.units+p.text.length<=2000,'append');n.units+=p.text.length;
+    }else if(p.op==='close'){const n=touch(s,p.id);must(!n.closed&&n.openChildren===0,'close');n.closed=true;if(n.parent!==null)touch(s,n.parent).openChildren--;
+    }else if(p.op==='commit'){must(s.seen>0&&[...s.old?.nodes.keys()??[],...s.nodes.keys()].every(id=>get(s,id).closed),'unfinished');s.status='committed';
+    }else if(p.op==='abort'){s.status='aborted';}else throw new Error('unknown patch');}}
+    try{
+      for(const c of cellChanges.values()){this.cells.set(c.field,c);this.refresh(c.field)}
+      for(const f of packet.frames){let g=this.generations.get(f.generation);if(!g){const el=document.createElement('article');el.dataset.generation=f.generation;this.root.append(el);g={el,nodes:new Map(),status:'active'};this.generations.set(f.generation,g)}
+        for(const p of f.patches){if(p.op==='mount'){
+          const el=document.createElement(tags[p.kind]);el.className='sgr-'+p.kind.toLowerCase();el.dataset.id=String(p.id);const n={...shadows.get(f.generation).nodes.get(p.id),el};
+          if(p.kind==='Toggle'){const b=p.binding;const input=document.createElement('input');input.type='checkbox';input.disabled=true;el.append(input,document.createTextNode(b.label));n.input=input;const old=this.cells.get(b.field);if(!old||BigInt(old.version)<BigInt(b.version))this.cells.set(b.field,{field:b.field,value:b.value,version:b.version});(this.bindings.get(b.field)??this.bindings.set(b.field,new Set()).get(b.field)).add(n);input.addEventListener('change',()=>{const c=this.cells.get(b.field);input.checked=c.value;if(g.status==='committed')this.edit(b.field,c.version,!c.value)});this.refresh(b.field);}
+          else if(!containers.has(p.kind)){n.text=document.createTextNode('');el.append(n.text)}
+          g.nodes.set(p.id,n);(p.parent===null?g.el:g.nodes.get(p.parent).el).append(el);
+        }else if(p.op==='append'){g.nodes.get(p.id).text.appendData(p.text)}else if(p.op==='commit'){g.status='committed';for(const n of g.nodes.values())if(n.input)n.input.disabled=false;}else if(p.op==='abort'){g.status='aborted';for(const n of g.nodes.values())if(n.binding){const set=this.bindings.get(n.binding.field);set?.delete(n);if(set?.size===0)this.bindings.delete(n.binding.field)}g.nodes.clear();g.el.remove();}}
+      }
+      for(const [id,s] of shadows){const g=this.generations.get(id);if(g.status==='aborted')continue;for(const [nid,m] of s.nodes){const n=g.nodes.get(nid);Object.assign(n,{closed:m.closed,openChildren:m.openChildren,units:m.units});}}
+      this.cursor=seq;return 'applied';
+    }catch(e){this.broken=true;throw e}
+  }
+  refresh(field){const c=this.cells.get(field);for(const n of this.bindings.get(field)??[])n.input.checked=c.value;}
+}
+
+const out=document.querySelector('#out'),start=document.querySelector('#start'),network=document.querySelector('#network'),replay=document.querySelector('#replay'),status=document.querySelector('#status');let epoch=0,projection,journal,offline,running,timer,index,route,version,aborted,packets;
+const f=(g,...patches)=>({generation:String(g),patches}),m=(id,kind,parent=null,binding=null)=>({op:'mount',id,kind,parent,binding}),a=(id,text)=>({op:'append',id,text}),c=id=>({op:'close',id});
+function emit(frames=[],state=[]){journal.push({stamp:{epoch:String(epoch),seq:String(journal.length+1)},frames,state,topology:null});flush()}
+function flush(){if(!offline){while(projection.cursor<BigInt(journal.length))projection.receive(journal[Number(projection.cursor)]);}render()}
+function render(){status.textContent=`${running?'生成中':index===0?'待生成':'生成结束'} · ${offline?'传输暂停':'连接正常'} · 已接收 ${projection.cursor}/${journal.length} · ${aborted?'渡船分支已撤销':'渡船分支独立'}`;network.textContent=offline?'恢复传输':'暂停传输';network.disabled=!running&&!offline;replay.disabled=projection.cursor===0n;start.disabled=running||index>0}
+function init(){clearInterval(timer);epoch++;out.replaceChildren();journal=[];offline=false;running=false;index=0;route=false;version=0;aborted=false;projection=new Projection(out,String(epoch),(field,v,value)=>{if(v!==String(version))return;route=value;version++;const frames=[];if(route&&running&&!aborted){aborted=true;frames.push(f(3,{op:'abort'}))}emit(frames,[{field:1,owner:'Player',version:String(version),value:route}])});emit([f(1,m(1,'Toggle',null,{field:1,label:'改走北岸',version:'0',value:false}),c(1),{op:'commit'})]);render()}
+function begin(){if(running||index>0)return;running=true;aborted=route;emit([f(2,m(1,'Column'),m(2,'Title',1),a(2,'夜渡'),c(2),m(3,'Text',1)),...(!aborted?[f(3,m(1,'Column'),m(2,'Caption',1),a(2,'渡船 · 正在查询'),c(2),m(3,'Text',1))]:[])]);const story=['雨停了好一会儿，檐下还是滴水。','沈砚立在渡口，把手里的纸伞收拢。','对岸的灯忽然灭了一盏。','船夫没有看他，只用竹篙拨了拨水面。','“今夜不渡了。”','沈砚点了点头，从袖里摸出一枚铜钱，搁在岸边的石墩上。','“那就等天亮。”','他退到茶棚底下，找了张干些的长凳坐下。'];const hints=['老渡口在南边。','水势偏急，','船夫尚未应允。'];timer=setInterval(()=>{const frames=[f(2,a(3,story[index]))];if(!aborted&&index<hints.length)frames.push(f(3,a(3,hints[index])));index++;if(index===story.length){frames[0].patches.push(c(3),c(1),{op:'commit'});if(!aborted)frames.push(f(3,c(3),c(1),{op:'commit'}));running=false;clearInterval(timer)}emit(frames)},650);render()}
+start.onclick=begin;network.onclick=()=>{offline=!offline;flush()};replay.onclick=()=>{if(projection.cursor>0n)projection.receive(journal[Number(projection.cursor)-1]);render()};document.querySelector('#reset').onclick=init;init();
+</script></html>

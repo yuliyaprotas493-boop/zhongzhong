@@ -1,6 +1,7 @@
+import { clipped, type Range } from '../ui/richText';
 import type { GameState } from '../types';
 import { readNarrativeBlocks } from '../protocol/parser';
-import { parseProse } from '../protocol/tujianScan';
+import { parseProse,indexSnapshot } from '../protocol/tujianScan';
 import { splitProse } from '../ui/prose';
 
 export const CHAPTER_SIZE = 2000;
@@ -25,20 +26,30 @@ export interface ReaderChapter {
   title: string;
   characters: number;
   paragraphs: string[];
+  emphasis?: Range[][];
 }
 
+const blankIndex=indexSnapshot({entries:{},ladders:{}})
 function readMessage(content: string) {
   const titles = new Map<number, string>();
-  const paragraphs: { text: string; characters: number }[] = [];
+  const paragraphs: { text: string; characters: number; emphasis: Range[] }[] = [];
   for (const block of readNarrativeBlocks(content)) {
     if (block.kind === 'heading') {
       if (!titles.has(block.number)) titles.set(block.number, block.title);
     } else {
       for (const line of block.text.split('\n')) {
-        const plain = parseProse(line, { entries: {}, ladders: {} }, () => null).map(segment => segment.t).join('');
+        const spans: Range[] = [];
+        let plain = '';
+        for (const seg of parseProse(line, blankIndex, () => null)) {
+          if (seg.bold) spans.push([plain.length, plain.length + seg.t.length]);
+          plain += seg.t;
+        }
+        let cursor = 0;
         for (const text of splitProse(plain)) {
+          const emphasis = clipped(spans, cursor, text.length);
+          cursor += text.length;
           const characters = Array.from(text.replace(/\s/gu, '')).length;
-          if (characters) paragraphs.push({ text, characters });
+          if (characters) paragraphs.push({ text, characters, emphasis });
         }
       }
     }
@@ -52,7 +63,7 @@ function narrativeStart(messages: GameState['messages']) {
   let sawCreation = false;
   let finalize = -1;
   for (const [index, message] of messages.entries()) {
-    if (!message || typeof message.content !== 'string') continue;
+    if (!message || message.turnKind === 'meta' || typeof message.content !== 'string') continue;
     if (message.role === 'user') {
       try {
         const phase: unknown = JSON.parse(message.content)?.当前阶段;
@@ -75,7 +86,7 @@ export function readChapters(state: Pick<GameState, 'phase' | 'messages' | 'chro
   const messages = state.messages;
   for (let index = narrativeStart(messages); index < messages.length; index++) {
     const message = messages[index];
-    if (message?.role !== 'assistant' || typeof message.content !== 'string') continue;
+    if (message?.role !== 'assistant' || message.turnKind === 'meta' || typeof message.content !== 'string') continue;
     // 旧档企划案展示消息（planning:true，v1.3.110 已删企划轮，不再新出）：不是正文，不计入正文章节号、不触发章节节奏校验。
     if (message.planning) continue;
     let cached = messageCache.get(message);
@@ -94,6 +105,7 @@ export function readChapters(state: Pick<GameState, 'phase' | 'messages' | 'chro
         const chapter = chapters[number - 1];
         if (!chapter.title) chapter.title = titles.get(number) ?? '';
         const length = Math.min(remaining, size - chapter.characters);
+        const start = paragraph.text.length - rest.length;
         if (length === remaining) chapter.paragraphs.push(rest);
         else {
           let offset = 0;
@@ -104,6 +116,10 @@ export function readChapters(state: Pick<GameState, 'phase' | 'messages' | 'chro
           }
           chapter.paragraphs.push(rest.slice(0, offset));
           rest = rest.slice(offset).trimStart();
+        }
+        if (paragraph.emphasis.length) {
+          const i = chapter.paragraphs.length - 1;
+          (chapter.emphasis ??= [])[i] = clipped(paragraph.emphasis, start, chapter.paragraphs[i].length);
         }
         remaining -= length;
         chapter.characters += length;
@@ -130,6 +146,6 @@ export function chapterContext(state: GameState): string {
   const { total, chapters } = readChapters(state);
   const number = Math.floor(total / size) + 1;
   const written = total % size;
-  return `# 正文章节进度（程序按已保存正文计算）\n当前：${chapterLabel(number, chapters[number - 1]?.title)}；本章已写 ${written} 字；还差 ${size - written} 字满 ${size} 字。`
+  return `# 当前章节（程序按已保存正文计算）\n当前：${chapterLabel(number, chapters[number - 1]?.title)}。`
     + (chapters[number - 1]?.title ? '' : `\n本轮有正文时，先用 [章] ${number} :: 章名 ${written ? '补上当前章名。' : '开章。'}`);
 }

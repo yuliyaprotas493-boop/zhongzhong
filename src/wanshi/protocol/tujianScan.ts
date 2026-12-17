@@ -24,13 +24,22 @@ export function collectWords(reg: TujianRegistry): { word: string; entry: Tujian
   return out;
 }
 
-/** 正文切段：命中的段带 entry，未命中的是纯文本；空表返回原文单段 */
-export function scanProse(text: string, reg: TujianRegistry): ProseSeg[] {
-  const words = collectWords(reg);
-  if (!words.length || !text) return [{ t: text }];
-  const re = new RegExp('(' + words.map(w => escapeRe(w.word)).join('|') + ')', 'g');
-  const map = new Map<string, TujianEntry>();
-  for (const w of words) if (!map.has(w.word)) map.set(w.word, w.entry);
+// Only immutable snapshots can be cached. Mutable registries used by the
+// transaction parser must see new aliases immediately.
+const indices=new WeakMap<TujianRegistry,ReturnType<typeof compileWords>>()
+function compileWords(reg:TujianRegistry){
+  const map=new Map<string,TujianEntry>()
+  for(const w of collectWords(reg)) if(!map.has(w.word))map.set(w.word,w.entry)
+  return {map,re:map.size?new RegExp([...map.keys()].map(escapeRe).join('|'),'g'):null}
+}
+export function indexSnapshot(reg:TujianRegistry){
+  indices.set(reg,compileWords(reg))
+  return reg
+}
+export function scanProse(text:string,reg:TujianRegistry):ProseSeg[]{
+  if(!text)return [{t:text}]
+  const {map,re}=indices.get(reg)??compileWords(reg)
+  if(!re)return [{t:text}]
   const segs: ProseSeg[] = [];
   let last = 0;
   for (const m of text.matchAll(re)) {

@@ -6,8 +6,8 @@
 * 模型用 read_skill 按名读正文，读到的正文随工具回执进当轮请求，当轮有效。
 *
 * 首批 3 个技能的正文从 v1.3.69 刚优化进规则书的对应内容里提炼（写打斗取
-* storyBook「动作戏的空间几何」与 coreRules 写法小节；写对话取 coreRules
-* 「对话七法」；写悬念取 coreRules「章节钩子 13 选 1」与 storyBook 钩子
+* storyBook「动作戏的空间几何」与 coreContract 写法小节；写对话取 coreContract
+* 「对话七法」；写悬念取 coreContract「章节钩子 13 选 1」与 storyBook 钩子
 * 章节），不新编。
 */
 

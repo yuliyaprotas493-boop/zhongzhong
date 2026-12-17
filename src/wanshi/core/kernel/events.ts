@@ -5,6 +5,7 @@
 
 import type { EventStore } from './adapters/browserEventStore';
 import type { PublicPlanItem } from './plan';
+import type { StaticReadRepeatObservation } from './budget';
 
 export type KernelEventType =
   | 'attempt-start' | 'attempt-end'
@@ -27,7 +28,7 @@ export type AttemptEventInput =
   | { type: 'attempt-start'; data: { phase: string; isRetry: boolean; workflow: string; model: string; thinking: string; resumedTurnId?: string } }
   | { type: 'attempt-end'; data: { reason: string; saved: boolean; canRetry: boolean; plan: readonly PublicPlanItem[] } }
   | { type: 'step-start'; data: { step: number; phase: 'ruling' | 'request'; thinking?: string } }
-  | { type: 'step-end'; data: { step: number; result: string; outcome?: string; next?: string; toolCalls: number; proseChars: number; reasoningChars: number; ms: number } }
+  | { type: 'step-end'; data: { step: number; result: string; outcome?: string; next?: string; toolCalls: number; proseChars: number; reasoningChars: number; ms: number; repeatedStaticReads?: StaticReadRepeatObservation } }
   // v1.3.95 第 13 项：工具调用的请求/开始两段记录（DSH repair.ts 的 tool/call 对应物）——
   // requested 是流里刚采到调用项，还没开始执行；started 是开始执行。崩溃尾修复靠这两段
   // 区分 TOOL_NOT_STARTED（只 requested）与 TOOL_OUTCOME_UNKNOWN（已 started、无结果）。
@@ -35,7 +36,7 @@ export type AttemptEventInput =
   // tool-result 的 interrupted：v1.3.95 第 14 项，玩家停工具后本批剩下没执行的调用
   // 记一条“已被停止、未执行”的回执；resumedSkipped：v1.3.95 第 15 项，挂起前已执行过的
   // 调用在恢复后跳过重调，记一条“已执行过、不再重调”的回执。两者都不产生新结算。
-  | { type: 'tool-result'; data: { step: number; name: string; denied: boolean; invalidOutput: boolean; ms: number; callId?: string; interrupted?: boolean; resumedSkipped?: boolean } }
+  | { type: 'tool-result'; data: { step: number; name: string; denied: boolean; invalidOutput: boolean; ms: number; callId: string; interrupted?: boolean; resumedSkipped?: boolean; concludesTurn?: boolean; deferredContexts?: number } }
   | { type: 'budget-stop'; data: { reason: string; step: number; detail: string } }
   // 161：空圈自动清本轮工具输出历史（0 工具 + 没正文的圈）——清掉几批、多少字、哪一圈触发，
   // 只进诊断日志，不弹界面、不进存档。

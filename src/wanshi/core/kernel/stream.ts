@@ -47,43 +47,50 @@ export function createStreamDispatcher(handlers: StreamEventHandlers): { emit(ev
 /**
  * 工具调用累积器：把逐片拼的工具参数攒成完整调用。
  * 调用项完成只认“参数已拼完”，不认模型说没说完：
- * - 新序号开始 → 之前序号的调用已拼完，产出 tool-call-done；
+ * - 序号间允许交错；仅可信流结束后 finish() 发出完成事件；
  * - 流结束时 finish() 刷出剩余调用（按序号）。
- * 无名字的调用不产出（与旧 tcMap 的 filter(t => t.name) 同口径）。
+ * 缺名字、重复 ID 或非法序号失败闭合。
  */
 export class ToolCallAccumulator {
   private readonly calls = new Map<number, { id?: string; name: string; args: string }>();
-  private readonly done = new Set<number>();
+  private finished = false;
 
-  /** 喂一片工具参数 delta；返回本次因此完成的调用（新序号开始时，前面的调用完成）。 */
+  /** 累积参数。Chat Completions 的 index 不是完成边界。 */
   add(delta: { index: number; id?: string; name?: string; args?: string }): StreamEvent[] {
-    const out: StreamEvent[] = [];
-    // 新序号开始 → 之前所有未完成的调用都已拼完（按序号连续发参数片）。
-    for (const [idx, call] of [...this.calls].sort((a, b) => a[0] - b[0])) {
-      if (idx < delta.index && !this.done.has(idx) && call.name) {
-        this.done.add(idx);
-        out.push({ kind: 'tool-call-done', index: idx, id: call.id, name: call.name, args: call.args });
-      }
-    }
+    if (this.finished) throw Error('tool delta after finish');
+    if (!Number.isSafeInteger(delta.index) || delta.index < 0) throw Error('invalid tool index');
+    if ([delta.id, delta.name, delta.args].some(v => v !== undefined && typeof v !== 'string')) throw Error('invalid tool delta');
     const cur = this.calls.get(delta.index) ?? { name: '', args: '' };
+    if (delta.id && cur.id && delta.id !== cur.id) throw Error('tool id changed within call');
     if (delta.id) cur.id = delta.id;
     if (delta.name) cur.name += delta.name;
     if (delta.args) cur.args += delta.args;
     this.calls.set(delta.index, cur);
-    return out;
+    return [];
   }
 
   /** 流结束时刷出所有未完成的调用（按序号）。 */
   finish(): StreamEvent[] {
+    if (this.finished) return [];
+    const ids = new Set<string>();
     const out: StreamEvent[] = [];
     for (const [idx, call] of [...this.calls].sort((a, b) => a[0] - b[0])) {
-      if (!this.done.has(idx) && call.name) {
-        this.done.add(idx);
-        out.push({ kind: 'tool-call-done', index: idx, id: call.id, name: call.name, args: call.args });
-      }
+      if (!call.name) throw Error('tool name missing');
+      if (call.id && ids.has(call.id)) throw Error('duplicate tool id');
+      if (call.id) ids.add(call.id);
+      out.push({ kind: 'tool-call-done', index: idx, id: call.id, name: call.name, args: call.args });
     }
+    this.finished = true;
     return out;
   }
+
+  /** O(1) access to an in-flight call for requested logging, not execution. */
+  getCall(index: number): { id?: string; name: string; args: string } | undefined {
+    const call = this.calls.get(index);
+    return call && { ...call };
+  }
+
+  get hasCalls(): boolean { return this.calls.size > 0; }
 
   /** 已攒的调用（按序号），供流后批量核对。 */
   get completedCalls(): { index: number; id?: string; name: string; args: string }[] {

@@ -1,0 +1,200 @@
+/* 全局尺寸层入 skin 层（排在 product/selection/dock 之后，保持原未分层级联） */
+@layer skin {
+/* ==========================================================================
+   system.css · 种种 全局尺寸层（v165，原版与雾面共用）
+   一套字号 / 字重 / 圆角 / 字色 / 间距，两套皮肤都从这里取尺寸；
+   雾面只在 mist.css 里换材质（底色、磨砂、高光）。
+   不碰：叙事页、正文页、任何动效、境界色、业务逻辑。
+   载入顺序：entry.css → system.css → mist.css（main.ts）。
+   ========================================================================== */
+
+:root {
+  /* 页面布局令牌 */
+  --page-read: 720px;   /* 叙事/正文 */
+  --page-panel: 960px;  /* 人物/图鉴/更多 */
+  --page-gutter: 56px;  /* 内容与边缘距离 */
+  --page-head-h: 64px;  /* 页面标题高度 */
+  --page-title: 24px;   /* 页面标题字号 */
+
+  /* 字号：别名指向单一语义刻度 --t-*（entry.css），不再自立数值 */
+  --z-t-title: var(--t-display);   /* 页题 */
+  --z-t-head: var(--t-head);    /* 卡片标题、名字 */
+  --z-t-body: var(--t-body);    /* 正文、行 */
+  --z-t-sub: var(--t-sub);     /* 次要说明 */
+  --z-t-cap: var(--t-cap);     /* 计数、标签 */
+  --z-t-mini: var(--t-mini);    /* 底栏字、小签 */
+  /* 字重 4 档 */
+  --z-w-r: 400; --z-w-m: 500; --z-w-s: 600; --z-w-b: 700;
+  /* 圆角 4 档 + 胶囊（同心：内圆角 = 外圆角 − 内边距） */
+  --z-r-tag: 6px; --z-r-ctl: 12px; --z-r-card: 20px; --z-r-sheet: 28px; --z-r-pill: 999px;
+  /* 字色 4 档 */
+  --z-ink: #1d1d1f;
+  --z-ink-2: #3c3c43;
+  --z-muted: #716657;  /* 暖灰，与米黄纸同色系 */
+  --z-faint: #a89a86;
+  --z-line: rgba(96,78,52,.12);
+  --z-group: var(--paper, #F6F4EF);  /* 分组底：与叙事/正文同一米黄纸，不再用冷灰 */
+  --z-card: #fff;
+  --z-fill: rgba(122,98,64,.09);  /* 图标底、轨道 */
+  --z-danger: #d13b45;
+}
+
+/* —— 页面底：修行 / 图鉴 / 更多 用分组浅灰底，卡片白；叙事、正文不动 —— */
+#app :is(.xiuxian-pane,.tj-page,.more-pane) { background: var(--z-group); }
+
+/* —— 页题 —— */
+#app :is(.xx-title,.tj-title,.more-heading) {
+  font-size: var(--z-t-title); font-weight: var(--z-w-b); letter-spacing: -.02em; line-height: 1.2; color: var(--z-ink);
+}
+/* —— 分节标题 —— */
+#app .xx-sec-title { font-size: var(--z-t-body); font-weight: var(--z-w-s); letter-spacing: 0; color: var(--z-ink); }
+#app .xx-count { font-size: var(--z-t-cap); font-weight: var(--z-w-r); color: var(--z-muted); margin-left: 6px; }
+
+/* —— 卡片：白底、无虚影、20 圆角 —— */
+#app .xx-card { background: var(--z-card); border: 0; box-shadow: none; border-radius: var(--z-r-card); }
+
+/* —— 修行：顶部胶囊 —— */
+#app .xx-btn {
+  min-height: 44px; padding: 0 14px; border-radius: var(--z-r-pill);
+  font-size: var(--z-t-sub); font-weight: var(--z-w-m); color: var(--z-ink-2);
+  background: var(--z-card); border: 0; box-shadow: none; align-self: center;
+}
+/* —— 头像：去双圈，实心淡底 —— */
+#app .xx-seal {
+  border: 0; box-shadow: none; outline: 0; background: var(--z-fill); color: var(--z-ink);
+  font-weight: var(--z-w-s); font-size: 18px;
+}
+#app .xx-dao { font-size: 22px; font-weight: var(--z-w-s); letter-spacing: -.01em; }
+#app .xx-tag { font-size: var(--z-t-cap); color: var(--z-muted); border-radius: var(--z-r-tag); }
+#app .xx-tag b { font-weight: var(--z-w-m); color: var(--z-ink-2); }
+
+/* —— 能力条：细、墨色、数值中等字重 + 等宽数字 —— */
+#app .xx-card .xx-bar-track { height: 6px; border-radius: 3px; background: var(--z-fill); }
+#app .xx-bar-track i { background: var(--z-ink) !important; border-radius: 3px; }
+#app .xx-bar-label { font-size: 14px; color: var(--z-muted); font-weight: var(--z-w-r); }
+#app .xx-bar-val { font-size: var(--z-t-body); font-weight: var(--z-w-m); font-variant-numeric: tabular-nums; color: var(--z-ink); }
+
+/* —— 行囊 / 人物 行 —— */
+#app .xx-bag-item, #app .xx-person { padding-top: 10px; padding-bottom: 10px; }
+#app :is(.xx-bag-name,.xx-person-name) { font-size: var(--t-reading); font-weight: var(--z-w-m); color: var(--z-ink); }
+#app :is(.xx-bag-desc,.xx-person-note) { font-size: var(--z-t-sub); line-height: 1.55; color: var(--z-muted); }
+#app :is(.xx-bag-qty,.xx-person-role) { font-size: var(--z-t-sub); color: var(--z-muted); font-variant-numeric: tabular-nums; }
+/* 境界标签：境界色不改，改成带色小签，字压深一档保证看得清 */
+#app .xx-bag-grade:not(.empty) {
+  display: inline-block; width: fit-content; margin: 4px 0 2px; padding: 0 7px;
+  font-size: var(--z-t-mini); font-weight: var(--z-w-m); line-height: 18px; letter-spacing: .02em;
+  border-radius: var(--z-r-tag);
+  color: color-mix(in oklab, var(--gc, var(--z-muted)) 62%, #000);
+  background: color-mix(in oklab, var(--gc, var(--z-muted)) 16%, transparent);
+}
+
+/* —— 图鉴：两列顶对齐，箭头去掉（整卡可点） —— */
+#app .tj-grid { align-items: start; }
+#app .tj-card { background: var(--z-card); border: 0; box-shadow: none; border-radius: var(--z-r-card); align-self: stretch; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; padding: 16px !important; text-align: left; }
+#app .tj-card .tj-copy { align-self: stretch; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; text-align: left; gap: 4px; margin: 0; padding: 0 !important; width: 100%; }
+#app .tj-card .tj-arrow { display: none; }
+#app .tj-name { font-size: var(--z-t-head); font-weight: var(--z-w-s); color: var(--z-ink); letter-spacing: 0; }
+#app .tj-meta { font-size: var(--z-t-cap); color: var(--z-muted); letter-spacing: .02em; }
+#app .tj-desc { font-size: 14px; line-height: 1.55; color: var(--z-ink-2); }
+/* 搜索条：只留胶囊本身，去掉后面的方底 */
+#app .tujian-search { background: var(--z-card); border: 0; border-radius: var(--z-r-pill); box-shadow: 0 0 0 .5px var(--z-line), 0 6px 20px rgba(0,0,0,.06); }
+#app .tj-search-hint { font-size: var(--z-t-cap); color: var(--z-muted); }
+
+/* —— 更多：2×2 等宽等高，四张卡同材质 —— */
+#app .pb-more-matrix { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 10px !important; }
+#app .pb-more-matrix .mp-row {
+  grid-column: auto !important; grid-row: auto !important; width: auto !important; min-height: 80px; height: auto;
+  padding: 14px !important; border-radius: var(--z-r-card); border: 0 !important; box-shadow: none !important;
+  background: var(--z-card) !important; background-image: none !important;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 10px;
+}
+#app .pb-more-matrix .pb-more-glyph {
+  width: 36px !important; height: 36px !important; border-radius: var(--z-r-ctl) !important;
+  background: var(--z-fill) !important; color: var(--z-ink); margin: 0 !important;
+}
+#app .pb-more-matrix .pb-more-copy { padding: 0 !important; margin: 0 !important; display: grid; gap: 2px; position: static; } /* static：让计数绝对定位锚到卡片而非标题行 */
+#app .pb-more-matrix .mp-row-label { font-size: var(--t-reading) !important; font-weight: var(--z-w-s); color: var(--z-ink); }
+/* 计数/版本号等真值贴卡片右上角，标题统一落在卡片底部，四张卡标题基线一致 */
+#app .pb-more-matrix .mp-row { position: relative; }
+#app .pb-more-matrix .mp-row-value { position: absolute; top: 14px; right: 14px; font-size: var(--z-t-cap) !important; color: var(--z-muted); margin: 0 !important; font-variant-numeric: tabular-nums; }
+/* 说明 + 危险操作：一条白色圆角行 */
+#app .pb-more-note { border: 0 !important; padding: 0 !important; margin-top: 14px; display: grid; gap: 10px; }
+#app .mp-note-text { padding: 0 4px !important; font-size: var(--z-t-cap); color: var(--z-muted); }
+#app .mp-clear {
+  display: flex; align-items: center; justify-content: center; text-align: center; width: 100%; min-height: 48px; border-radius: 14px; background: var(--z-card);
+  color: var(--z-danger); font-size: var(--z-t-body); font-weight: var(--z-w-m);
+}
+
+/* —— 底栏：选中块不越界 —— */
+#app .tabbar { overflow: hidden; }
+#app .tab-label { font-size: var(--z-t-mini); letter-spacing: .02em; }
+#app .tab-btn.on { font-weight: var(--z-w-m); }
+
+/* —— 首页抽屉：分组卡片，设置不再沉底 —— */
+#app .start-view dialog { background: var(--z-group); }
+#app .start-view dialog nav { gap: 0; }
+#app .start-view dialog .menu-head { margin-bottom: 18px; }
+#app .start-view dialog .menu-head strong { font-size: var(--t-title); font-weight: var(--z-w-b); letter-spacing: -.01em; }
+#app .start-view dialog nav > button:not(.circle) {
+  background: var(--z-card); border-radius: 0; min-height: 52px; font-size: var(--z-t-body); font-weight: var(--z-w-r);
+  box-shadow: inset 0 -.5px 0 var(--z-line);
+}
+#app .start-view dialog nav > button:not(.circle):nth-child(2) { border-radius: 16px 16px 0 0; }
+#app .start-view dialog nav > button:not(.circle):nth-last-child(2) { border-radius: 0 0 16px 16px; box-shadow: none; }
+#app .start-view dialog nav > button.preferences { margin-top: 16px; border-radius: 16px; box-shadow: none; }
+#app .start-view dialog nav > button svg { width: 20px; height: 20px; color: var(--z-ink-2); }
+
+/* —— 首页：题材轮播两侧更早淡出；非当前题材用墨色而不是藏蓝 —— */
+#app .start-view .reel { -webkit-mask-image: linear-gradient(90deg,transparent 10%,#000 36%,#000 64%,transparent 90%); mask-image: linear-gradient(90deg,transparent 10%,#000 36%,#000 64%,transparent 90%); }
+#app .start-view .reel button:not([aria-pressed=true]) { color: var(--z-ink); }
+#app .start-view .shortcuts button, #app .start-view .choose { font-size: 14px; color: var(--z-ink-2); }
+
+/* —— 设置：分组底统一 —— */
+#app .settings-view .sd-group-title { font-size: var(--z-t-cap); font-weight: var(--z-w-m); color: var(--z-muted); letter-spacing: .02em; }
+
+/* ===== v166 图标统一：Tabler 线稿 + Mingcute 底栏（两套皮肤共用） ===== */
+#app svg.zi-s { stroke-width: 1.75 !important; stroke-linecap: round; stroke-linejoin: round; }
+#app svg.zi-f > :not(.zi-k) { fill: currentColor !important; stroke: none !important; }
+#app svg.zi-s > :not(.zi-k) { stroke: currentColor !important; }
+#app svg.zi > .zi-k { fill: none !important; stroke: currentColor !important; stroke-width: 1.75; }
+#app .tabbar .zi-tab { position: relative; display: grid; width: 24px; height: 24px; pointer-events: none;
+  transition: transform .26s linear(0,.32 8%,.7 17%,1.02 28%,1.1 36%,1.05 46%,.99 58%,1 100%); }
+#app .tabbar .zi-tab > svg { grid-area: 1/1; width: 100% !important; height: 100% !important; }
+/* 切换：旧态线稿瞬隐，实心从 .72 弹到 1；离开时实心快速淡出，不出现两层叠影 */
+#app .tabbar .zi-off { transition: opacity .12s ease-out; }
+#app .tabbar .zi-on { opacity: 0; transform: scale(.72); transition: opacity .12s ease-out, transform 0s linear .12s; }
+#app .tabbar .tab-btn.on .zi-off { opacity: 0; transition-duration: 0s; }
+#app .tabbar .tab-btn.on .zi-on { opacity: 1; transform: none; transition: opacity .14s ease-out, transform .26s var(--z-spring-tab); }
+#app .tabbar .tab-btn:active .zi-tab { transform: scale(.86); transition-duration: .12s; transition-timing-function: ease-out; }
+[data-skin=mist] #app .tabbar .zi-tab { width: 22px; height: 22px; }
+#app .tabbar { --z-spring-tab: linear(0,.25 6%,.6 14%,.9 24%,1.03 34%,1.04 42%,1.01 56%,1 100%); }
+
+/* 原版底栏：只留一个滑块高亮（去掉按钮自身底色），滑块与按钮同尺寸同圆角，弹簧滑动 */
+:root:not([data-skin=mist]) #app .game-shell>.tabbar::before {
+  inset: 2px auto 2px 8px; width: calc((100% - 16px) / 5); border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 7%, var(--surface)); box-shadow: none;
+  transition: transform .26s var(--z-spring-tab), opacity .2s ease-out;
+}
+:root:not([data-skin=mist]) #app .game-shell>.tabbar .tab-btn { border-radius: 12px; transition: color .2s ease-out, transform .16s ease-out; }
+:root:not([data-skin=mist]) #app .game-shell>.tabbar .tab-btn.on,
+:root:not([data-skin=mist]) #app .game-shell>.tabbar .tab-btn:active { background: transparent; }
+:root:not([data-skin=mist]) #app .game-shell>.tabbar .tab-btn:active { transform: none; }
+@media (prefers-reduced-motion: reduce) { #app .tabbar .zi-tab, #app .tabbar .zi-tab > svg, #app .tabbar::before { transition: none !important; } }
+
+/* ===== v168 补漏：题材面板去蓝、图鉴详情分类行 ===== */
+:root:root .genre-group .row { background: color-mix(in srgb, var(--ink, #111) 4%, transparent); }
+:root:root .genre-group .row:hover { background: color-mix(in srgb, var(--ink, #111) 8%, transparent); }
+:root:root .results .row[aria-pressed=true] { background: color-mix(in srgb, var(--ink, #111) 6%, transparent); }
+:root:root .row[aria-pressed=true] i { border-color: var(--ink, #181819); }
+:root:root .genre-group .row:active { background: color-mix(in srgb, var(--ink, #111) 10%, transparent); }
+#app .tj-detail .dcat { text-align: left; letter-spacing: .04em; font-size: var(--t-cap); margin-top: 16px; }
+
+/* ===== v169 菜单键线宽并入全局 1.75（发送键实心按钮保留 2，按钮上更清楚） ===== */
+#app .story-bar__menu svg,
+#app .circle svg{stroke-width:1.75}
+
+#app .tj-empty .empty-hint { margin: 0 auto; text-align: center; font-size: var(--z-t-sub); line-height: 1.6; color: var(--z-muted); letter-spacing: 0; max-width: 22em; }
+
+/* 设置行：箭头恒靠右，无当前值的行（如「表达」）也不贴着标题 */
+#app .settings-view .sd-arrow { margin-left: auto; flex: none; }
+}

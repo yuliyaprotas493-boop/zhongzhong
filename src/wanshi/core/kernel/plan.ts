@@ -14,6 +14,8 @@ export interface PlanSnapshot {
   endReason?: string;
   /** 模型自己列的打算（plan_update 整表替换，随存档走；空时不放进快照）。 */
   modelPlan?: readonly ModelPlanItem[];
+  /** 固定清单超帽未列项数（>0 才带；shown+itemsOmitted=本批全量，只报数不报内容）。 */
+  itemsOmitted?: number;
 }
 
 export const MAX_PLAN_ITEMS = 5;
@@ -39,12 +41,14 @@ export function planItem(id: string, status: PlanStatus = 'pending'): PublicPlan
 
 export class AttemptPlan {
   private items: PublicPlanItem[] = [];
+  private omittedIds = new Set<string>();
 
   constructor(private attemptId: string) {}
 
   /** 整体换一批项（最多五项）。返回新增或变状态的项；重复设置同一状态不算变化。 */
   setItems(items: readonly PublicPlanItem[]): readonly PlanChange[] {
     const next = items.slice(0, MAX_PLAN_ITEMS).map(i => ({ ...i }));
+    this.omittedIds = new Set(items.slice(MAX_PLAN_ITEMS).map(i => i.id));
     const prev = new Map(this.items.map(i => [i.id, i.status]));
     const changes: PlanChange[] = [];
     for (const item of next) {
@@ -61,7 +65,8 @@ export class AttemptPlan {
 
   /** 在指定项之前插入新项（已存在或已满五项时返回 false）。 */
   insertBefore(id: string, beforeId: string, status: PlanStatus = 'pending'): boolean {
-    if (this.items.some(i => i.id === id) || this.items.length >= MAX_PLAN_ITEMS) return false;
+    if (this.items.some(i => i.id === id)) return false;
+    if (this.items.length >= MAX_PLAN_ITEMS) { this.omittedIds.add(id); return false; }
     const at = this.items.findIndex(i => i.id === beforeId);
     const item = planItem(id, status);
     if (at < 0) this.items.push(item);
@@ -78,21 +83,29 @@ export class AttemptPlan {
     return { item: { ...item }, prevStatus };
   }
 
+  /** 超帽未列项数（同 id 重试不重复计；换批重算）。 */
+  omittedCount(): number { return this.omittedIds.size; }
+
   snapshot(): readonly PublicPlanItem[] {
     return this.items.map(i => ({ ...i }));
   }
 
   snapshotWithStatus(status: PlanEndStatus, endReason?: string, modelPlan?: readonly ModelPlanItem[]): PlanSnapshot {
     return { attemptId: this.attemptId, items: this.snapshot(), status, endReason,
+      ...(this.omittedIds.size > 0 ? { itemsOmitted: this.omittedIds.size } : {}),
       ...(modelPlan && modelPlan.length > 0 ? { modelPlan: modelPlan.map(i => ({ ...i })) } : {}) };
   }
 }
 
 /** 模型的打算转公开清单项（复用固定项的展示样式：id 按序，状态映射到三态）。 */
 export function modelPlanToPublic(items: readonly ModelPlanItem[]): PublicPlanItem[] {
-  return items.slice(0, MAX_MODEL_PLAN_ITEMS).map((item, index) => ({
+  const shown = items.slice(0, MAX_MODEL_PLAN_ITEMS).map((item, index) => ({
     id: 'model-plan-' + index,
     label: item.content,
-    status: item.status === '待办' ? 'pending' : item.status === '进行中' ? 'in_progress' : 'complete',
+    status: (item.status === '待办' ? 'pending' : item.status === '进行中' ? 'in_progress' : 'complete') as PlanStatus,
   }));
+  const omitted = items.length - shown.length;
+  // 导入档打算可超帽（plan_update 入口拒超帽，存档面不保证）：尾行明说未列数，不静默丢。
+  if (omitted > 0) shown.push({ id: 'model-plan-omitted', label: '另有' + omitted + '项打算未列', status: 'pending' });
+  return shown;
 }

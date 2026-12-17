@@ -29,7 +29,7 @@ export function computePreTurnWindow(input: {
   rounds: AssembleContextInput['rounds'];
   limit: number;
 }): { total: ContextSize; trigger: CompactionTrigger | null } {
-  const total = measureUnfitted({ sections: input.sections, base: input.base, history: input.history, rounds: input.rounds });
+  const total = measureUnfitted({ sections: input.sections, base: input.base, history: input.history, rounds: input.rounds }, true);
   const trigger: CompactionTrigger | null = total.chars > input.limit ? 'tier'
     : total.chars >= Math.floor(input.limit * getCompactionThreshold()) ? 'ratio' : null;
   return { total, trigger };

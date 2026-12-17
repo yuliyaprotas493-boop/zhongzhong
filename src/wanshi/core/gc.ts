@@ -5,6 +5,7 @@
 import { peekTujian, type TujianRegistry } from './tujian';
 import { ledgerBalanceConflicts } from './ledger';
 import type { GameEvent, GameState } from '../types';
+import { truncExcerpt } from './mind/omittedNote';
 
 /** 清账周期：每 40 条消息盘点一次（P1-FIX-02：消息口径——幕序 turn 本就是 messages.length，
     一次轮 ≈ 2 条消息（用户 + 主持），40 条消息 ≈ 20 轮） */
@@ -59,7 +60,7 @@ export function buildGcContext(st: GameState): string {
   const alive = Object.values(reg.entries).filter(e => !e.archived);
   for (const ev of events) {
     if (ev.kind !== 'death') continue;
-    for (const e of alive) if (mentioned(ev, e.name, e.aliases || [])) dead.push(e.name + '（第 ' + ev.turn + ' 轮：' + ev.summary.slice(0, 40) + '）');
+    for (const e of alive) if (mentioned(ev, e.name, e.aliases || [])) dead.push(e.name + '（第 ' + ev.turn + ' 轮：' + truncExcerpt(ev.summary, 40) + '）');
   }
   const cashConflicts = [...ledgerBalanceConflicts(st)].flatMap(([name, notes]) => notes.map(note => `${name}（${note}）`));
   if (dead.length || cashConflicts.length) sections.push('【账实核对】请核对下列差异，勿将行囊或图鉴余额补入结构账：\n'

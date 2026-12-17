@@ -471,6 +471,8 @@ defineExpose({ show, hide, toggle })
 </template>
 
 <style scoped>
+@layer components {
+
 .tip {
   /* 外部覆盖 --tip-*，内部只用 --_* */
   --_accent: var(--tip-accent, var(--accent, #c9a86a));
@@ -509,7 +511,7 @@ defineExpose({ show, hide, toggle })
 .tip-pop.is-bottom { top: calc(100% + 8px); --dy: -3px; }
 .is-open .tip-pop {
   opacity: 1; translate: 0; visibility: visible; pointer-events: auto;
-  transition: opacity .12s, visibility 0s;
+  transition: opacity .12s var(--ease-out), translate .18s var(--ease-out), visibility 0s;
 }
 
 /* 气泡面：磨砂浮层，从词宽的一道线展开 */
@@ -518,15 +520,16 @@ defineExpose({ show, hide, toggle })
   background: var(--_bg);
   -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
   box-shadow: inset 0 0 0 .5px var(--_faint);
-  color: var(--_ink); font-size: 13px; line-height: 1.65; letter-spacing: .01em;
+  color: var(--_ink); font-size: var(--t-sub); line-height: 1.65; letter-spacing: .01em;
   white-space: normal; text-align: left; text-wrap: pretty;
+  transition: clip-path 180ms var(--ease-out);
   text-indent: 0; /* 正文段首缩进不许继承进气泡，逐字跨度会被顶出 2em 空位 */
 }
 .is-top .tip-face { clip-path: inset(calc(100% - 1px) var(--cr, 40%) 0 var(--cl, 40%) round 1px); }
 .is-bottom .tip-face { clip-path: inset(0 var(--cr, 40%) calc(100% - 1px) var(--cl, 40%) round 1px); }
 .is-open .tip-face {
   clip-path: inset(0 0 0 0 round var(--_radius));
-  transition: clip-path var(--dur-pop) var(--ease-out);
+  transition: clip-path 220ms var(--ease-out);
 }
 
 /* 人物预览像：图鉴人物卡的字牌，品级色勾边；最高等实心反白 */
@@ -550,12 +553,12 @@ defineExpose({ show, hide, toggle })
 .tip-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .tip-glyph {
   flex: none; width: 17px; height: 17px; display: grid; place-items: center;
-  font: 500 10.5px/1 var(--_serif); color: var(--_gc);
+  font: 500 11px/1 var(--_serif); color: var(--_gc);
   border-radius: 4px; box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_gc) 55%, transparent);
   background: color-mix(in srgb, var(--_gc) 8%, transparent);
 }
 .tip-name { font: 600 15px/1.3 var(--_serif); letter-spacing: .06em; white-space: nowrap; }
-.tip-meta { display: flex; align-items: center; margin-left: auto; font-size: 11px; color: var(--_dim); letter-spacing: .1em; white-space: nowrap; }
+.tip-meta { display: flex; align-items: center; margin-left: auto; font-size: var(--t-mini); color: var(--_dim); letter-spacing: .08em; white-space: nowrap; }
 
 /* 阶内第几等：不靠颜色，靠形
    字章形制：0 细线淡框 → 1 实线框 → 2 双线框 → 3 实心反白（最高等）
@@ -577,8 +580,8 @@ defineExpose({ show, hide, toggle })
 .tip-subs.dense > span { width: 1px; height: 8px; }
 .tip-subs > span.on { background: color-mix(in srgb, var(--_ink) 85%, transparent); box-shadow: none; }
 .is-open .tip-subs > span {
-  animation: tipTick var(--dur-pop) var(--ease-out) both;
-  animation-delay: calc(80ms + min(var(--i) * var(--_stagger), 480ms) + var(--d) * 28ms);
+  animation: tipTick 220ms var(--ease-out) both;
+  animation-delay: calc(30ms + min(var(--i) * var(--_stagger), 150ms) + var(--d) * 20ms);
 }
 @keyframes tipTick { from { opacity: 0; transform: scaleY(.9); } }
 
@@ -587,14 +590,14 @@ defineExpose({ show, hide, toggle })
 /* 属性词：细描边小字；品级·类别靠右同排，放不下换行不重叠 */
 .tip-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
 .tip-tag {
-  padding: 0 6px; font-size: 10.5px; line-height: 17px; color: var(--_dim); letter-spacing: .08em;
+  padding: 0 6px; font-size: var(--t-mini); line-height: 17px; color: var(--_dim); letter-spacing: .08em;
   border-radius: 4px; box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_ink) 22%, transparent);
 }
 
 /* 属性表 */
 .tip-stats {
   display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 16px;
-  margin-top: 8px; padding-top: 7px; font-size: 12px;
+  margin-top: 8px; padding-top: 7px; font-size: var(--t-cap);
   border-top: .5px solid var(--_faint);
 }
 .tip-k { color: var(--_dim); letter-spacing: .06em; }
@@ -608,8 +611,8 @@ defineExpose({ show, hide, toggle })
 }
 .tip-dot.on { background: var(--_gc); box-shadow: none; }
 .is-open .tip-dot {
-  animation: tipPop var(--dur-pop) var(--ease-out) both;
-  animation-delay: calc(80ms + min(var(--i) * var(--_stagger), 480ms) + var(--d) * 32ms);
+  animation: tipPop 220ms var(--ease-out) both;
+  animation-delay: calc(30ms + min(var(--i) * var(--_stagger), 150ms) + var(--d) * 20ms);
 }
 
 /* 刻度：一根细线从左生长 */
@@ -623,16 +626,16 @@ defineExpose({ show, hide, toggle })
   transform-origin: left; transform: scaleX(var(--p));
 }
 .is-open .tip-track::after {
-  animation: tipGrow var(--dur-pop) var(--ease-out) both;
-  animation-delay: calc(140ms + min(var(--i) * var(--_stagger), 480ms));
+  animation: tipGrow 220ms var(--ease-out) both;
+  animation-delay: calc(60ms + min(var(--i) * var(--_stagger), 150ms));
 }
 
 /* 铭文 / 口诀：宋体，前缀小字 */
 .tip-quote { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
-.tip-qlabel { flex: none; font-size: 10px; color: var(--_dim); letter-spacing: .2em; }
-.tip-qtext { font: 13px/1.6 var(--_serif); color: color-mix(in srgb, var(--_ink) 82%, transparent); letter-spacing: .12em; }
+.tip-qlabel { flex: none; font-size: var(--t-mini); color: var(--_dim); letter-spacing: .08em; }
+.tip-qtext { font: 13px/1.6 var(--_serif); color: color-mix(in srgb, var(--_ink) 82%, transparent); letter-spacing: .08em; }
 
-.tip-note { display: block; margin-top: 6px; font-size: 11px; color: var(--_dim); }
+.tip-note { display: block; margin-top: 6px; font-size: var(--t-mini); color: var(--_dim); }
 
 /* 品级特效挂钩：fx-名字，外部可用 :deep(.fx-xxx) 追加 */
 .tip-face :deep(.fx-glow) { text-shadow: 0 0 10px color-mix(in srgb, currentColor 45%, transparent); }
@@ -643,8 +646,8 @@ defineExpose({ show, hide, toggle })
 .tip-face :deep(.tip-rise) { display: inline-block; }
 .tip-face .tip-glyph { display: grid; }
 .is-open .tip-face :deep(.tip-rise) {
-  animation: tipRise var(--dur-pop) var(--ease-out) both;
-  animation-delay: calc(80ms + min(var(--i, 0) * var(--_stagger), 480ms));
+  animation: tipRise 220ms var(--ease-out) both;
+  animation-delay: calc(30ms + min(var(--i, 0) * var(--_stagger), 150ms));
 }
 @keyframes tipRise {
   from { opacity: 0; transform: translateY(.55em); }
@@ -655,8 +658,10 @@ defineExpose({ show, hide, toggle })
 @keyframes tipGrow { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .tip-pop { transition: opacity .12s, visibility 0s; }
+  .tip-pop { transition: opacity .12s var(--ease-out), translate .18s var(--ease-out), visibility 0s; }
   .tip-face, .is-open .tip-face { clip-path: none; transition: none; }
   .is-open .tip-face :deep(.tip-rise), .is-open .tip-dot, .is-open .tip-track::after, .is-open .tip-subs > span { animation: none; }
+}
+
 }
 </style>

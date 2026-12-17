@@ -5,7 +5,8 @@
 import type { GameState } from '../types';
 import { ensureTujian, findGrade, upsertEntry, type TujianEntry, type TujianRegistry } from './tujian';
 import { protagonistName } from './imageEligibility';
-import { registerFamilyFromRelations, registerProtagonist, registerableName } from './characterRegistration';
+import { registerFamilyFromRelations, registerProtagonist, registerableName, type CharacterGate } from './characterRegistration';
+import { cappedExcerpt } from './mind/omittedNote';
 
 /** [卷宗] 可同步的册子 → 图鉴 kind（只同步这三册：都是「一条一物」的清单体） */
 const CHRONICLE_BOOKS: Record<string, string> = {
@@ -20,7 +21,8 @@ function parseChronicleLine(line: string): { name: string; desc: string } | null
   const match = text.match(/^([^：:—\-－]{2,12})[：:—\-－]\s*(.+)$/);
   if (!match) return null;
   const name = match[1].replace(/（[^）]*）|\([^)]*\)/g, '').trim();
-  const desc = match[2].trim().slice(0, 200);
+  // REPORT-257：说明超 200 字帽内明说未列字数，不静默截断。
+  const desc = cappedExcerpt(match[2].trim(), 200);
   if (!registerableName(name) || desc.length < 2) return null;
   return { name, desc };
 }
@@ -69,14 +71,18 @@ function extractChronicle(reg: TujianRegistry, state: GameState, added: string[]
  * 每轮结束后调用：把本轮结构化数据里首次出现的名字注册进图鉴。
  * 幂等（已在册的不动），永不抛错（提取失败也不拦存档）。返回新注册的名字。
  * 调用点：App.vue onDone，解析完成、存档写入之前。
+ * W-CHAR-GATE：主角与亲友的人物写经提交门（gate）；gate 为 null 时人物写跳过、
+ * 失败闭合，[背包]/[卷宗] 的条目提取照常跑（条目不在 character.* kind 里）。
  */
-export function extractTurnRegistrations(state: GameState): string[] {
+export async function extractTurnRegistrations(state: GameState, gate: CharacterGate | null = null): Promise<string[]> {
   const added: string[] = [];
   try {
     if (!state || typeof state !== 'object') return added;
     const reg = ensureTujian(state);
-    if (registerProtagonist(state)) added.push(protagonistName(state)); // 旧档补主角；新档定案时已注册，这里直接跳过
-    added.push(...registerFamilyFromRelations(state)); // [关系] 里的人
+    if (gate) {
+      if (await registerProtagonist(state, gate)) added.push(protagonistName(state)); // 旧档补主角；新档定案时已注册，这里直接跳过
+      added.push(...await registerFamilyFromRelations(state, gate)); // [关系] 里的人
+    }
     extractBackpack(reg, state, added); // [背包] 里的物
     extractChronicle(reg, state, added); // [卷宗] 三册里的名
   } catch { /* 提取失败不拦存档 */ }

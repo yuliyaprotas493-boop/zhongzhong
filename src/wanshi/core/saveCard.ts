@@ -7,7 +7,7 @@ import { BASE_STATS } from '../text/statsMeta';
 import type { SaveSlot } from './storage';
 import type { CultivationState } from '../types';
 import { readChapters } from './chapters';
-import { getGenre } from '../text/genres';
+import { getGenreMeta } from '../text/genreMeta';
 
 export interface SaveCardMeta {
   id: string;
@@ -20,7 +20,7 @@ export interface SaveCardMeta {
   phase: 'character' | 'life' | 'ended' | null;
   /** 用户可读状态文案：空存档 / 创角中 / 自由人生 / 已终了 / 已存档（phase 异常时不出现 undefined） */
   statusLabel: string;
-  genre: ReturnType<typeof getGenre>['id'];
+  genre: ReturnType<typeof getGenreMeta>['id'];
   genreLabel: string;
   ended: boolean;
   /** 消息总数 */
@@ -49,7 +49,7 @@ const trimStr = (v: unknown): string | null => (typeof v === 'string' && v.trim(
 export function readSlotMeta(slot: SaveSlot, activeId: string | null): SaveCardMeta {
   const st = slot.state;
   const ch = st ? (readCharacter(st) as Record<string, unknown>) : {};
-  const genre = getGenre(st?.genre);
+  const genre = getGenreMeta(st?.genre);
   const cul: CultivationState | null = genre.id === 'xianxia' && st && st.cultivation && typeof st.cultivation === 'object' && !Array.isArray(st.cultivation)
     ? st.cultivation
     : null;

@@ -1,0 +1,156 @@
+@layer foundation {
+/* UI Redo 2026-12-12: Compact layouts, remove decorative subtitles, rice/white/red only */
+
+/* P1: More Page - Compact rows instead of large cards */
+.mp-list { display: flex; flex-direction: column; gap: 0; }
+.mp-row {
+  display: flex; align-items: center; gap: var(--sp-3); min-height: 52px;
+  padding: var(--sp-3) var(--sp-4); border: 0; border-bottom: 1px solid var(--grey-2);
+  background: transparent; color: var(--ink); text-align: left;
+  font-size: var(--fs-14); cursor: pointer;
+  transition: background-color .2s ease;
+}
+.mp-row:first-child { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+.mp-row:last-of-type { border-bottom: 0; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }
+@media (hover: hover) and (pointer: fine) {
+  .mp-row:hover { background: var(--grey-1); }
+}
+.mp-row:active { background: var(--grey-2); }
+.mp-row-label { flex: 1; min-width: 0; font-weight: 500; }
+.mp-row-value { flex: none; font-size: var(--fs-12); color: var(--grey-7); }
+.mp-row-arrow { flex: none; color: var(--grey-6); opacity: .75; }
+
+.mp-note { margin: var(--sp-6) 0 0; padding: var(--sp-4); border-radius: 8px; background: var(--grey-1); }
+.mp-note-text { font-size: var(--fs-12); line-height: 1.65; color: var(--grey-7); margin: 0 0 var(--sp-3); }
+.mp-clear {
+  min-height: 44px; padding: 0 var(--sp-3); border-radius: 8px; border: 1px solid rgba(var(--red-rgb), .3);
+  background: transparent; color: var(--red); font-size: var(--fs-14); cursor: pointer; width: 100%;
+  transition: background .2s ease;
+}
+.mp-clear:active { background: rgba(var(--red-rgb), .05); }
+
+/* P1: Xiuxian Page - Remove radar, uniform bar colors, compact empty states, add bottom padding */
+.xx-stats { display: flex; flex-direction: column; gap: var(--sp-2); }
+.xx-radar { display: none; } /* Remove radar, keep bars only */
+.xx-bars { display: flex; flex-direction: column; gap: var(--sp-1); }
+.xx-bar {
+  display: flex; align-items: center; gap: var(--sp-2); min-height: 36px;
+  padding: var(--sp-1) 0; border: 0; background: transparent;
+  text-align: left; cursor: pointer; width: 100%;
+  transition: background .2s ease;
+}
+.xx-bar:hover { background: var(--grey-1); }
+.xx-bar-label { flex: none; width: 56px; font-size: var(--fs-14); color: var(--grey-7); }
+.xx-bar-track {
+  flex: 1; min-width: 0; height: 6px; border-radius: 3px; background: var(--grey-2);
+  overflow: hidden; position: relative;
+}
+.xx-bar-track i {
+  display: block; height: 100%; border-radius: 3px;
+  transition: width .5s ease;
+}
+.xx-bar-val {
+  flex: none; width: 40px; text-align: right; font: 600 var(--fs-14) ui-sans-serif, system-ui, sans-serif;
+  color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.xx-bar-delta {
+  flex: none; font-size: var(--fs-12); font-weight: 600;
+}
+.xx-bar-delta.plus { color: var(--green); }
+.xx-bar-delta.minus { color: var(--red); }
+.xx-bar-desc {
+  margin: var(--sp-1) 0 var(--sp-2) 56px; font-size: var(--fs-12); line-height: 1.65;
+  color: var(--grey-7); padding-left: var(--sp-3); border-left: 2px solid var(--grey-2);
+}
+
+.xx-empty { font-size: var(--fs-14); color: var(--grey-6); margin: 0; }
+.xx-sec-note { display: none; } /* Remove decorative subtitles */
+.xx-hint { display: none; } /* Remove explanatory hints */
+
+/* Add bottom clearance to avoid nav overlap */
+.xiuxian-pane { padding-bottom: calc(var(--nav-clearance) + var(--sp-4)); }
+
+/* P1: Settings - Fix switch overflow, compact headers, slim scrollbar */
+.world-switch {
+  width: 44px; height: 24px; border-radius: 12px;
+  border: 1px solid var(--grey-3); background: var(--grey-3);
+}
+.world-switch:after {
+  top: 1px; left: 1px; width: 20px; height: 20px;
+}
+.world-switch[aria-checked="true"]:after {
+  transform: translateX(20px);
+}
+
+.settings-group-title {
+  font-size: var(--fs-12); font-weight: 500; color: var(--grey-7);
+  padding: var(--sp-2) var(--sp-3); margin: 0;
+  letter-spacing: .02em; line-height: 1.4;
+}
+
+.settings-body::-webkit-scrollbar { width: 4px; }
+.settings-body::-webkit-scrollbar-track { background: transparent; }
+.settings-body::-webkit-scrollbar-thumb {
+  background: var(--grey-3); border-radius: 2px;
+}
+.settings-body { scrollbar-width: thin; scrollbar-color: var(--grey-3) transparent; }
+
+/* P2: World picker - rice/white palette, remove dark overlay */
+.world-picker-overlay {
+  background: rgba(var(--paper-rgb), .92);
+}
+.world-picker-sheet {
+  border-radius: 16px 16px 0 0;
+  max-height: 72vh;
+}
+.world-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* P2: Saves page - compact buttons */
+.save-card-actions { gap: var(--sp-2); }
+.save-card-actions .mini-btn {
+  min-height: 32px; padding: 0 var(--sp-2); font-size: var(--fs-12);
+}
+
+/* P2: Gate page - reduce spacing */
+.home-seal { width: 56px; height: 56px; margin-bottom: var(--sp-5); font-size: 22px; }
+.home-rule { margin: 0 auto var(--sp-5); }
+.home-subtitle { margin-bottom: var(--sp-8); }
+
+/* P2: Reader/Tujian empty states - remove poetic subtitles */
+.tj-empty-subtitle, .reader-empty-subtitle { display: none; }
+
+/* Global: Reduce red density - use accent for most UI chrome */
+.settings-icon:not(.danger), .mp-seal, .xx-seal {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+
+/* Feed bottom padding */
+.feed { padding-bottom: calc(var(--nav-clearance) + var(--sp-6)); }
+
+/* 真类名补修（截图验证后） */
+.tabbar { background: rgba(var(--paper-rgb), .9); }
+.mechanism-toggle { border: 0 !important; }
+
+/* 存档页真类名紧凑 */
+.saves-stats { display: none; }
+.save-card { padding: var(--sp-3); }
+.save-ops { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.save-ops button { min-height: 36px; padding: 0 var(--sp-3); font-size: var(--fs-12); }
+.saves-actions button { min-height: 44px; }
+.saves-hint { font-size: var(--fs-12); color: var(--grey-7); }
+.mp-note { box-sizing: border-box; }
+.mp-clear { box-sizing: border-box; display: block; margin: 0; }
+/* 更多页清空按钮对齐卡片内边距：paper-ink 后导入且 .mp-clear 为绝对定位
+   (right/bottom)，紧凑版 width:100% 会向左溢出贴屏。提高特异性改回静态流，
+   按钮左右边与注块文字同内边距对齐。 */
+.more-pane .mp-note .mp-clear {
+  position: static; right: auto; bottom: auto;
+  box-sizing: border-box; display: block; width: 100%; margin: 0;
+}
+
+}

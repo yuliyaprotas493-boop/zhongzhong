@@ -1,7 +1,10 @@
-/dist/
-/node_modules/
-/.test-out/
-
-# 本地审计与截图产物
-.audit/
-*.local.png
+node_modules/
+dist/
+single/
+Zhongzhong.html
+release-evidence/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc

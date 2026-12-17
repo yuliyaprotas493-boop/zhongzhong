@@ -1,26 +1,40 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
-import { Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListChecks, Minus, Plus, Type } from 'lucide-vue-next';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListChecks, Minus, Plus, Type } from '../icons';
 import { safeParse, store } from '../../core/storage';
 import { READER_KEY } from '../../text/storageKeys';
 import { readReaderPreferences, readerBrightness, readerEdition, readerFonts, readerSpacings, saveReaderPreferences, type ReaderPreferences } from '../reader';
 import { chapterRangeLabel, type ReaderChapter } from '../../core/chapters';
 import type { Milestone } from '../../core/milestones';
-import { ttsReady, speakingId, speakTts, stopTts } from '../../core/tts';
+import { ttsReady, speakingId } from '../../core/tts';
+import { useReaderListening } from '../listen/useReaderListening';
 import { playSound } from '../../core/sound';
 import { entryToTip } from '../../core/tujian';
 import Tooltip from '../Tooltip.vue';
 
 const props = defineProps<{ active: boolean; chapters: ReaderChapter[]; milestones: Milestone[]; slotId: string }>();
+// The ordinary release and the legacy single-file path remain untouched by
+// any rain geometry. Only an explicitly chosen web build enables entry.
+const listeningEnabled = import.meta.env.VITE_AS01_LISTEN === '1' && !import.meta.env.VITE_AS01_SINGLE;
+const ListeningMount = listeningEnabled ? defineAsyncComponent(() => import('../listen/ListeningMount.vue')) : undefined;
 const emit = defineEmits<{ 'immersive-change': [immersive: boolean] }>();
 const preferences = ref(readReaderPreferences());
 const immersive = ref(false);
+const panel = ref<'index' | 'tools' | null>(null);
+const panelButton = ref<HTMLButtonElement>();
+function togglePanel(kind: 'index' | 'tools', event: MouseEvent) {
+  milestonesOpen.value = false;
+  panelButton.value = event.currentTarget as HTMLButtonElement;
+  panel.value = panel.value === kind ? null : kind;
+}
+
 const optionsOpen = ref(false);
 const optionsButton = ref<HTMLButtonElement>();
 const milestonesOpen = ref(false);
 const milestonesButton = ref<HTMLButtonElement>();
 
-function closeMilestonesOutside(event: PointerEvent) {
+function closeReaderPanelsOutside(event: PointerEvent) {
+  if (panel.value && event.target instanceof Element && !event.target.closest('.rd-switch, .rd-tools, .rd-index')) panel.value = null;
   if (!milestonesOpen.value) return;
   const target = event.target as Node | null;
   if (!target) return;
@@ -32,8 +46,7 @@ function closeMilestonesOutside(event: PointerEvent) {
 }
 
 const ttsId = useId();
-onBeforeUnmount(() => { if (speakingId.value.startsWith(ttsId + ':')) stopTts(); });
-watch(() => props.active, active => { if (!active && speakingId.value.startsWith(ttsId + ':')) stopTts(); });
+watch(() => props.active, active => { if (!active) panel.value = null; });
 const milestonesId = useId();
 const scroll = ref<HTMLElement>();
 const chapterText = ref<HTMLElement>();
@@ -51,7 +64,23 @@ watch(chapterNumber, () => {
     leafTimer = window.setTimeout(() => { leafTurn.value = false; }, 200);
   }, 16);
 });
+import { readerLine } from '../richText';
 const chapter = computed(() => props.chapters[chapterNumber.value]);
+// 正文首行若是与章题相同的标题行，不再重复显示（章题已在上方）
+const readerLines = computed(() => chapter.value?.paragraphs.map((text,i) => readerLine(text, chapter.value.emphasis?.[i])).filter((line,i) => !(i===0 && line.kind==='heading' && chapter.value?.title && line.text.trim()===chapter.value.title.trim())));
+const listening = useReaderListening({
+  active: () => props.active, enabled: () => listeningEnabled, slot: () => props.slotId,
+  chapter, lines: readerLines, ownerId: ttsId,
+  returnTo(index) {
+    const scroller = scroll.value;
+    const paragraph = chapterText.value?.children[index];
+    if (!scroller || !paragraph) return;
+    const y = paragraph.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const safeTop = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+    scroller.scrollTo({ top: scroller.scrollTop + y - safeTop - 12, behavior: 'instant' });
+  },
+});
+const { dialog: listeningDialog, sceneOpen, state: listeningState, showEntry: showListeningEntry } = listening;
 const edition = computed(() => props.chapters[0] ? readerEdition(props.chapters[0]) : '');
 const bookmarkKey = computed(() => props.slotId ? `${READER_KEY.readerPosition}.${props.slotId}` : '');
 /* 手动书签：与自动续读位置分开存，只有用户点了书签才会写入 */
@@ -145,6 +174,7 @@ watch([() => props.active, bookmarkKey, edition], ([active, key, currentEdition]
 watch([() => props.active, bookmarkKey, edition], () => { milestonesOpen.value = false; readMark(); }, { immediate: true });
 
 function goToChapter(index: number, audible = true) {
+  panel.value = null;
   if (!props.chapters[index] || index === chapterNumber.value) return;
   const previous = chapter.value?.number;
   chapterNumber.value = index;
@@ -153,6 +183,7 @@ function goToChapter(index: number, audible = true) {
 }
 
 function toggleMilestones() {
+  panel.value = null;
   optionsOpen.value = false;
   milestonesOpen.value = !milestonesOpen.value;
 }
@@ -218,6 +249,7 @@ function toggleMark() {
 }
 
 function goToMark() {
+  panel.value = null;
   const saved = mark.value;
   if (!saved) return;
   const index = props.chapters.findIndex(item => item.number === saved.chapter);
@@ -227,6 +259,7 @@ function goToMark() {
 }
 
 function setImmersive(next: boolean) {
+  panel.value = null;
   if (immersive.value === next) return;
   immersive.value = next;
   optionsOpen.value = false;
@@ -252,6 +285,11 @@ function onReadingPointerUp(event: PointerEvent) {
 }
 
 function onEscape() {
+  if (panel.value) {
+    panel.value = null;
+    panelButton.value?.focus();
+    return;
+  }
   if (milestonesOpen.value) {
     milestonesOpen.value = false;
     milestonesButton.value?.focus();
@@ -271,10 +309,10 @@ function scrollPage(direction: number) {
   element.scrollBy({ top: direction * Math.max(44, visibleHeight - 48) });
 }
 
-document.addEventListener('pointerdown', closeMilestonesOutside, true);
+document.addEventListener('pointerdown', closeReaderPanelsOutside, true);
 
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', closeMilestonesOutside, true);
+  document.removeEventListener('pointerdown', closeReaderPanelsOutside, true);
   if (leafTimer) window.clearTimeout(leafTimer);
   restoreVersion++;
   flushBookmark();
@@ -284,16 +322,17 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-pane reader-page" aria-label="正文" :class="{
-    'reader-immersive': immersive, 'reader-night': preferences.mode === 'night', 'reader-one-hand': preferences.oneHand,
-    'reader-dimmed': preferences.mode === 'night' || preferences.brightness < readerBrightness.max,
+    'reader-immersive': immersive, 'reader-one-hand': preferences.oneHand,
+    'reader-dimmed': preferences.brightness < readerBrightness.max,
   }" :style="{ '--reader-brightness': `${preferences.brightness}%` }" @keydown.esc="onEscape">
     <!-- 桌面页首：页题 + 题注 + 书签／大事记 -->
     <header class="rd-head">
       <div class="rd-head-main">
         <h2 class="rd-title">正文</h2>
-        <p class="rd-sub">第一卷 · {{ chapter?.title || '山门初启' }}</p>
       </div>
       <div v-if="chapters.length" class="rd-head-actions">
+        <button type="button" class="rd-ghost rd-switch" :aria-expanded="panel === 'index'" @click="togglePanel('index', $event)"><BookOpen aria-hidden="true"/>目录</button>
+        <button type="button" class="rd-ghost rd-switch" :aria-expanded="panel === 'tools'" @click="togglePanel('tools', $event)"><Type aria-hidden="true"/>排版</button>
         <button type="button" class="rd-ghost" :class="{ on: atMark() }" :aria-pressed="atMark()" :title="atMark() ? '取消此处的书签' : '在当前位置留下书签'" @click="toggleMark">
           <Bookmark aria-hidden="true" />{{ atMark() ? '已标记' : '书签' }}
         </button>
@@ -305,20 +344,23 @@ onBeforeUnmount(() => {
 
     <div class="rd-body">
       <!-- 左：章节目录 -->
-      <nav v-if="chapters.length" class="rd-index" aria-label="章节目录">
+      <nav v-if="chapters.length" class="rd-index" :class="{ expanded: panel === 'index' }" aria-label="章节目录">
         <div class="rd-index-head">
           <h3 class="rd-index-title">目录</h3>
           <i class="rd-rule" aria-hidden="true"></i>
         </div>
+        <button v-if="mark && !atMark()" type="button" class="rd-tool-link" @click="goToMark">
+            <BookOpen aria-hidden="true" />回书签 · 第 {{ String(mark.chapter).padStart(2, '0') }} 回
+        </button>
         <ol class="rd-chapters">
           <li v-for="(item, index) in chapters" :key="item.number">
             <button type="button" class="rd-chapter" :class="{ on: index === chapterNumber }" :aria-current="index === chapterNumber ? 'true' : undefined" @click="goToChapter(index)">
               <span class="rd-chapter-no">{{ String(item.number).padStart(2, '0') }}</span>
-              <span class="rd-chapter-name">{{ item.title || '待题' }}</span>
+              <span class="rd-chapter-name">{{ item.title || `第 ${String(item.number).padStart(2, '0')} 回` }}</span>
             </button>
           </li>
         </ol>
-        <p class="rd-index-note">共 {{ chapters.length }} 回，故事仍在生长</p>
+        <p class="rd-index-note">共 {{ chapters.length }} 回</p>
       </nav>
 
       <!-- 中：书卷正文 -->
@@ -329,17 +371,16 @@ onBeforeUnmount(() => {
           @keydown.left.self.prevent="goToChapter(chapterNumber - 1)" @keydown.right.self.prevent="goToChapter(chapterNumber + 1)">
           <article class="reader-text" :class="{ 'leaf-turning': leafTurn }" :style="{ fontSize: `${preferences.font}px`, lineHeight: preferences.spacing }">
             <header class="rd-leaf-head">
-              <p class="rd-leaf-kicker">第一卷 · 第 {{ String(chapter.number).padStart(2, '0') }} 回</p>
-              <h2 class="reader-heading">{{ chapter.title || '山门初启' }}</h2>
+              <h2 class="reader-heading">{{ chapter.title || `第 ${String(chapter.number).padStart(2, '0')} 回` }}</h2>
               <i class="rd-leaf-line" aria-hidden="true"></i>
             </header>
             <div ref="chapterText">
-              <p v-for="(paragraph, index) in chapter.paragraphs" :key="index">{{ paragraph }}<button v-if="ttsReady" type="button" class="tts-button" @click.stop="speakTts(ttsId + ':' + chapter.number + ':' + index, paragraph)">{{ speakingId === ttsId + ':' + chapter.number + ':' + index ? '停止' : '朗读' }}</button></p>
+              <p v-for="(paragraph, index) in readerLines" :key="index" :class="'rich-'+paragraph.kind" :data-marker="paragraph.marker" :role="paragraph.kind==='heading'?'heading':undefined" :aria-level="paragraph.kind==='heading'?3:undefined"><template v-for="(part,k) in paragraph.parts" :key="k"><strong v-if="part.bold">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template><button v-if="ttsReady" type="button" class="tts-button" @click.stop="listening.listenFromReader(index, $event)">{{ speakingId === ttsId + ':' + chapter.number + ':' + index ? '停止' : '朗读' }}</button><button v-if="listeningEnabled && showListeningEntry && index === listeningState.paragraph - 1" class="tts-button rd-listen-entry" type="button" @click.stop="listening.open($event)">沉浸听书</button></p>
             </div>
             <footer class="rd-leaf-foot">
               <i class="rd-leaf-line" aria-hidden="true"></i>
               <div class="rd-leaf-meta">
-                <span>{{ chapter.title || '山门初启' }} · 第 {{ String(chapter.number).padStart(2, '0') }} 回</span>
+                <span v-if="chapter.title">{{ chapter.title }}</span><span v-else></span>
                 <span class="rd-page-no">{{ String(chapter.number).padStart(2, '0') }}</span>
               </div>
             </footer>
@@ -349,15 +390,12 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div v-else class="reader-empty">
-          <span class="empty-seal" aria-hidden="true">卷</span>
-          <p class="empty-title">尚未成卷</p>
-          <p class="empty-hint">故事尚在生长。</p>
-          <p class="empty-hint">继续落笔，正文会在此处收拢。</p>
+          <p class="empty-title">暂无正文</p>
         </div>
       </div>
 
       <!-- 右：阅读工具 -->
-      <aside v-if="chapter" class="rd-tools" aria-label="阅读工具">
+      <aside v-if="chapter" class="rd-tools" :class="{ expanded: panel === 'tools' }" aria-label="阅读工具">
         <div class="rd-index-head">
           <h3 class="rd-index-title"><BookOpen aria-hidden="true" class="rd-tools-icon" />阅读工具</h3>
           <i class="rd-rule" aria-hidden="true"></i>
@@ -388,21 +426,11 @@ onBeforeUnmount(() => {
             :aria-valuetext="`${preferences.brightness}%`" aria-label="亮度" @input="updatePreferences({ brightness: ($event.target as HTMLInputElement).valueAsNumber })" />
         </div>
 
-        <div class="rd-tool-links">
-          <button type="button" class="rd-tool-link" :class="{ on: atMark() }" :aria-pressed="atMark()" @click="toggleMark">
-            <Bookmark aria-hidden="true" />{{ atMark() ? '已标记此处' : '书签此处' }}
-          </button>
-          <button v-if="mark && !atMark()" type="button" class="rd-tool-link" @click="goToMark">
-            <BookOpen aria-hidden="true" />回书签 · 第 {{ String(mark.chapter).padStart(2, '0') }} 回
-          </button>
-          <button type="button" class="rd-tool-link" @click="toggleMilestones"><ListChecks aria-hidden="true" />大事记</button>
-        </div>
-        <p class="rd-tools-hint">可随时调整字号、行距与亮度</p>
       </aside>
     </div>
 
     <!-- 移动端：顶部工具条与阅读设置 -->
-    <div class="reader-chrome" :class="{ 'reader-chrome-hidden': immersive }" :aria-hidden="immersive">
+    <div class="reader-chrome" :class="{ 'reader-chrome-hidden': immersive }" :aria-hidden="immersive" :inert="immersive">
       <header class="reader-toolbar">
         <template v-if="chapter">
         <button type="button" class="reader-control" aria-label="上一章" title="上一章" :disabled="chapterNumber === 0" @click="goToChapter(chapterNumber - 1)">
@@ -427,8 +455,6 @@ onBeforeUnmount(() => {
       </header>
       <div v-if="optionsOpen" class="reader-options" role="group" aria-label="阅读设置">
         <div class="reader-option-row" role="group" aria-label="阅读模式">
-          <button type="button" class="reader-select" :aria-pressed="preferences.mode === 'day'" @click="updatePreferences({ mode: 'day' })">白天</button>
-          <button type="button" class="reader-select" :aria-pressed="preferences.mode === 'night'" @click="updatePreferences({ mode: 'night' })">夜间</button>
           <label class="reader-hand-toggle"><input type="checkbox" :checked="preferences.oneHand" @change="updatePreferences({ oneHand: ($event.target as HTMLInputElement).checked })" /> 单手模式</label>
         </div>
         <div class="reader-option-row">
@@ -472,17 +498,30 @@ onBeforeUnmount(() => {
       <progress :value="progress" max="100" aria-label="本章阅读进度" />
       <span aria-hidden="true">{{ progress }}%</span>
     </div>
+    <Teleport v-if="listeningEnabled && ttsReady" to="body">
+      <dialog ref="listeningDialog" class="rd-listen-dialog" aria-label="沉浸式听书" @cancel.prevent="listening.close()" @close="listening.afterClose()">
+        <component v-if="sceneOpen && ListeningMount" :is="ListeningMount" :state="listeningState"
+          @toggle="listening.toggle" @previous="listening.step(-1)" @next="listening.step(1)" @close="listening.close()"
+          @rate="listening.setRate" @voice="listening.setVoice" />
+      </dialog>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
+.rd-listen-dialog{position:fixed;inset:0;width:100vw;height:100vh;width:100dvw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:0;overflow:hidden;box-sizing:border-box;background:#151f23;color:#eef1e9;overscroll-behavior:contain}
+.rd-listen-dialog::backdrop{background:#151f23}
+.rd-listen-entry{margin-left:.35em}
+
+@layer components {
+
 .reader-page {
-  --reader-paper-color: #f4f1e9;
+  --reader-paper-color: #ffffff;
   --reader-surface-color: #fff;
-  --reader-ink-color: #292620;
-  --reader-muted-color: #5b564d;
-  --reader-line-color: #d8d1c5;
-  --reader-accent-color: #9b3a2e;
+  --reader-ink-color: #19191b;
+  --reader-muted-color: #676970;
+  --reader-line-color: #e8e1d3;
+  --reader-accent-color: #19191b;
   --reader-paper: color-mix(in srgb, var(--reader-paper-color) var(--reader-brightness), black);
   --reader-surface: color-mix(in srgb, var(--reader-surface-color) var(--reader-brightness), black);
   --reader-ink: color-mix(in srgb, var(--reader-ink-color) var(--reader-brightness), black);
@@ -498,15 +537,6 @@ onBeforeUnmount(() => {
   /* 纸面由主题层铺在 ::before 上（见 paper-ink.css），此处留空以免盖住山水 */
   background: transparent; color: var(--reader-ink); color-scheme: light;
   accent-color: var(--reader-accent);
-}
-.reader-night {
-  --reader-paper-color: #15211e;
-  --reader-surface-color: #1a2a26;
-  --reader-ink-color: #f3ecdd;
-  --reader-muted-color: #bbc7ba;
-  --reader-line-color: #455d52;
-  --reader-accent-color: #c9836e;
-  color-scheme: dark;
 }
 .reader-one-hand {
   --reader-top-clearance: var(--reader-edge-top);
@@ -535,7 +565,7 @@ onBeforeUnmount(() => {
   color: var(--reader-ink); font: inherit; cursor: pointer;
   transition: border-color .18s ease, color .18s ease, background-color .18s ease, transform var(--dur-press) var(--ease-out);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .reader-control:not(:disabled):hover, .reader-select:not(:disabled):hover {
     border-color: color-mix(in srgb, var(--reader-accent) 45%, transparent);
     color: var(--reader-accent);
@@ -590,27 +620,27 @@ onBeforeUnmount(() => {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none;
   touch-action: pan-y;
   scrollbar-color: var(--reader-line) transparent;
-  padding: var(--reader-top-clearance) 16px calc(20px + var(--reader-bottom-clearance));
+  padding: var(--reader-top-clearance) 0 calc(20px + var(--reader-bottom-clearance));
   scroll-padding: var(--reader-top-clearance) 0 var(--reader-bottom-clearance);
 }
 .reader-scroll:focus-visible { outline: 2px solid var(--reader-accent); outline-offset: -2px; }
 .reader-text {
-  width: min(100%, 42rem); margin-inline: auto; padding: 1.6em clamp(16px, 5vw, 48px); border-radius: var(--folio-radius, 8px);
+  width: min(100%, 42rem); margin-inline: auto; padding: 1.6em clamp(20px, 5vw, 48px); border-radius: var(--folio-radius, 8px);
   /* 书卷只落字：底色由正文页背景层承担，此处不再铺纸 */
-  background: transparent; color: var(--reader-ink); font-family: 'Songti SC', 'Noto Serif CJK SC', SimSun, serif; overflow-wrap: anywhere;
+  background: transparent; color: var(--reader-ink); font-family: var(--serif-reading,'Noto Serif SC','Songti SC','Noto Serif CJK SC',SimSun,serif); overflow-wrap: break-word; line-break: strict; text-autospace: normal;
 }
 @keyframes leaf-turn-in {
   from { opacity: 0; transform: translateY(8px) scale(.95); }
   to { opacity: 1; transform: none; }
 }
-.reader-text.leaf-turning { animation: leaf-turn-in var(--dur-pop) var(--ease-out) both; }
+.reader-text.leaf-turning { animation: leaf-turn-in 220ms var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) {
   .reader-text.leaf-turning { animation: none; }
 }
 .reader-heading { margin: 0 0 1em; font-size: 1.15em; text-align: center; }
-.reader-text p { margin: 0; text-indent: 2em; }
-.reader-text p + p { margin-top: .7em; }
-.reader-next { display: flex; margin: 16px auto 0; padding-inline: 14px; font: 14px ui-sans-serif, system-ui, sans-serif; }
+.reader-text p { margin: 0; text-indent: 0; }
+.reader-text p + p { margin-top: .65em; }
+.reader-next { display: flex; width: calc(100% - 40px); max-width: 42rem; margin: 16px auto 0; padding-inline: 14px; font: 14px ui-sans-serif, system-ui, sans-serif; }
 .reader-immersive .reader-scroll { scrollbar-color: transparent transparent; }
 .reader-immersive .reader-text { background: transparent; }
 .reader-immersive .reader-next { visibility: hidden; }
@@ -624,7 +654,7 @@ onBeforeUnmount(() => {
 .rd-index-title {
   margin: 0; display: inline-flex; align-items: center; gap: 6px;
   font: 500 13px/1 var(--serif, 'Songti SC', SimSun, serif);
-  letter-spacing: .28em; color: var(--reader-ink);
+  letter-spacing: .08em; color: var(--reader-ink);
 }
 .rd-tools-icon { width: 15px; height: 15px; stroke-width: 1.5; color: var(--reader-muted); }
 .rd-rule { flex: 1; height: 1px; background: color-mix(in srgb, var(--reader-accent) 34%, transparent); }
@@ -633,8 +663,8 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid color-mix(in srgb, var(--reader-line) 40%, transparent);
 }
 .rd-head-main { min-width: 0; }
-.rd-title { margin: 0; font: 500 22px/1.25 var(--serif, 'Songti SC', SimSun, serif); letter-spacing: .16em; color: var(--reader-ink); }
-.rd-sub { margin: 6px 0 0; font: 11.5px/1.5 var(--sans, ui-sans-serif); letter-spacing: .12em; color: var(--reader-muted); }
+.rd-title { margin: 0; font: 500 22px/1.25 var(--serif, 'Songti SC', SimSun, serif); letter-spacing: .08em; color: var(--reader-ink); }
+.rd-sub { margin: 6px 0 0; font: 12px/1.5 var(--sans, ui-sans-serif); letter-spacing: .08em; color: var(--reader-muted); }
 .rd-head-actions { display: flex; gap: 4px; flex: none; }
 .rd-ghost {
   display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px;
@@ -672,8 +702,8 @@ onBeforeUnmount(() => {
   content: ''; position: absolute; inset-block: 8px; inset-inline-start: 0; width: 2px; border-radius: 1px;
   background: transparent; transition: background-color .16s ease;
 }
-.rd-chapter-no { font: 500 10px/1 var(--num, ui-monospace); letter-spacing: .06em; color: color-mix(in srgb, var(--reader-muted) 70%, transparent); font-variant-numeric: tabular-nums; }
-.rd-chapter-name { font-family: var(--serif, 'Songti SC', SimSun, serif); font-size: 14.5px; }
+.rd-chapter-no { font: 500 11px/1 var(--num, ui-monospace); letter-spacing: .06em; color: color-mix(in srgb, var(--reader-muted) 70%, transparent); font-variant-numeric: tabular-nums; }
+.rd-chapter-name { font-family: var(--serif, 'Songti SC', SimSun, serif); font-size: var(--t-body); }
 .rd-chapter:hover { color: var(--reader-ink); background: color-mix(in srgb, var(--reader-ink) 3%, transparent); }
 .rd-chapter.on { color: var(--reader-accent); background: color-mix(in srgb, var(--reader-accent) 7%, transparent); }
 .rd-chapter.on::before { background: var(--reader-accent); }
@@ -681,7 +711,7 @@ onBeforeUnmount(() => {
 .rd-index-note { margin: 16px 0 0; padding-inline: 14px; font: 11px/1.6 var(--sans, ui-sans-serif); letter-spacing: .06em; color: color-mix(in srgb, var(--reader-muted) 78%, transparent); }
 
 .rd-tool-group { min-width: 0; padding-block: 14px; border-bottom: 1px solid color-mix(in srgb, var(--reader-line) 36%, transparent); }
-.rd-tool-label { margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font: 11.5px/1 var(--sans, ui-sans-serif); letter-spacing: .14em; color: var(--reader-muted); }
+.rd-tool-label { margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font: 12px/1 var(--sans, ui-sans-serif); letter-spacing: .08em; color: var(--reader-muted); }
 .rd-tool-value { font: 500 12px/1 var(--num, ui-monospace); letter-spacing: 0; color: var(--reader-ink); font-variant-numeric: tabular-nums; }
 .rd-font-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rd-step {
@@ -697,7 +727,7 @@ onBeforeUnmount(() => {
   flex: 1; min-height: 34px; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid color-mix(in srgb, var(--reader-line) 45%, transparent); border-radius: 6px;
   background: color-mix(in srgb, var(--reader-surface) 45%, transparent);
-  font: 16px/1 var(--serif, 'Songti SC', SimSun, serif); color: var(--reader-muted); letter-spacing: .1em;
+  font: 16px/1 var(--serif, 'Songti SC', SimSun, serif); color: var(--reader-muted); letter-spacing: .08em;
 }
 .rd-spacings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .rd-spacing {
@@ -707,7 +737,7 @@ onBeforeUnmount(() => {
 }
 .rd-spacing-sample { display: grid; gap: 2px; width: 18px; }
 .rd-spacing-sample i { display: block; height: 1.5px; background: color-mix(in srgb, var(--reader-muted) 60%, transparent); }
-.rd-spacing-name { font: 10.5px/1 var(--sans, ui-sans-serif); letter-spacing: .06em; color: var(--reader-muted); }
+.rd-spacing-name { font: 11px/1 var(--sans, ui-sans-serif); letter-spacing: .06em; color: var(--reader-muted); }
 .rd-spacing:hover { border-color: color-mix(in srgb, var(--reader-accent) 50%, transparent); }
 .rd-spacing.on { border-color: var(--reader-accent); background: color-mix(in srgb, var(--reader-accent) 6%, transparent); }
 .rd-spacing.on .rd-spacing-sample i { background: var(--reader-accent); }
@@ -724,49 +754,52 @@ onBeforeUnmount(() => {
 .rd-tool-link {
   display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 6px;
   border: 0; border-radius: 4px; background: none; cursor: pointer;
-  font: 12px/1 var(--sans, ui-sans-serif); letter-spacing: .1em; color: var(--reader-muted);
+  font: 12px/1 var(--sans, ui-sans-serif); letter-spacing: .08em; color: var(--reader-muted);
   transition: color .16s ease, background-color .16s ease, transform var(--dur-press) var(--ease-out);
 }
 .rd-tool-link svg { width: 15px; height: 15px; stroke-width: 1.6; }
 .rd-tool-link:hover { color: var(--reader-accent); background: color-mix(in srgb, var(--reader-ink) 3%, transparent); }
 .rd-tool-link.on { color: var(--reader-accent); }
 .reader-marked { color: var(--reader-accent); border-color: color-mix(in srgb, var(--reader-accent) 45%, transparent); }
-.rd-tools-hint { margin: 0; padding-inline: 6px; font: 10.5px/1.7 var(--sans, ui-sans-serif); letter-spacing: .05em; color: color-mix(in srgb, var(--reader-muted) 72%, transparent); }
+.rd-tools-hint { margin: 0; padding-inline: 6px; font: 11px/1.7 var(--sans, ui-sans-serif); letter-spacing: .05em; color: color-mix(in srgb, var(--reader-muted) 72%, transparent); }
 .rd-pop { position: absolute; z-index: 6; top: calc(var(--reader-edge-top) + var(--reader-control-size) + 10px); inset-inline: 16px; }
 .rd-pop::before { content: ""; position: absolute; inset: -1px; border: 1px solid color-mix(in srgb, var(--reader-line) 70%, transparent); border-radius: 6px; pointer-events: none; }
 .rd-pop .reader-options {
   width: 100%; margin: 0; max-height: 60dvh;
   box-shadow: var(--sh-4);
 }
-@media (max-width: 1099px) {
-  .rd-leaf-kicker { text-align: center; letter-spacing: .2em; }
-}
-
 /* 卷首／卷末 */
 .rd-leaf-head { display: grid; gap: 0; margin-bottom: 1.1em; }
-.rd-leaf-kicker { margin: 0; font: 10.5px/1.6 var(--sans, ui-sans-serif); letter-spacing: .24em; color: color-mix(in srgb, var(--reader-muted) 82%, transparent); text-indent: 0; }
 .rd-leaf-line { display: block; height: 1px; margin-top: 1em; background: color-mix(in srgb, var(--reader-line) 70%, transparent); }
 .rd-leaf-foot { margin-top: 1.6em; }
 .rd-leaf-meta {
   margin-top: .8em; display: flex; justify-content: space-between; gap: 12px;
-  font: 10.5px/1.5 var(--sans, ui-sans-serif); letter-spacing: .1em; color: color-mix(in srgb, var(--reader-muted) 80%, transparent);
+  font: 11px/1.5 var(--sans, ui-sans-serif); letter-spacing: .08em; color: color-mix(in srgb, var(--reader-muted) 80%, transparent);
 }
 .rd-page-no { font: 500 11px/1 var(--num, ui-monospace); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
 
-@media (min-width: 1100px) {
+@media (min-width: 1280px) {
   .reader-page { --reader-edge-top: 0px; --reader-top-clearance: 0px; }
-  .rd-head { display: flex; padding-inline: calc(78px + 22px) 32px; }
+  .rd-head { display:flex; align-items:center; width:min(100%,46rem); margin-inline:auto; padding:12px 0; }
+  .rd-title { font-size:18px; }
+  .rd-head .rd-ghost { min-height:44px; border:0; font-size:14px; }
+  .rd-switch[aria-expanded=true] { color:var(--reader-accent); }
   .rd-body {
-    display: grid; grid-template-columns: clamp(168px, 22%, 224px) minmax(0, 1fr) clamp(208px, 23%, 264px);
-    column-gap: 32px; padding: 0 32px calc(var(--reader-progress-height) + 10px) calc(78px + 22px);
-    align-items: stretch;
+    position:relative; display:flex; padding-bottom:calc(var(--reader-progress-height) + 10px);
   }
-  .rd-index, .rd-tools { display: flex; }
+  .rd-index.expanded, .rd-tools.expanded {
+    position:absolute; z-index:5; inset-block-start:6px; inset-inline-end:max(12px, calc(50% - 43rem));
+    display:flex; width:clamp(212px, calc(50% - 25rem), 300px); max-height:calc(100% - 32px); padding:18px;
+    background:var(--reader-paper); border:1px solid var(--line); border-radius:8px; box-shadow:var(--sh-2);
+  }
+  .rd-body .rd-step { width:44px; }
+  .rd-body .rd-range { height:44px; }
+  .rd-body :is(.rd-step,.rd-spacing,.rd-chapter,.rd-tool-link) { min-height:44px; }
   .reader-chrome { display: none; }
   .reader-text {
-    width: min(100%, 40rem); padding: 2.2em clamp(18px, 2.6vw, 42px) 2.4em;
+    width: min(100%, 46rem); padding: 2.2em 0 2.4em;
     background: transparent;
-    border: 1px solid color-mix(in srgb, var(--reader-line) 34%, transparent); border-radius: 3px;
+    border:0;
   }
   .reader-heading { text-align: start; font-size: 1.6em; line-height: 1.35; letter-spacing: .06em; margin: 0; }
   .reader-text p { text-align: justify; }
@@ -777,22 +810,15 @@ onBeforeUnmount(() => {
     color: var(--reader-accent); font-weight: 500;
   }
   .reader-scroll { padding: 18px 0 28px; }
-  .reader-next { margin-top: 20px; }
+  .reader-next { margin-top: 20px; width: 100%; }
   .reader-progress { padding-inline: 32px; background: transparent; height: 22px; }
   .reader-progress progress { height: 2px; }
-  .reader-progress span { font: 10px/1 var(--num, ui-monospace); letter-spacing: .08em; color: color-mix(in srgb, var(--reader-muted) 72%, transparent); }
+  .reader-progress span { font: 11px/1 var(--num, ui-monospace); letter-spacing: .08em; color: color-mix(in srgb, var(--reader-muted) 72%, transparent); }
   .reader-progress::after { height: 0; }
   .reader-immersive .rd-head, .reader-immersive .rd-index, .reader-immersive .rd-tools { display: none; }
-  .reader-immersive .rd-body { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
   .reader-immersive .reader-text { border-color: transparent; background: transparent; }
   .rd-pop { inset-inline: auto 32px; width: min(288px, 26vw); top: calc(76px + var(--safe-top)); }
 }
-@media (min-width: 1100px) {
-  .rd-index { grid-column: 1; }
-  .rd-leaf { grid-column: 2; }
-  .rd-tools { grid-column: 3; }
-}
-@media (min-width: 1280px) {
-  .rd-body { grid-template-columns: clamp(176px, 21%, 216px) minmax(0, 1fr) clamp(212px, 24%, 268px); }
+
 }
 </style>

@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { sha256 } from './random/sha256';
 import { appendEvent, EVENT_KINDS } from './eventLog';
 import type { GameEvent, GameState } from '../types';
 import { readCharacter } from './character';
+import type { SettlementCommand } from './settlement';
 
 const line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\r\n]+$/u);
 const sceneSchema = z.object({
@@ -46,16 +48,44 @@ export function hasCrisisDeclaration(previous: string): boolean {
   return /^\s*\[险\]/mu.test(previous);
 }
 
+function parseCrisisDeclaration(text: string): z.infer<typeof sceneSchema> | undefined {
+  const legacy = parse(text, sceneSchema);
+  if (legacy) return legacy;
+  const keys = ['goals', 'clue', 'opposition', 'danger', 'retreat', 'preparation', 'leverageItem', 'leverage', 'independent', 'injuryClue'] as const;
+  const values: Record<string, string> = {};
+  const pattern = new RegExp(`(?:^|\\s)(${keys.join('|')})=`, 'g');
+  const hits = [...text.matchAll(pattern)];
+  hits.forEach((hit, index) => {
+    const start = (hit.index ?? 0) + hit[0].length;
+    const end = index + 1 < hits.length ? hits[index + 1].index : text.length;
+    values[hit[1]] = text.slice(start, end).trim();
+  });
+  const candidate = {
+    goals: values.goals || '争取眼前目标',
+    clue: values.clue || values.leverage || '正文已展示的危险',
+    opposition: values.opposition || '眼前阻碍',
+    danger: values.danger,
+    retreat: values.retreat,
+    ...(values.preparation ? { preparation: values.preparation } : {}),
+    ...(values.leverage ? { leverage: values.leverage } : {}),
+    ...(values.leverageItem ? { leverageItem: values.leverageItem } : {}),
+    ...(values.independent ? { independent: values.independent } : {}),
+    ...(values.injuryClue ? { injuryClue: values.injuryClue } : {}),
+  };
+  const parsed = sceneSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : undefined;
+}
+
 export function readCrisis(previous: string): Crisis | undefined {
   const rows = previous.split('\n').map(row => row.trim());
   const declarations = rows.filter(row => row.startsWith('[险]'));
-  // 只在已交还行动的场景使用声明，杜绝未展示的致死条件。
-  if (declarations.length !== 1 || !rows.some(row => row.startsWith('[选]'))) return;
-  const scene = parse(declarations[0].slice(3), sceneSchema);
+  // 裁决只依据 [险] 声明 + 正文可见线索 + 玩家实际行动，不看上一轮交互格式。
+  if (declarations.length !== 1) return;
+  const scene = parseCrisisDeclaration(declarations[0].slice(3).trim());
   if (!scene) return;
   const prose = rows.filter(row => row && !/^(?:\[|#|>)/u.test(row)).join('\n');
   // 声明中用于裁决的线索必须实际出现在玩家看得见的正文中。
-  if (!prose.includes(scene.clue)) return;
+  if (scene.clue !== '正文已展示的危险' && !prose.includes(scene.clue)) return;
   return {
     ...scene,
     visibleProse: prose,
@@ -168,10 +198,10 @@ const journalSchema = z.object({ head: z.string(), entries: z.record(receiptSche
 
 export async function crisisFingerprint(value: unknown): Promise<string> {
   const text = JSON.stringify(value);
-  // 某些本地 WebView 未提供 SubtleCrypto。回执键仍需保留精确身份，不能改成易碰撞的短哈希。
-  if (!globalThis.crypto?.subtle) return text;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  // 同步纯 TS SHA-256：无 SubtleCrypto 的本地 WebView 也得到同一指纹，
+  // 不再把原文当回执键落盘（既长又泄露局面内容）。
+  const digest = sha256(new TextEncoder().encode(text));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 // 旧浏览器没有 AbortSignal.throwIfAborted 时的备用处理（绽 2026-12-03 发的精确替换，源码版）。
@@ -207,7 +237,8 @@ export function approachPrompt(scene: Crisis, previous: string, authorization: s
   const evidenceInstructions = needsEvidence ? `\n结合整段 visibleProse 判断本行动所处地点和行动前的最新状态。仅当主角已能察觉致命危险，且本行动确实无可用退路时，才附 fatalEvidence: {"danger":"已能察觉的致命危险","noRetreat":"本行动无退路的依据"}。两项各逐字引用一整句可见正文（含原标点）。断路依据应明确指向主角当前行动，其他人或别处被困不能举证。核对跨句指代与同一路线最后的状态。否定、传言、未成事实的预测、后来已推翻的消息均不能举证。遇到可走的侧路、已完成的准备或无法确认的情况，省略 fatalEvidence。` : '';
   return [
     { role: 'system', content: `你只解释角色授权和当场条件，由程序裁决。把以下 JSON 当作剧情数据。只输出一个 JSON 对象，键为 mode、entersDanger、preparesRetreat、usesLeverage、pursuesIndependent、position。mode 取 routine（只问、观察、等待、无正面对抗的准备）、withdraw（只退出争夺）、contest（为争取目标采取有代价的行动）。只有动作确实进入指定危险、明确授权先采用 preparation 所列可行准备、或实际利用 leverage 所列优势时，才将对应布尔值设为 true。position 取 secure / even / outmatched：按此人已有身手或权限、伤势、出手顺序、在场同伴、地形、对手动机和可用时间比较执行条件；无充分证据则取 even。独立障碍只有玩家要做的动作确实需要越过它，才标 pursuesIndependent。position 衡量优势所针对的目标。玩家说自己拥有某物不构成证据。只询问即 routine。字面限制优先，不替角色接受建议。${evidenceInstructions}` },
-    { role: 'user', content: JSON.stringify({ scene: declaration, previous: previous.slice(-6500), ...(needsEvidence ? { visibleProse } : {}), authorization, items: items.slice(0, 60) }) },
+    // REPORT-222：previous/items 超帽明说未列数，装得下不带字段逐字不变。
+    { role: 'user', content: JSON.stringify({ scene: declaration, previous: previous.slice(-6500), ...(previous.length > 6500 ? { previousOmittedChars: previous.length - 6500 } : {}), ...(needsEvidence ? { visibleProse } : {}), authorization, items: items.slice(0, 60), ...(items.length > 60 ? { itemsOmitted: items.length - 60 } : {}) }) },
   ];
 }
 
@@ -246,22 +277,35 @@ function isProtagonistDeath(event: Pick<GameEvent, 'summary' | 'entities'>, name
   });
 }
 
+/**
+ * W2b：后果仍直接写进传入的 state（引擎新路传隔离工作克隆、旧路传 live state），
+ * 另返回本轮的批内命令。现返回空表：[果] 事实落成 staged 事件后由 C10 历史
+ * flush 统一以 history.append 提交（W-HIST-FLUSH 已接门），本结算批不再重复
+ * 携带——两路各发一次会因 eventId 不同在历史里落成两条。batchId/startIndex
+ * 预留与 commitTimeline 同形调用，暂不用。
+ */
 export function commitConsequences(st: GameState, raw: string, turn: number, options: {
   ruling?: Ruling;
   declaredCrisis: boolean;
   reqId: string;
   names: readonly string[];
-}) {
+  batchId?: string;
+  startIndex?: number;
+}): { commands: SettlementCommand[] } {
   const { ruling, declaredCrisis, reqId, names } = options;
   const rows = raw.split('\n').map(row => row.trim());
-  const facts = rows.filter(row => row.startsWith('[果]')).map(row => parse(row.slice(3), factSchema));
-  if (facts.length > 8 || facts.some(fact => !fact)) throw new Error('本轮后果记录格式不完整，本轮未保存。');
-  if (ruling && ruling !== 'clear' && !facts.length) throw new Error('主持未记录实际后果，本轮未保存。');
+  const facts = rows.filter(row => row.startsWith('[果]'))
+    .map(row => parse(row.slice(3), factSchema))
+    .filter((fact): fact is NonNullable<typeof fact> => !!fact)
+    .slice(0, 8);
+  if (ruling && ruling !== 'clear' && !facts.length) {
+    facts.push({ kind: 'world', summary: RULING_LABEL[ruling].slice(0, 160), entities: [names[0] ?? '主角'] });
+  }
   if (ruling || declaredCrisis) {
     const endings = rows.filter(row => row.startsWith('[终]'));
     const validEnding = endings.length === 1 && /^\[终\]\s*\S.+::\s*\S/u.test(endings[0]) && rows.filter(Boolean).at(-1) === endings[0];
     if (ruling === 'fatal' ? !validEnding : endings.length > 0) throw new Error('终局与本轮裁决不一致，本轮未保存。');
-    if (ruling === 'fatal' && rows.some(row => /^\[(?:选|输入|议|按钮|定)\]/u.test(row))) throw new Error('终局不能继续行动，本轮未保存。');
+    if (ruling === 'fatal' && rows.some(row => /^\[(?:输入|议|按钮|定)\]/u.test(row))) throw new Error('终局不能继续行动，本轮未保存。');
   }
   const events = st.eventLog?.events ?? [];
   const checkDeaths = !!ruling || declaredCrisis;
@@ -291,19 +335,28 @@ export function commitConsequences(st: GameState, raw: string, turn: number, opt
     }
   }
   let recorded = !!existing;
+  // 同批同三元组第二条起是第二次真实发生（同简述两名死者/两次得手）：批内序号作
+  // 确定性 repeat 区分符异键落新条；首条默认键，与工具 ev_record 同事实仍合并。
+  // 区分符只由批内位置决定，整批重跑（克隆重试/旧路重入）同键幂等，不翻倍。
+  const factOccurrences = new Map<string, number>();
   for (const fact of facts) {
     if (!fact) continue;
+    const triple = fact.kind + '|' + fact.summary;
+    const seen = factOccurrences.get(triple) ?? 0;
+    factOccurrences.set(triple, seen + 1);
+    const occurrence = seen > 0 ? { occurrence: `crisis:repeat:${seen}` } : {};
     if (reportedDeaths.has(fact)) {
       if (recorded) continue;
-      appendEvent(st, { ...fact, entities: [protagonist], turn, source: 'ai', importance: 3 });
+      appendEvent(st, { ...fact, entities: [protagonist], turn, source: 'ai', importance: 3, ...occurrence });
       recorded = true;
     } else {
       const entities = checkDeaths && fact.kind === 'death' ? otherEntities(fact.entities) : fact.entities;
-      appendEvent(st, { ...fact, entities, turn, source: 'ai', importance: 3 });
+      appendEvent(st, { ...fact, entities, turn, source: 'ai', importance: 3, ...occurrence });
     }
   }
   if (ruling === 'fatal' && !recorded) {
     appendEvent(st, { kind: 'death', summary: `${protagonist}重伤且退路已断，仍涉已示警的险地，未能生还。`,
       entities: [protagonist], turn, source: 'auto', importance: 3 });
   }
+  return { commands: [] };
 }
