@@ -16,7 +16,7 @@ import { timelineContext, timelineInstructions } from './timeline';
 import { CONSEQUENCE_RULES } from '../text/consequenceRules';
 import { OPENING_METHODS } from '../text/openingScenes';
 import { OPENING_MODULE } from '../text/openingBook';
-import { egiProtocolFor, egiSlimProtocolFor } from '../text/egiProtocol';
+import { LOCAL_MEDIA_GUIDE, egiProtocolFor, egiSlimProtocolFor } from '../text/egiProtocol';
 import { selectEgiSupply } from './experiment/egiSupply';
 import { CREATION_RULES } from '../text/creationRules';
 import { creationRequestContract } from './creationRequestContract';
@@ -716,7 +716,7 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
     ? mindBlocks.filter(b => !noticeBlocks.includes(b))
     : mindBlocks;
   const expression = st.phase === 'life'
-    ? (slimLife ? egiSlimProtocolFor() : egiProtocolFor('life')) + expressionSupply.feedback : '';
+    ? (slimLife ? egiSlimProtocolFor() : egiProtocolFor('life')) + '\n' + LOCAL_MEDIA_GUIDE + expressionSupply.feedback : '';
   return {
     priorityCount: 12 + noticeBlocks.length, // historySummary 进优先：原文已删，摘要不得再被总预算静默裁掉
     // v1.3.132 消融：E0 时 contract 走 129 版选项节（coreRulesFor），full 路径走 fallbackPromptFor 的变体。

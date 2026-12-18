@@ -339,6 +339,8 @@ checkpointEnd?: number;
 checkpoint?: { end: number; summary: string; replacedChars?: number; storedEnd?: number; orphan?: boolean } | null;
 /** 负缓存生效时 false：只许 checkpoint 复用，不许 fresh 现压（推进/回退都不调模型）。 */
 allowFresh?: boolean;
+/** Optional proof that even the shortest legal summary cannot be admitted. */
+canAdmitFresh?: (minimalHistory: object[]) => boolean;
 trigger?: CompactionTrigger;
 }): Promise<CompactionResult> {
 const trigger = input.trigger ?? 'tier';
@@ -395,7 +397,9 @@ const attempt = async (
     // Even the cheapest nonempty legal summary adds one JSON character.
     // If that lower bound cannot shrink the wire prefix, never pay a model
     // to produce a candidate that the unchanged no-shrink gate must reject.
-    if (measureText(replacement('1')).chars >= shadowed.chars) {
+    const minimum = replacement('1');
+    if (measureText(minimum).chars >= shadowed.chars ||
+        input.canAdmitFresh?.([...input.history.slice(0, range.start), ...minimum, ...input.history.slice(range.end)]) === false) {
       return { applied: false, history: input.history, summary: null, replacedChars: range.replacedChars,
         newTotal: currentTotal, reason: 'no-compressible', needsRebuild: false, ...accounting, ...retainedUserInfo };
     }
