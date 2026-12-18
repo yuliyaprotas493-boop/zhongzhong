@@ -484,6 +484,10 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .tab-pane .composer .stop-btn svg{width:26px;height:26px;fill:currentColor}
 .tab-pane .composer .stop-btn.is-saving{background:var(--surface);color:var(--ink);font:inherit;font-size:12px;letter-spacing:0;white-space:nowrap;opacity:1;cursor:progress}
 .tab-pane .generation-status{color:#70747d;font-size:14px;line-height:1.6}
+.feed .generation-status .ai-status{display:inline-flex;align-items:center;gap:.55rem}
+.feed .generation-status .writing-wait{height:auto;gap:4px}
+.feed .generation-status .writing-wait i{width:4px;height:4px}
+@media(prefers-reduced-motion:reduce){.feed .generation-status .writing-wait i{opacity:.75!important}}
 .tab-pane .stream-skeleton span{background:#e6e9ed}
 .tab-pane .story-composition{border:1px solid #e3e8f1;border-radius:20px;box-shadow:none;background:white}
 /* 写作光标点：呼吸由单时钟 CSS 变量驱动（--stream-cursor-opacity），

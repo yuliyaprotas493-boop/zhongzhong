@@ -126,8 +126,10 @@ function readingLine(group: HTMLElement, view: DOMRect, precise: boolean) {
 }
 
 /** 捕获组锚：组 id + 组内偏移 + 视口偏移。 */
-export function captureAnchor(feed: HTMLElement, precise = false): ScrollAnchor | null {
-  const el = findAnchorElement(feed);
+export function captureAnchor(feed: HTMLElement, precise = false, controlPanel?: HTMLElement): ScrollAnchor | null {
+  const panel = controlPanel?.classList.contains('story-composition') && feed.contains(controlPanel) ? controlPanel : undefined;
+  const panelGroup = panel?.closest<HTMLElement>('[data-group-id]');
+  const el = panelGroup ?? findAnchorElement(feed);
   if (!el) return null;
   const id = el.dataset.groupId;
   if (!id) return null;
@@ -138,7 +140,8 @@ export function captureAnchor(feed: HTMLElement, precise = false): ScrollAnchor 
   const viewportOffset = elRect.top - feedRect.top;
   const gi = Number(el.dataset.groupIndex);
   return {
-    [linePin]: readingLine(el, feedRect, precise),
+    [linePin]: panel && panelGroup ? { node:panel, offset:panel.getBoundingClientRect().top-feedRect.top }
+      : readingLine(el, feedRect, precise),
     id, absoluteTop: feed.scrollTop + viewportOffset, viewportOffset, groupOffset,
     groupIndex: Number.isInteger(gi) && gi >= 0 ? gi : undefined, v: ANCHOR_FORMAT,
   };
