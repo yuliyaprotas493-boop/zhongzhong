@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { createChoiceGuard, createChoiceWriter } from './ui/choiceWriter';
 import { motionClock } from './ui/streamReveal';
+import { updateTurnFeedback, visibleTurnStatus, type TurnFeedback, type TurnFeedbackEvent } from './ui/turnFeedback';
+import { createLocalMediaPool } from './genui/resources/localMedia';
 import { contextPosition } from './ui/floatingPosition';
 import { protagonistName } from "./core/imageEligibility";
 import { classifyTurnInput } from './core/turnKind';
@@ -116,7 +118,7 @@ import { readSceneAnchor } from './core/sceneAnchor';
 import { readCharacter } from './core/character';
 import { hasNewMajorBreakthrough, isBreakthroughEvent, jumpToMilestone, readMilestones, readStoryMilestones, type StoryMilestone } from './core/milestones';
 import { playSound, soundEnabled, unlockSound } from './core/sound';
-import { setTtsNotifier } from './core/tts';
+import { setTtsNotifier, speakingId } from './core/tts';
 const loadTujianPage = () => import('./ui/pages/TujianPage.vue');
 const TujianPage = asyncShellPage(loadTujianPage, 'tujian', '图鉴页');
 import SidebarOverview from './ui/SidebarOverview.vue';
@@ -460,7 +462,7 @@ watch(activeTab, (newTab, oldTab) => {
 });
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-interface Group { userEcho?: string; apiAction?: boolean; awaitingSave?: readonly Extract<MessagePart, { kind: 'composition' }>[]; interrupted?:boolean; withdrewPanel?:boolean; userIndex?:number; meta?: boolean; id: number; blocks: GameBlock[]; userText: string | null; userImages: string[]; thinking: boolean; assistantIndex?: number; compositions?: readonly Extract<MessagePart, { kind: 'composition' }>[]; draftKeep?: InteractiveDraft[] }
+interface Group { userEcho?: string; apiAction?: boolean; awaitingSave?: readonly Extract<MessagePart, { kind: 'composition' }>[]; interrupted?:boolean; withdrewPanel?:boolean; userIndex?:number; meta?: boolean; id: number; blocks: GameBlock[]; userText: string | null; userImages: string[]; thinking: boolean; feedback?: TurnFeedback; assistantIndex?: number; compositions?: readonly Extract<MessagePart, { kind: 'composition' }>[]; draftKeep?: InteractiveDraft[] }
 const groups = reactive<Group[]>([]);
 /* K3 宿主三件（延续/归档/虚拟）：跨轮面板播种 + 分段归档计数 + 虚拟守恒核对。
  * 只读登记与已声明键播种，不改存档/渲染；重扫幂等，流式每帧可调。 */
@@ -793,7 +795,7 @@ async function updateViewport(forceTail = false) {
     const gesturing = userGesturing();
     let anchor = reading
       ? (restoringViewport ? scrollAnchor.value
-        : gesturing ? (captureAnchor(feed) ?? scrollAnchor.value) : (scrollAnchor.value ?? captureAnchor(feed)))
+        : (viewportPanelAnchor ?? (gesturing ? (captureAnchor(feed) ?? scrollAnchor.value) : (scrollAnchor.value ?? captureAnchor(feed)))))
       : null;
     if (anchor && gesturing) scrollAnchor.value = anchor;
     if (anchor && !restoringViewport && !gesturing && !drifted
@@ -846,7 +848,7 @@ async function updateViewport(forceTail = false) {
     }
     // D1：外部跳位可能落在未挂载区，换段前捕获的锚点组是错的；
     // 窗口挪过来、量完高之后按当前位置重捕获，停稳补偿才不拉偏。
-    if (anchor && gesturing) {
+    if (anchor && gesturing && anchor!==viewportPanelAnchor) {
       const fresh = captureAnchor(feed);
       if (fresh) { anchor = fresh; scrollAnchor.value = fresh; }
     }
@@ -866,6 +868,7 @@ async function updateViewport(forceTail = false) {
       else scrollFeedToBottom(feed);
     }
     markSelfScroll(feed);
+    if (!forceTail && scrollMachine.value.mode==='reading') showJump.value=distanceFromBottom(feed)>followThreshold;
     localReadAhead.reconcile(nextIndices(plan.start, plan.end, groups.length, viewportDirection).filter(i => !plan.active.includes(i)));
   } finally {
     viewportApplying = false;
@@ -1596,7 +1599,12 @@ import {checkpoint,point,forkMessage} from './core/messageHistory'
 import {variantSlots,variantMessageIndex,forkAnchorTurnId} from './core/variantGroups'
 import {readNarrativeBlocks} from './protocol/parser'
 import {Copy as MsgCopy,Pencil as MsgPen,RefreshCw as MsgRefresh,Volume2 as MsgVoice,Ellipsis as MsgMore} from './ui/icons'
-watch(activeTab,()=>{closeCtxMenu();window.speechSynthesis?.cancel()})
+const messageVoice = shallowRef<SpeechSynthesisUtterance | null>(null);
+function stopMessageSpeech() {
+  window.speechSynthesis?.cancel();
+  messageVoice.value = null;
+}
+watch(activeTab,()=>{closeCtxMenu();stopMessageSpeech()})
 const msgIndex=ref(-1),msgMore=ref(false),msgDialog=ref<HTMLDialogElement>(),msgMode=ref(''),msgDraft=ref(''),msgBusy=ref(false)
 const messageError=ref('')
 let editingOriginal=''
@@ -1650,10 +1658,13 @@ function messageAction(mode:string){
  closeCtxMenu()
  if(mode==='朗读'){
   if(!window.speechSynthesis)return notify('此设备不支持朗读')
-  if(speechSynthesis.speaking){speechSynthesis.cancel();return}
+  if(speechSynthesis.speaking){stopMessageSpeech();return}
   const voice=new SpeechSynthesisUtterance(ctxText)
-  voice.lang='zh-CN';voice.onerror=()=>notify('朗读已中止')
-  speechSynthesis.speak(voice);return
+  const clear = () => { if (messageVoice.value === voice) messageVoice.value = null; };
+  voice.lang='zh-CN';voice.onend=clear;voice.onerror=()=>{clear();notify('朗读已中止');};
+  messageVoice.value=voice;
+  try { speechSynthesis.speak(voice); } catch { clear(); notify('朗读已中止'); }
+  return
  }
  editingOriginal=ctxText
  if(mode==='编辑'&&!msgUser.value){
@@ -2287,6 +2298,30 @@ setTtsNotifier((text, action) => {
 function storyVisible() {
   return screen.value === 'game' && activeTab.value === 'story' && !settingsOpen.value;
 }
+const mediaPageVisible = ref(document.visibilityState === 'visible');
+const updateMediaPageVisibility = () => { mediaPageVisible.value = document.visibilityState === 'visible'; };
+const hideMediaPage = () => { mediaPageVisible.value = false; };
+document.addEventListener('visibilitychange', updateMediaPageVisibility);
+window.addEventListener('pagehide', hideMediaPage);
+window.addEventListener('pageshow', updateMediaPageVisibility);
+onBeforeUnmount(() => {
+  hideMediaPage();
+  document.removeEventListener('visibilitychange', updateMediaPageVisibility);
+  window.removeEventListener('pagehide', hideMediaPage);
+  window.removeEventListener('pageshow', updateMediaPageVisibility);
+});
+const localMedia = createLocalMediaPool(() => !!speakingId.value || !!messageVoice.value || !!window.speechSynthesis?.speaking);
+function storyMediaHost(slotId: string, i: number, source: GameState['messages'][number] | undefined) {
+  if (source?.role !== 'assistant' || source.protocol !== 2 || source.wireFraming !== 2 ||
+      source.silent || source.turnKind === 'meta') return;
+  return localMedia.host(() => {
+    if (!mediaPageVisible.value || !storyVisible() || state.value.phase !== 'life' || activeSlot()?.id !== slotId) return false;
+    const current = state.value.messages[i];
+    return !!current && current.role === 'assistant' && !current.silent && current.protocol === 2 &&
+      current.wireFraming === 2 && current.turnKind !== 'meta' && current.id === source.id &&
+      current.content === source.content && current.compositions?.some(receipt => receipt?.validated === true) === true;
+  });
+}
 
 const followThreshold = 64;
 const showJump = ref(false);
@@ -2300,6 +2335,10 @@ const scrollMachine = ref<StateMachineContext>({
 const autoStick = computed(() => scrollMachine.value.mode === 'following');
 // 2b：Scroll Anchoring 状态
 const scrollAnchor = ref<ScrollAnchor | null>(null);
+// At most one actively used group avoids a temporary intrinsic-size clamp.
+// This never makes an offscreen group eligible for editing or save.
+const viewportEngagedGroup = ref<string>();
+let viewportPanelAnchor: ScrollAnchor | undefined;
 // A resize can overtake native scrollend, especially on narrow touch screens.
 // The virtualizer is allowed to re-sample coarse group positions while moving;
 // retain the last visible word separately, only until that feed reflows.
@@ -2323,6 +2362,7 @@ function restoreReaderWidth(feed: HTMLElement) {
   widthPin = { width: feed.clientWidth, anchor };
 }
 function pinSettledWord(settled = false) {
+  if (viewportPanelAnchor) return;
   const feed=storyFeed.value;
   if (!feed?.clientHeight || activeTab.value!=='story' || restoringViewport ||
       scrollMachine.value.mode!=='reading' || hasScrollDrift(feed.scrollTop, viewportExpectedTop)) return;
@@ -2336,7 +2376,13 @@ function pinSettledWord(settled = false) {
   }
 }
 watch(settingsOpen,open=>{ if (open) pinSettledWord(true); },{flush:'sync'});
-watch(() => scrollMachine.value.mode, mode => { if (mode !== 'reading') widthPin = undefined; }, { flush:'sync' });
+watch(() => scrollMachine.value.mode, mode => {
+  if (mode !== 'reading') {
+    widthPin = undefined;
+    viewportPanelAnchor = undefined;
+    viewportEngagedGroup.value = undefined;
+  }
+}, { flush:'sync' });
 let pendingReaderIntent = false;
 function finishReaderIntent() {
   if (!pendingReaderIntent) return;
@@ -2363,6 +2409,33 @@ function followOwnMessage() {
   markSelfScroll(feed);
   scrollMachine.value = { ...scrollMachine.value, mode:'following', lastScrollTop:feed.scrollTop };
   showJump.value = false;
+  scheduleViewport();
+}
+// A native touch edit can leave focus on body. A real touch/keyboard entry
+// into the presented controls hands the viewport to the reader immediately,
+// even if the feed has not grown beyond its previous bottom yet. This is
+// only a reading anchor, never an input or submission grant.
+function holdViewportForPanel(e: FocusEvent | PointerEvent) {
+  const feed=storyFeed.value;
+  if (!e.isTrusted || !feed?.clientHeight || !storyVisible() || restoringViewport ||
+      (transport.value==='idle' && !turnCompletion.value)) return;
+  if (e.type==='pointerdown' && (!('isPrimary' in e) || !e.isPrimary || e.button!==0)) return;
+  const target=e.target;
+  if (!(target instanceof Element)) return;
+  const control=target.closest('input:not([type=hidden]),textarea,select,button,[contenteditable=true],.g-mesh-stage.g-mesh-armable,.g-mesh-stage.g-mesh-grab');
+  const panel=control?.closest('.story-composition');
+  if (!control || !(panel instanceof HTMLElement) || !feed.contains(panel) ||
+      control.closest('[inert],[hidden],[aria-hidden=true],:disabled,[aria-disabled=true]') ||
+      panel.hasAttribute('data-archive')) return;
+  const id=viewportGroupId(control);
+  if (!id) return;
+  viewportEngagedGroup.value=id;
+  if (jumpFrame) cancelJumpScroll();
+  scrollMachine.value={...scrollMachine.value,mode:'reading',lastScrollTop:feed.scrollTop};
+  widthPin=undefined;
+  viewportPanelAnchor=captureAnchor(feed,false,panel) ?? undefined;
+  scrollAnchor.value=viewportPanelAnchor ?? captureAnchor(feed);
+  showJump.value=distanceFromBottom(feed)>followThreshold;
   scheduleViewport();
 }
 // Content can keep arriving while a field in the story has the caret.
@@ -2458,9 +2531,12 @@ function onFeedScroll() {
     restoreReaderWidth(feed);
     if (origin === 'external') {
       pendingReaderIntent = true;
+      viewportPanelAnchor = undefined;
       userGestureUntil = Math.max(userGestureUntil, performance.now() + 400);
       if (jumpFrame) cancelJumpScroll();
       syncFeedScroll(feed, true);
+      if (viewportEngagedGroup.value && scrollAnchor.value?.id && scrollAnchor.value.id!==viewportEngagedGroup.value)
+        viewportEngagedGroup.value=undefined;
       viewportExpectedTop = feed.scrollTop;
     }
     else if (scrollMachine.value.mode !== 'navigating') {
@@ -2488,6 +2564,7 @@ function onFeedScroll() {
 }
 // 手指或滚轮一动，就让位给用户，别把翻页动画顶回去。
 function onFeedUserScroll(direction = 0) {
+  if (direction) viewportPanelAnchor=undefined;
   userGestureUntil = performance.now() + 400;
   const feed = storyFeed.value;
   if (!feed?.clientHeight) return;
@@ -2554,10 +2631,14 @@ function onFeedKeyDown(e: KeyboardEvent) {
 }
 // D1：滚动条拖拽置手势窗（落点在滚动条槽内才算，正文点击不算）。
 function onFeedPointerDown(e: PointerEvent) {
+  holdViewportForPanel(e);
   const feed = storyFeed.value;
   if (!feed?.clientHeight) return;
   const xFromFeedLeft = e.clientX - feed.getBoundingClientRect().left;
-  if (isScrollbarPointer({ xFromFeedLeft, clientWidth: feed.clientWidth, offsetWidth: feed.offsetWidth })) onFeedUserScroll();
+  if (isScrollbarPointer({ xFromFeedLeft, clientWidth: feed.clientWidth, offsetWidth: feed.offsetWidth })) {
+    viewportPanelAnchor=undefined;
+    onFeedUserScroll();
+  }
 }
 /* 回到底部：手动点击时逐帧缓动翻下去，距离越远走得越久（280–520ms），落点逐帧重算（流式增高/键盘/底栏形变不落过期点）；
    自动吸底（输入框长高、内容回流）仍用瞬间对齐，免得每次重排都在动。 */
@@ -2893,6 +2974,14 @@ function ensureGroup(userText?: string, userImages: string[] = [], source?: Life
 /* —— 思考状态（计时 + 骨架） —— */
 function addThinking(g:Group) { g.thinking=true; }
 function clearThinking(g:Group) { g.thinking=false; }
+function noteTurnFeedback(g: Group, event: TurnFeedbackEvent) {
+  const phase = updateTurnFeedback(g.feedback ?? 'waiting', event);
+  if (g.feedback !== phase) g.feedback = phase;
+}
+function statusFor(g: Group) {
+  return g.thinking ? visibleTurnStatus(g.feedback ?? 'waiting', transport.value === 'paused',
+    toolsInFlight.value, g === retryWaitGroup.value) : undefined;
+}
 /* —— 引擎 —— */
 let curParser: TurnParser | null = null;
 let metaPreview: ReadOnlyReply | undefined;
@@ -2913,7 +3002,7 @@ function resetStreamPulseVars(next = new Set<HTMLElement>()) {
 const releasePulseIdle = motionClock.onIdle(resetStreamPulseVars);
 onBeforeUnmount(() => { stopStreamPulse?.(); releasePulseIdle(); resetStreamPulseVars(); });
 watch(transport, mode => {
-  if (mode !== 'idle' && !stopStreamPulse && !prefersReducedMotion()) {
+  if (mode === 'running' && !stopStreamPulse && !prefersReducedMotion()) {
     let pulseCache:HTMLElement[]=[];let pulseCacheAt=0;
     stopStreamPulse = motionClock.subscribe(now => {
       const wave = (period: number, phase = 0) => 0.5 - 0.5 * Math.cos(((now / period + phase) % 1) * Math.PI * 2);
@@ -2933,11 +3022,11 @@ watch(transport, mode => {
         }
       });
       resetStreamPulseVars(next);
-      return transport.value !== 'idle';
+      return transport.value === 'running';
     });
-  } else if (mode === 'idle' && stopStreamPulse) {
+  } else if (mode !== 'running' && stopStreamPulse) {
     stopStreamPulse(); stopStreamPulse = null; resetStreamPulseVars();
-  } else if (mode !== 'idle') {
+  } else if (mode === 'running') {
     motionClock.wake();
   }
 });
@@ -3033,6 +3122,7 @@ function completeToolReading(group: Group, raw: string): string {
 }
 function publishCompositions(group: Group, list: MessagePart[]) {
   const present = list.filter((part): part is StoryPanel => part.kind === 'composition').map(part => markRaw(part));
+  if (present.length && group === curGroup) noteTurnFeedback(group, 'visible');
   const retained = toolReading.get(group)?.entries;
   group.compositions = retained?.length
     ? [...retained.filter(entry=>!present.some(part=>part.partial?.committed && part.body.trim()===entry.body.trim())),...present]
@@ -3090,11 +3180,11 @@ function setTurnParser(candidate: GameState, group: Group, e13 = false) {
     });
     if (!outline) parser.enableLocalEdits(active);
     else {
-      parser.enableLocalEdits(active,id=>{
+      parser.enableLocalEdits(active,(id,previewOnly)=>{
         if (!active() || used.has(id)) return;
         const panel = read(id);
         if (!panel) return;
-        used.add(id);
+        if (!previewOnly) used.add(id);
         return {spec:toRaw(panel.spec), state:toRaw(panel.state)};
       },wire);
     }
@@ -3107,7 +3197,8 @@ function setTurnParser(candidate: GameState, group: Group, e13 = false) {
 
 // 流式思考面板（对齐 v59 pushThinkToken：实时追加，正文到来自动折叠）
 function pushThinkToken(t: string) {
-  if (!curGroup) return;
+  if (!curGroup || curGroup.feedback === 'receiving' || curGroup.feedback === 'visible' || !t.trim()) return;
+  noteTurnFeedback(curGroup, 'reasoning');
   let tb = curGroup.blocks.find(b => b.type === 'think' && (b as ThinkBlock).streaming) as ThinkBlock | undefined;
   if (!tb) {
     tb = reactive<ThinkBlock>({ id: thinkSeq++, type: 'think', text: '', streaming: true, open: true });
@@ -3127,6 +3218,7 @@ const engine = new ModelPort({
   onAttempt(attempt) {
     if (!runningTurn || runningTurn.turn.options.logicalId !== attempt.logicalId) return;
     turnAudit?.stop();
+    noteTurnFeedback(runningTurn.turn.group, 'attempt');
     runningTurn.attemptId = attempt.attemptId;
     runningTurn.error = undefined;
     runningTurn.turn.group.apiAction = false;
@@ -3144,11 +3236,15 @@ const engine = new ModelPort({
     else if(!previewFlushTimer){previewFlushTimer=setTimeout(()=>{previewFlushTimer=undefined;flush();},80-(now-previewFlushAt));}
   },
   onDelta(t) {
+    if (curGroup && t.trim()) noteTurnFeedback(curGroup, 'receiving');
     motionClock.wake();
     if (curGroup?.meta) {
       let block = curGroup.blocks.find(b => b.type === 'prose');
       if (!block) { block = { id: ++thinkSeq, type: 'prose', text: '' }; curGroup.blocks.push(block); }
-      if (block.type === 'prose') block.text = (metaPreview ??= new ReadOnlyReply()).push(t);
+      if (block.type === 'prose') {
+        block.text = (metaPreview ??= new ReadOnlyReply()).push(t);
+        if (block.text.trim()) noteTurnFeedback(curGroup, 'visible');
+      }
       return;
     }
     const before = curParser instanceof GenuiMessageStream ? curParser.compositions : undefined;
@@ -3171,6 +3267,8 @@ const engine = new ModelPort({
       }
     }
     streamingProse.value = pendingLine.value ? curParser?.streamingProse ?? null : null;
+    const tail = curGroup?.blocks.at(-1);
+    if (curGroup && (pendingLine.value?.block.text.trim() || (tail?.type === 'prose' && tail.text.trim()))) noteTurnFeedback(curGroup, 'visible');
   },
   onThinkToken: pushThinkToken,
   onStatus(mode) {
@@ -3195,6 +3293,7 @@ const engine = new ModelPort({
   onDiscardDraft(reason, readOnlyToolRound) {
     turnAudit?.stop();
     if (!curGroup || !runningTurn) return;
+    noteTurnFeedback(curGroup, 'attempt');
     retryWaitGroup.value = reason === 'auto-retry' || reason === 'stream-retry' ? curGroup : null;
     // 草稿丢弃会重建解析器、清空本组块，浏览器丢了滚动锚点会把视图顶回顶部；
     // 先记下当前位置，重建后按新高度钳制恢复，别让正在读的她掉回第一张。
@@ -3411,7 +3510,7 @@ const engine = new ModelPort({
           const slot = activeSlot();
           const message = candidate.messages[assistantIndex];
           const snapshot = safeClone(toRaw(candidate));
-          const host = slot ? { save: { ...slot, state: toRaw(candidate) }, genre: getGenreMeta(candidate.genre).id, messageId: String(assistantIndex), mode: 'live' as const, isVisible: () => candidate.phase !== 'character' || (!creationBusy.value && state.value.phase === 'character' && activeSlot()?.id === slot.id && state.value.messages[assistantIndex!] === candidate.messages[assistantIndex!]), onIntent: onCompositionIntent } : undefined;
+          const host = slot ? { save: { ...slot, state: toRaw(candidate) }, genre: getGenreMeta(candidate.genre).id, messageId: String(assistantIndex), mode: 'live' as const, mediaHost: candidate.phase === 'life' && !turn.create ? storyMediaHost(slot.id, assistantIndex, message) : undefined, isVisible: () => candidate.phase !== 'character' || (!creationBusy.value && state.value.phase === 'character' && activeSlot()?.id === slot.id && state.value.messages[assistantIndex!] === candidate.messages[assistantIndex!]), onIntent: onCompositionIntent } : undefined;
           const morph = curParser.morphHandoff();
           const handoff = retainedCount ? new Map([...morph].map(([i,part])=>[i+retainedCount,part])) : morph;
           const mounted = parseAssistantV2Compositions(message.content, newCtx(snapshot, assistantIndex, isSettlementMessage(message.content)), host, true, handoff);
@@ -4630,7 +4729,7 @@ function rebuildFeed() {
         const snapshot = replaySnapshot();
         const liveCreation = state.value.phase === 'character' && i === state.value.messages.length - 1 && !m.silent && !m.compositions?.some(receipt => receipt?.submitted);
         const liveLife = state.value.phase === 'life' && i === state.value.messages.length - 1 && !m.silent && !state.value.ended && !m.compositions?.some(receipt => receipt?.submitted);
-        const host = slot ? { save: { ...slot, state: toRaw(state.value) }, genre: getGenreMeta(state.value.genre).id, messageId: String(i), reopening: true, mode: liveCreation || liveLife ? 'live' as const : 'replay' as const, isVisible: () => activeSlot()?.id === slot.id && state.value.messages[i] === m && (liveCreation ? !creationBusy.value && state.value.phase === 'character' : liveLife && state.value.phase === 'life' && transport.value === 'idle' && !state.value.ended && i === state.value.messages.length - 1), onIntent: onCompositionIntent } : undefined;
+        const host = slot ? { save: { ...slot, state: toRaw(state.value) }, genre: getGenreMeta(state.value.genre).id, messageId: String(i), reopening: true, mediaHost: state.value.phase === 'life' ? storyMediaHost(slot.id, i, m) : undefined, mode: liveCreation || liveLife ? 'live' as const : 'replay' as const, isVisible: () => activeSlot()?.id === slot.id && state.value.messages[i] === m && (liveCreation ? !creationBusy.value && state.value.phase === 'character' : liveLife && state.value.phase === 'life' && transport.value === 'idle' && !state.value.ended && i === state.value.messages.length - 1), onIntent: onCompositionIntent } : undefined;
         const mounted = parseAssistantV2Compositions(m.content, newCtx(snapshot, i, isSettlementMessage(m.content)), host, true);
         ctx.blocks.push(...mounted.blocks);
         g.compositions = sealPublishedPanels(mounted.compositions.filter((part): part is Extract<MessagePart, { kind: 'composition' }> => part.kind === 'composition').map(part => markRaw({ ...part, continuationMode: 'replay' as const })));
@@ -4818,7 +4917,7 @@ async function doClearSave(slotId: string | undefined, source: GameState) {
 }
 
 function onSavesLoad(enterGame: boolean) {
-  closeCtxMenu();window.speechSynthesis?.cancel()
+  closeCtxMenu();stopMessageSpeech()
   // 2b：载入前保存当前存档的位置。注意此时 activeSlot 已是新槽（SavesPage 先切槽
   // 再 emit），草稿归属认 draftSlotId，由 adoptSlotDraft 落回旧槽，绝不写进新槽。
   if (draftSlotId) persistReadingPosition(draftSlotId);
@@ -4974,7 +5073,7 @@ function onVisibilityPersist() {
   <div ref="appRoot" class="app" data-wanshi="vue3" @click.capture="unlockSound" @keydown.capture="unlockSound" @pointerup.capture="unlockSound" @click="dismissByClick">
     <main v-if="screen === 'home'" class="start-view">
       <div v-if="savesCorrupt" class="gate-corrupt-notice" role="alert">{{ savesNewer ? '这份存档是更新版本写的，当前版本读不了，已停止写入以免覆盖。先升级应用再打开。' : '存档读不出来，已停止写入。去设置里下载原始备份，或放弃后重新开始。' }}</div>
-      <StartPage :initial-genre="bootProps.launch?.id" :initial-query="bootProps.launch?.query" :can-resume="hasAnySave" :resume-name="resumeName" :resume-count="resumeCount" :model="narrativeApi?.model || '配置模型接口'" @model="openSettingsApi" @browse="browse" @resume="continueGame" @saves="openSettingsSave()" @settings="settingsOpen = true" />
+      <StartPage :scene-allowed="bootSettled || !!bootProps.launch" :initial-genre="bootProps.launch?.id" :initial-query="bootProps.launch?.query" :can-resume="hasAnySave" :resume-name="resumeName" :resume-count="resumeCount" :model="narrativeApi?.model || '配置模型接口'" @model="openSettingsApi" @browse="browse" @resume="continueGame" @saves="openSettingsSave()" @settings="settingsOpen = true" />
     </main>
 
     <section v-else class="game-shell active" :class="{ 'story-active': activeTab === 'story' }" :aria-label="`${genre.label}人生`">
@@ -5024,7 +5123,7 @@ function onVisibilityPersist() {
             </div>
           </aside>
         </div>
-      <div ref="storyFeed" class="feed" @compositionstart="onFeedComposition" @compositionend="onFeedComposition" @scroll.passive="onFeedScroll" @scrollend.passive="finishReaderIntent" @wheel.passive="onFeedWheel" @pointerdown.passive="onFeedPointerDown" @contextmenu="onFeedContext" @touchstart.passive="onFeedTouchStart" @touchend.passive="onFeedTouchEnd" @touchmove.passive="onFeedTouchMove" @touchcancel.passive="onFeedTouchEnd">
+      <div ref="storyFeed" class="feed" @compositionstart="onFeedComposition" @compositionend="onFeedComposition" @scroll.passive="onFeedScroll" @scrollend.passive="finishReaderIntent" @wheel.passive="onFeedWheel" @focusin.passive="holdViewportForPanel" @pointerdown.passive="onFeedPointerDown" @contextmenu="onFeedContext" @touchstart.passive="onFeedTouchStart" @touchend.passive="onFeedTouchEnd" @touchmove.passive="onFeedTouchMove" @touchcancel.passive="onFeedTouchEnd">
         <div ref="feedInner" class="feed-inner" :class="{ 'viewport-windowed': groups.length > SHORT_STORY_LIMIT }">
           <div v-if="!groups.length" class="empty-hint">
             想从哪里开始？
@@ -5043,7 +5142,7 @@ function onVisibilityPersist() {
 
               <template v-if="g.userText">{{ g.userEcho ?? g.userText }}</template>
             </div>
-            <div @mouseenter="hoverMessage" @mouseleave="leaveTools" class="assistant-group message" :class="{ 'has-final': g.blocks.some(b => b.type === 'form' && b.kind === 'finalize'), 'meta-message': g.meta, 'is-bookmarked': hasBookmarkMark(g.id, g.assistantIndex, undefined, 'favorite'), 'is-clue': hasBookmarkMark(g.id, g.assistantIndex, undefined, 'clue'), 'is-uncommitted': g.assistantIndex !== undefined && uncommittedMarks.some(m => m.messageIndex === g.assistantIndex) }" :data-group-id="g.id" :data-group-index="segment.index">
+            <div @mouseenter="hoverMessage" @mouseleave="leaveTools" class="assistant-group message" :data-reading-action="String(g.id)===viewportEngagedGroup ? true : undefined" :class="{ 'has-final': g.blocks.some(b => b.type === 'form' && b.kind === 'finalize'), 'meta-message': g.meta, 'is-bookmarked': hasBookmarkMark(g.id, g.assistantIndex, undefined, 'favorite'), 'is-clue': hasBookmarkMark(g.id, g.assistantIndex, undefined, 'clue'), 'is-uncommitted': g.assistantIndex !== undefined && uncommittedMarks.some(m => m.messageIndex === g.assistantIndex) }" :data-group-id="g.id" :data-group-index="segment.index">
               <span v-if="g.assistantIndex !== undefined && uncommittedMarks.some(m => m.messageIndex === g.assistantIndex)" class="uncommitted-mark">{{ uncommittedMarks.find(m => m.messageIndex === g.assistantIndex)?.label }}</span>
               <span v-if="g.meta" class="meta-label">场外</span>
               <template v-for="{key, entry, source, owner, cue, block: b, blockIndex} in storyRows(g)" :key="key">
@@ -5092,13 +5191,11 @@ function onVisibilityPersist() {
               <button v-for="event in milestonesFor(g)" :key="`story-milestone-${event.id}`" type="button" class="story-milestone" :aria-label="`回看剧情：${event.summary}`" @click="onMilestoneClick($event, event)">
                 <span class="story-milestone-tag">里程碑</span><span>{{ event.summary }}</span><span class="story-milestone-link" aria-hidden="true">回看 ↗</span>
               </button>
-              <div v-if="g.thinking && (transport==='paused' || toolsInFlight || (!pendingLine && !g.compositions?.length && !g.blocks.some(b=>b.type==='prose')))" class="generation-status block" role="status">
-                <span class="ai-status">
-                  <span v-if="transport==='paused'">已暂停</span>
-                  <span v-else-if="g === retryWaitGroup">正在自动重试…</span>
-                  <span v-else class="writing-wait" aria-label="正在回应"><i></i><i></i><i></i></span>
-                </span>
-              </div>
+              <template v-for="status in [statusFor(g)]" :key="'turn-status-' + g.id">
+                <div v-if="status" class="generation-status block" role="status" :data-turn-status="status.code">
+                  <span class="ai-status"><span>{{ status.label }}</span><span v-if="status.moves" class="writing-wait" aria-hidden="true"><i></i><i></i><i></i></span></span>
+                </div>
+              </template>
               <p v-if="unappliedRevisionFor(g)" class="composition-notice" role="status" data-revision-status="not-applied">本轮有交互修改没有生效。</p>
               <p v-if="g.interrupted && g.withdrewPanel && choiceActive(g)" class="composition-notice" role="status">本次交互未提交。</p>
               <button v-if="g.interrupted && choiceActive(g)" type="button" class="u-btn" @click="showContinue(g)">继续生成</button>

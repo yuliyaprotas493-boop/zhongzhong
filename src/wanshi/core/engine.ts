@@ -106,10 +106,23 @@ import { coveredAssistantIndices } from './historySummary';
 import { stampNewMessage } from './messageIdentity';
 import { findGenre, getGenre, isXianxia } from '../text/genres';
 import { CORE_CONTRACT_VERSION } from '../text/coreContract';
+import { creationRequest } from '../text/creationRequest';
 import { approachPrompt, commitConsequences, crisisFingerprint, crisisProtagonistNames, hasCrisisDeclaration, lockRuling, readApproach, readCrisis, rulingContext, settleCrisis, wanshiCheckAbort, type CrisisReceipt } from './crisis';
 import type { ChoiceAuthorization, GameState, TransactionResult } from '../types';
 
 installMemoryDiagnosticConsole();
+
+// Recognize only the program's original automatic creation exchange, never a
+// similarly phrased player turn or another archived interaction.
+function automaticCreationPrefix(messages: GameState['messages']): boolean {
+  const [start, form] = messages;
+  if (start?.role !== 'user' || start.silent !== true || form?.role !== 'assistant' ||
+      form.protocol !== 2 || form.wireFraming !== 2 || form.silent || form.compositions?.length !== 1) return false;
+  const receipt = form.compositions[0];
+  if (!receipt?.validated || !receipt.submitted || receipt.settlement || receipt.lifeRequest) return false;
+  const request = safeParse<{ 当前阶段?: unknown; 玩家输入?: unknown }>(start.content);
+  return request?.当前阶段 === '创角' && request.玩家输入 === creationRequest();
+}
 
 const IMG_NOTE = '请结合本条消息所附图片内容';
 /** P2-4：图片窗口口径（对齐 v59 的 toApiMessages）——最近带图的 MAX_IMAGE_MESSAGES 条消息保留附图，
@@ -712,6 +725,7 @@ export class Engine {
         checkpoint?: { end: number; summary: string; replacedChars?: number; storedEnd?: number; orphan?: boolean } | null;
         historyIdentity?: { id?: string; round?: number }[];
         allMessageIds?: ReadonlySet<string>;
+        creationPrefix?: boolean;
   }, deps: { slotId: string; requestModel: string; genre: GameState['genre']; started: number; signal: AbortSignal; cfg: { url: string; key: string }; metrics: TurnMetrics; background?: boolean }): Promise<{ history: object[] | null; info: CompactionInfo; assembled: AssembledContext | null }> {
         const { slotId, requestModel, genre, started, signal, cfg, metrics } = deps;
         let summaryMetrics: RequestMetrics | undefined;
@@ -735,8 +749,24 @@ export class Engine {
             info = { applied: false, replacedChars: range?.replacedChars ?? 0, reason: 'negative-cache', trigger: input.trigger, beforeChars: input.beforeChars, failureCode };
             return { history: null, info, assembled: null };
           }
+          const assembleAdmitted = (history: object[]) => {
+            const candidate = assembleContext({
+              sections: input.sections, context: input.context, base: input.base,
+              history, rounds: input.rounds, limit: input.limit, compacted: true,
+            });
+            const tail = history.findLast(m => (m as { role?: string }).role === 'assistant');
+            return candidate.messages.includes(history[0]) && (!tail || candidate.messages.includes(tail)) ? candidate : null;
+          };
+          // Do not send the confirmed setup exchange out for a summary which
+          // cannot possibly reach the existing receiving window. The probe
+          // retains the newest story and the original budget/permissions.
+          const probeCreationOnly = input.creationPrefix && range?.end === 2;
           const result = await tryCompactHistory({
             history: input.history,
+            ...(probeCreationOnly ? { canAdmitFresh: (minimum: object[]) => {
+              try { return assembleAdmitted(minimum) !== null; }
+              catch { return true; } // an unproved capacity must not suppress normal memory
+            } } : {}),
             checkpoint,
             allowFresh: negativeCacheMs <= 0,
             focus: input.focus,
@@ -790,15 +820,8 @@ export class Engine {
             // 提交前校验被影子区间没被改写（改了就报 changed，不提交）。
             ledger.assertUnchanged(input.history);
             try {
-              const candidate = assembleContext({
-                sections: input.sections,
-                context: input.context,
-                base: input.base, history: result.history, rounds: input.rounds, limit: input.limit, compacted: true,
-              });
-              const tailAssistant = [...result.history].reverse().find(m => (m as { role?: string }).role === 'assistant');
-              const admitted = candidate.messages.includes(result.history[0])
-                && (tailAssistant === undefined || candidate.messages.includes(tailAssistant));
-              if (admitted) {
+              const candidate = assembleAdmitted(result.history);
+              if (candidate) {
                 const saved = result.summary && result.summarySource === 'fresh' && result.shadowedRange
                   ? await saveCheckpoint(slotId, requestModel, genre, input.history, result.shadowedRange.end, result.summary, expectedCheckpointRaw, input.focus, input.historyIdentity)
                   : true;
@@ -1540,6 +1563,7 @@ export class Engine {
                   base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
                   trigger: preTurn.trigger, round, beforeChars: preTurn.total.chars,
                   checkpoint: preCheckpoint, historyIdentity, allMessageIds,
+                  creationPrefix: st.phase === 'life' && preRange?.end === 2 && automaticCreationPrefix(alignedWindow),
                 }, { slotId, requestModel, genre: st.genre, started, signal, cfg, metrics });
                 preCompactionGuard?.end(performance.now());
                 if (!outcome.history) preserveFreshInput(this.sessionLog, roundHistory);
@@ -1621,6 +1645,7 @@ export class Engine {
               base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
               trigger: compactionTrigger, round, beforeChars: assembled.unfittedTotal.chars,
               checkpoint, historyIdentity, allMessageIds,
+              creationPrefix: st.phase === 'life' && range?.end === 2 && automaticCreationPrefix(alignedWindow),
             }, { slotId, requestModel, genre: st.genre, started, signal, cfg, metrics });
             compactionGuard?.end(performance.now());
             compactionInfo = outcome.info;
@@ -1638,6 +1663,7 @@ export class Engine {
               context: { priorityCount: context.priorityCount, omittedHistoryBefore: windowStart, historyExcerpt, required, tiers: context.tiers },
               base, rounds: [...transient], limit: textLimit, thresholdChars: compactionThresholdChars, focus: st.compactionFocus,
               trigger: compactionTrigger, round, beforeChars: assembled.unfittedTotal.chars, historyIdentity, allMessageIds,
+              creationPrefix: st.phase === 'life' && range?.end === 2 && automaticCreationPrefix(alignedWindow),
                 }, { slotId, requestModel, genre: st.genre, started: performance.now(), signal: new AbortController().signal, cfg, metrics, background: true });
               if (outcome.history) backgroundCompactionResult = { history: outcome.history, info: outcome.info };
             })().catch(err => {
