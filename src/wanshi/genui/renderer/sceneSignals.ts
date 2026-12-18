@@ -33,6 +33,15 @@ function cellMask(n:Node,ports:readonly Port[]):CellMask|undefined{
  });
 }
 type Slot = ShallowRef<number|null>;
+type DirectNotes=Map<string,Map<number,string|null>>;
+function spotEquality(when:unknown) {
+ if(!record(when)||when.op!=='eq'||!Array.isArray(when.args)||when.args.length!==2)return;
+ for(const [a,b] of [when.args,[when.args[1],when.args[0]]]){
+  if(record(a)&&record(b)&&Object.keys(a).length===1&&Object.keys(b).length===1&&
+     typeof a.ref==='string'&&typeof b.literal==='number'&&Number.isFinite(b.literal))
+    return {key:a.ref,value:b.literal};
+ }
+}
 export type FrameReader = { cells?:CellMask; view(base:LocalState): LocalState; ready():boolean };
 export type FrameScope = { sinks:WeakMap<object,SceneSink>; readers:WeakMap<object,FrameReader> };
 
@@ -52,6 +61,8 @@ export function compileSignals(root:Node,index:CompositionIndex,overflow?:readon
  const portsByRoom=new Map<string,Map<string,Port>>();
  const readers:Consumer[]=[];
  const blocked=new Map<string,Set<string>>();
+ const parents=new WeakMap<Node,Node>();
+ const notes=new Map<Node,DirectNotes>();
  const owner=(n:Node)=>rooms.get(index.addrOf.get(n)!)!;
  const block=(n:Node,k:unknown)=>{
   if(typeof k!=='string')return;
@@ -61,9 +72,10 @@ export function compileSignals(root:Node,index:CompositionIndex,overflow?:readon
   const b=blocked.get(addr)??new Set<string>();
   b.add(k);blocked.set(addr,b);
  };
- const visit=(n:Node,callback:(n:Node)=>void)=>{
+ const visit=(n:Node,callback:(n:Node)=>void,parent?:Node)=>{
+  if(parent)parents.set(n,parent);
   callback(n);
-  if(n.type!=='Button'&&!n.props?.action)for(const c of n.children??[])visit(c,callback);
+  if(n.type!=='Button'&&!n.props?.action)for(const c of n.children??[])visit(c,callback,n);
  };
  visit(root,n=>{
   const slot=WRITABLE_PROPS[n.type],writer=slot&&n.bind?.[slot];
@@ -107,7 +119,22 @@ export function compileSignals(root:Node,index:CompositionIndex,overflow?:readon
    if(p&&!blocked.get(p.owner)?.has(key))used.push(p);
   }
   if(!used.length)return;
-  if(text)(index.signalText??=new WeakSet()).add(n);
+  if(text){
+   (index.signalText??=new WeakSet()).add(n);
+   // A peek is not a new display grant. Only a direct, uniquely linked text
+   // can be considered; the mounted Scene checks the original actually exists.
+   const eq=spotEquality(n.when);
+   const match=eq&&used.find(p=>p.valid&&p.alias===eq.key&&Array.isArray(p.node.props?.spots)&&parents.get(n)===parents.get(p.node));
+   const content=typeof n.props?.text==='string'?n.props.text.trim():'';
+   if(eq&&match){
+    const nodeNotes=notes.get(match.node)??new Map<string,Map<number,string|null>>();
+    notes.set(match.node,nodeNotes);
+    const cases=nodeNotes.get(match.name)??new Map<number,string|null>();
+    nodeNotes.set(match.name,cases);
+    // Duplicate or rich/long candidates still count as ambiguous.
+    cases.set(eq.value,cases.has(eq.value)||!content||Array.from(content).length>100||/[\r\n]/.test(content)?null:content);
+   }
+  }
   readers.push({node:n,ports:used,cells:cellMask(n,used)});
  });
  if(!readers.length)return;
@@ -145,6 +172,7 @@ export function compileSignals(root:Node,index:CompositionIndex,overflow?:readon
    });
   }
   for(const [node,outputs] of publishers)scope.sinks.set(node,{
+   ...(notes.has(node)?{spotNote:(param:string,value:number)=>notes.get(node)?.get(param)?.get(value)??undefined}:{}),
    publish(frame){
     for(const [key,targets] of outputs){
      const value=frame&&Object.hasOwn(frame,key)?frame[key]:undefined;

@@ -1,6 +1,8 @@
 import type { CompositionSpec } from './schema';
 import { normalizeCompositionSpec } from './normalizeComposition';
-import { noteAuthoredArtifacts } from './artifactSource';
+import { noteAuthoredArtifacts,noteLocalDraftArtifacts } from './artifactSource';
+import { canUndoLocalDraft } from './renderer/localUndo';
+import { isPlainRecord } from './objects';
 import { activeStateLimits } from '../core/openOutputConfig';
 
 // Admission before recursive normalization/repair, not a replacement for K3.
@@ -23,11 +25,12 @@ export function boundedWireTree(value: unknown): boolean {
   return true;
 }
 
-export function normalizeWireEnvelopeWithReason(value: unknown, historicalReplay = false): { spec: CompositionSpec | null; error?: string } {
+export function normalizeWireEnvelopeWithReason(value: unknown, historicalReplay = false, closedLifeDraft = false): { spec: CompositionSpec | null; error?: string } {
   if (!boundedWireTree(value)) return { spec: null, error: 'wire tree budget' };
   try {
     noteAuthoredArtifacts(value);
-    return { spec: normalizeCompositionSpec(value as CompositionSpec, historicalReplay) };
+    if(closedLifeDraft&&!historicalReplay&&isPlainRecord(value)&&canUndoLocalDraft(value.root))noteLocalDraftArtifacts(value);
+    return { spec: normalizeCompositionSpec(value as CompositionSpec, historicalReplay, closedLifeDraft) };
   }
   catch (err) { return { spec: null, error: err instanceof Error && err.message ? `wire normalization failed: ${err.message}` : 'wire normalization failed' }; }
 }

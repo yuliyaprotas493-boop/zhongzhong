@@ -212,8 +212,9 @@ function dispose(ctx: Ctx, node: Rec, path: string, reason: string, rawChildren:
   if (QUANTITATIVE.has(type)) {
     diag(ctx, path, type, reason, 'degraded');
     const p = record(node.props) ? node.props : {};
-    // Rows (including hidden rows), chart series and expression objects
-    // are protocol data, never fallback copy. Preserve scalar readings only.
+    // Rows, chart series, expression objects and asset identifiers are
+    // protocol data, never fallback copy. Preserve scalar readings only.
+    if (type === 'Media') return [placeholder(labelOf(node), '音视频暂不可用'), ...children];
     const raw = type === 'DataGrid' || type === 'Table' || reason === 'invalid data expression'
       ? '' : excerpt(textOf(p.value ?? p.data ?? p.objects ?? p.asset ?? p.src));
     const label = labelOf(node);
@@ -344,7 +345,7 @@ function registerState(ctx: Ctx, node: Rec, path: string, type: string): string[
   return ownKeys;
 }
 
-function walk(ctx: Ctx, raw: unknown, path: string, depth: number, ancestors: string[]): Rec[] {
+function walk(ctx: Ctx, raw: unknown, path: string, depth: number, ancestors: string[], insideUnknown = false): Rec[] {
   // 裸标量/坏子节点：文字保住，其余剪掉，兄弟不受影响。
   if (typeof raw === 'string' || typeof raw === 'number') {
     return String(raw).trim() ? [{ type: 'Text', props: { text: String(raw).slice(0, COMPOSITION_LIMITS.maxString) } }] : [];
@@ -368,6 +369,19 @@ function walk(ctx: Ctx, raw: unknown, path: string, depth: number, ancestors: st
   ctx.seen.add(node);
   const type = node.type as string;
   const entry = component(type);
+  // An unknown parent has no trusted visibility, state or action semantics.
+  // Salvage self-contained display only; never promote a descendant's
+  // interaction or host confirmation into the surrounding valid scope.
+  if (insideUnknown && entry) {
+    const props = record(node.props) ? node.props : {};
+    const interactiveScene = type === 'Scene' &&
+      ['params','handles','signals','tracks','mesh3d','ink','lens','spots','wipe','brush'].some(key => Object.hasOwn(props, key));
+    if (entry.actions.length || hasGuard(node) || node.bind !== undefined || node.state !== undefined ||
+        node.derived !== undefined || Object.hasOwn(props, 'action') || interactiveScene || type === 'Media') {
+      diag(ctx, path, type, 'interactive or scoped child of unknown component', 'pruned');
+      return [];
+    }
+  }
 
   // 节点预算：超限剪尾部展示节点；控件/按钮优先保留（提交分支不陪葬）。
   ctx.count++;
@@ -387,7 +401,7 @@ function walk(ctx: Ctx, raw: unknown, path: string, depth: number, ancestors: st
     if (!TRANSPARENT_LAYOUTS.has(type) || !canLift(node)) { diag(ctx,path,type,'depth exceeded at guarded or behavioral wrapper','pruned'); return []; }
     diag(ctx, path, type, `depth exceeded (${COMPOSITION_LIMITS.maxDepth}), flattened`, 'unwrapped');
     const flatKeys = registerState(ctx, node, path, type);
-    const flat = node.children.flatMap((c, i) => walk(ctx, c, `${path}.children[${i}]`, depth, ancestors));
+    const flat = node.children.flatMap((c, i) => walk(ctx, c, `${path}.children[${i}]`, depth, ancestors, insideUnknown));
     for (const k of flatKeys) ctx.scope.delete(k);
     return wrapLifted(flat, node.state, flatKeys);
   }
@@ -396,30 +410,28 @@ function walk(ctx: Ctx, raw: unknown, path: string, depth: number, ancestors: st
     return [];
   }
 
-  // 未知 type：有子节点提升子节点，有文字降级保文字，否则剪。
+  // 未知 type：只找能独立阅读的内容，不继承未知外壳的状态房或动作权。
   if (!entry) {
     if (!canLift(node)) { diag(ctx,path,type,'unknown type with guard or binding','pruned'); return []; }
-    const unknownKeys = registerState(ctx, node, path, type);
     const kids = Array.isArray(node.children)
-      ? node.children.flatMap((c, i) => walk(ctx, c, `${path}.children[${i}]`, depth + 1, ancestors)) : [];
-    for (const k of unknownKeys) ctx.scope.delete(k);
+      ? node.children.flatMap((c, i) => walk(ctx, c, `${path}.children[${i}]`, depth + 1, ancestors, true)) : [];
     const label = unknownCopy(node);
     if (!label && kids.length && (node.props === undefined || (record(node.props) && !Object.keys(node.props).length))) {
       diag(ctx, path, type, "unknown type: " + type, 'unwrapped');
-      return wrapLifted(kids, node.state, unknownKeys);
+      return kids;
     }
     if (isOpenOutput('degradeUnknownTypes')) {
       diag(ctx, path, type, `unknown type: ${type}`, 'degraded');
       // 有干净文字保成 Text；否则通用占位，类型只保留在诊断里。
       // 不可信文字仅显示通用提示，原始诊断只留在排错记录。
       if (label) {
-        return [{ type: 'Text', props: { text: label } }, ...wrapLifted(kids, node.state, unknownKeys)];
+        return [{ type: 'Text', props: { text: label } }, ...kids];
       }
       const note = placeholder('', '部分界面暂不可用');
-      return [note, ...wrapLifted(kids, node.state, unknownKeys)];
+      return [note, ...kids];
     }
     diag(ctx, path, type, `unknown type: ${type}`, kids.length ? 'unwrapped' : label ? 'degraded' : 'pruned');
-    return [...(label && !kids.length ? [{ type: 'Text', props: { text: label } }] : []), ...wrapLifted(kids, node.state, unknownKeys)];
+    return [...(label && !kids.length ? [{ type: 'Text', props: { text: label } }] : []), ...kids];
   }
 
   // guard 别名误放（props/bind/节点键里的 hidden/when/disabled 等且非本组件合法 prop）：
@@ -481,7 +493,7 @@ function walk(ctx: Ctx, raw: unknown, path: string, depth: number, ancestors: st
   }
   const childAncestors = [...ancestors, type];
   if (!entry.children && !canLift(node)) rawChildren = [];
-  let children = rawChildren.flatMap((c, i) => walk(ctx, c, `${path}.children[${i}]`, depth + 1, childAncestors));
+  let children = rawChildren.flatMap((c, i) => walk(ctx, c, `${path}.children[${i}]`, depth + 1, childAncestors, insideUnknown));
 
   // 叶子带 children：提升为兄弟，不整树拒。
   if (!entry.children && children.length) {
@@ -551,6 +563,7 @@ function finishNode(ctx: Ctx, node: Rec, path: string, depth: number, ancestors:
       delete bind[key];
       if (key === 'disabled' && 'disabled' in effDefs) props.disabled = true;
     };
+    if (effType === 'Scene' && key === 'mesh3d') { dropBind('literal geometry only'); continue; }
     if (!Object.hasOwn(effDefs, key) || key === 'action') { preserveMeta(ctx, node, `${key}: ${excerpt(rawBinding)}`); dropBind(`dropped unknown binding: ${key}`); continue; }
     if (!record(rawBinding) || Object.keys(rawBinding).length !== 1) { dropBind(`invalid binding: ${key}`); continue; }
     // A chart is a readout unless the live wire explicitly linked a blank

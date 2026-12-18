@@ -68,6 +68,7 @@ export interface CreateLocalStateOptions {
  loadDraft?: boolean;
  preferDraft?: boolean;
  liveDraftRows?: boolean;
+ localUndo?: boolean;
 }
 
 function createRoomBackedState(initial: Record<string, StateValue>, index: CompositionIndex, scope?: Scope, storage?: InteractionStorage, options?: CreateLocalStateOptions): RoomLocalState {
@@ -83,7 +84,7 @@ function createRoomBackedState(initial: Record<string, StateValue>, index: Compo
   const declared = root.keys.get(key);
   if (declared === undefined || !sameType(declared, value)) throw new Error('Invalid initial state');
  }
- return createRoomState(index, { specHash: options?.specHash, scope, storage, persist: options?.persist, loadDraft: options?.loadDraft, preferDraft: options?.preferDraft, liveDraftRows: options?.liveDraftRows, restore: options?.restore, restoreHash: options?.restoreHash });
+ return createRoomState(index, { specHash: options?.specHash, scope, storage, persist: options?.persist, loadDraft: options?.loadDraft, preferDraft: options?.preferDraft, liveDraftRows: options?.liveDraftRows, localUndo:options?.localUndo, restore: options?.restore, restoreHash: options?.restoreHash });
 }
 
 /** Per-envelope state. Stable identities share persisted drafts, never live mutable objects. */

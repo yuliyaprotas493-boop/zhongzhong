@@ -594,7 +594,9 @@ body { background-image: none; }
 
 /* When an editable panel has focus, a paragraph remount must not collapse
    to the offscreen 120px estimate and clip the live editor for a frame. */
-.feed-inner .assistant-group:has(.story-composition:focus-within) .prose.block {
+.feed-inner .assistant-group:has(.story-composition:focus-within) .prose.block,
+.feed-inner .assistant-group[data-reading-action] .prose.block,
+.feed-inner .assistant-group[data-reading-action] {
   content-visibility: visible;
 }
 

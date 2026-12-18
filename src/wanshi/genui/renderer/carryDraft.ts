@@ -2,11 +2,12 @@ import {prepareStep, stepValue} from '../actions/step';
 import { readStoredReceipt, refreshStoredReceipt } from '../isolation/replay';
 import { isRoomLocalState, validComponentId, type LocalState } from '../state';
 import { childAddr, ROOT_ADDR } from '../state/keys';
-import { indexComposition } from '../state/scope';
+import { indexComposition, type CompositionIndex } from '../state/scope';
+import { localRowSeed, type LocalRowSeed } from '../state/draftRows';
 import { WRITABLE_PROPS } from '../fieldPolicy';
 import { rootOverflowFields } from '../normalizeComposition';
 import { isPlainRecord } from '../objects';
-import type { CompositionSpec } from '../schema';
+import type { CompositionNode, CompositionSpec } from '../schema';
 import { currentControl, writeInput, type PendingEdits } from './localEdits';
 import type { Node } from './validation';
 
@@ -16,7 +17,7 @@ type Control = NonNullable<ReturnType<typeof currentControl>>;
 /** No persisted extra state. Only the actual adjacent published panel can
  * supply values, and only to the first exact, explicit request in this turn.
  * Old controls, intents, receipts and private room state are never reused. */
-export type PreviousPanel = (id: string) => Panel | undefined;
+export type PreviousPanel = (id: string, previewOnly?: true) => Panel | undefined;
 const spill = childAddr(ROOT_ADDR, {}, 0);
 
 // These containers can hide a child without a when expression. A history
@@ -24,7 +25,7 @@ const spill = childAddr(ROOT_ADDR, {}, 0);
 const transientChildren = new Set(['Carousel','Switcher','Levels','Collapse','Disclosure','Popup','Overlay']);
 
 type Calc = { path:string; node:Node; signature:string; values:Map<string,number|boolean> };
-type Field = { id:string; key:string; room:string; path:string; read:() => Control | undefined };
+type Field = { id:string; key:string; room:string; path:string; authoredInitial?:string; read:() => Control | undefined };
 function editable(panel: Panel, sameWire = false) {
   const controls:Field[] = [], steps = new Map<string,Calc>();
   const outputs = new Map<string, string[]>(), shown = new Map<string,string>();
@@ -60,7 +61,11 @@ function editable(panel: Panel, sameWire = false) {
       const key = binding.state;
       const owner = index.visible.get(node)?.get(key);
       if (owner === ROOT_ADDR || owner === spill && fields.includes(key)) {
-        controls.push({id, key, room:owner, path, read: () => {
+        const initial=index.byAddr.get(owner)?.keys.get(key);
+        const text=(node.type==='Input'||node.type==='Textarea') && node.props?.type!=='number';
+        const single=node.type==='Radio'||node.type==='Select'||node.type==='Segmented';
+        const authoredInitial=(text||single) && typeof initial==='string' && initial ? initial : undefined;
+        controls.push({id, key, room:owner, path, authoredInitial, read: () => {
           const control = currentControl(root, path, state, index, () => true);
           return control && !control.context.disabled ? control : undefined;
         }});
@@ -98,6 +103,44 @@ function editable(panel: Panel, sameWire = false) {
 const signature = ({node,now}: Control) => JSON.stringify([node.type,now.name,now.label,now.placeholder,
   now.type,now.unit,now.min,now.max,now.step,now.maxLength,now.options,now.multiple]);
 
+function rowSignature(root:CompositionNode, index:CompositionIndex): string | undefined {
+ const plan=index.draftRows;
+ if(!plan)return;
+ const rows:Record<string,CompositionNode> = Object.create(null);
+ const visit=(n:CompositionNode):void=>{
+   const flag=plan.member.get(n);
+   if (flag&&n.props?.draftRowFields!==undefined)rows[flag]=n;
+   else n.children?.forEach(visit);
+ };
+ visit(root);
+ return JSON.stringify([...plan.fields].map(([flag,def])=>[flag,def,rows[flag]]));
+}
+/** From the caller's exact adjacent unsubmitted panel only. Does not copy
+ * inactive row fields, unrelated inputs, actions, or future UI defaults. */
+export function captureRowCarry(source:Panel,next:CompositionSpec):LocalRowSeed | undefined {
+ const old=source.state;
+ if(!old||!isRoomLocalState(old)||!old.hasDraftRows||!validComponentId(source.spec.root.id)||source.spec.root.id!==next.root.id)return;
+ try {
+   const prior=indexComposition(source.spec),current=indexComposition(next), plan=prior.draftRows;
+   if (!plan||rowSignature(source.spec.root,prior)!==rowSignature(next.root,current))return;
+   const values:LocalRowSeed['state']=Object.create(null);
+   const add=(addr:string,key:string,value:NonNullable<ReturnType<LocalState['get']>>)=>
+     (values[addr]??=Object.create(null))[key]=value;
+   for(const [k,row]of plan.fields){
+     const present=old.roomView(row.addr).get(k);
+     if(typeof present!=='boolean')return;
+     add(row.addr,k,present);
+     if(!present)continue;
+     for(const f of row.fields){
+       const v=old.roomView(f.addr).get(f.key);
+       if(typeof v!=='string'&&(typeof v!=='number'||!Number.isFinite(v)))return;
+       add(f.addr,f.key,v);
+     }
+   }
+   return localRowSeed(old.specHash,values);
+ } catch {return;}
+}
+
 export function carryDraft(source: Panel, next: Panel, edits: PendingEdits) {
   const {state} = source;
   if (!edits.active() || !state || !isRoomLocalState(state) ||
@@ -119,7 +162,10 @@ export function carryDraft(source: Panel, next: Panel, edits: PendingEdits) {
     const origin = view.originOf(field.key);
     if (origin !== 'draft' && origin !== 'local') continue;
     const value = view.get(field.key);
-    if (value == null) continue;
+    // Restoring a whole room's local storage can mark untouched authored
+    // text or an observation filter as draft after an unrelated click.
+    // Its unchanged model default never acquires a player's authorization.
+    if (value == null || value === old.authoredInitial) continue;
     const single = current.node.type === 'Radio' || current.node.type === 'Select' || current.node.type === 'Segmented';
     const beforeKind = single ? view.scalarChoiceKind?.(field.key) : undefined;
     const afterKind = single ? current.local.scalarChoiceKind?.(field.key) : undefined;
@@ -164,7 +210,7 @@ export function sealPreviousInputs(source: Panel, stored: unknown, sameWire = fa
     const origin = view.originOf(field.key);
     if (origin !== 'draft' && origin !== 'local') continue;
     const value = view.get(field.key);
-    if (value === undefined || !state.acceptsValue(field.room,field.key,value)) continue;
+    if (value === undefined || value === field.authoredInitial || !state.acceptsValue(field.room,field.key,value)) continue;
     snapshot[field.room] = {...snapshot[field.room], [field.key]: Array.isArray(value) ? [...value] : value};
     changed = true;
   }

@@ -331,7 +331,7 @@ function sceneShape(raw: string, vars: Record<string, number>, resources: Return
 export interface SceneEnv {
   brush?: ReturnType<typeof createRegionTool>; brushLive?:boolean;
   comparison?: { spec?: SceneWipe; ready:boolean; draw?:(spec:SceneWipe,share:number)=>VNodeChild };
-  lens?: ReturnType<typeof createSceneLens>; ink?:ReturnType<typeof createSceneInk>; grips?: (view:SceneBounds)=>VNodeChild[]; spots?: (view:SceneBounds, blocked:()=>boolean)=>SceneSpotLayer; incremental?: SceneIncremental; preparedRelations?: PreparedSceneRelations; preparedObjects?: SceneObjectPlan; resourcePrefix?: string; params?: Record<string, number>; time?: number; camera?: SceneBounds; onFit?: (bounds: SceneBounds) => void; onResetCamera?: () => void; observeFrame?: (values:Readonly<Record<string,number>> | undefined)=>void }
+  lens?: ReturnType<typeof createSceneLens>; ink?:ReturnType<typeof createSceneInk>; grips?: (view:SceneBounds)=>VNodeChild[]; spotNote?: VNodeChild; spots?: (view:SceneBounds, blocked:()=>boolean)=>SceneSpotLayer; incremental?: SceneIncremental; preparedRelations?: PreparedSceneRelations; preparedObjects?: SceneObjectPlan; resourcePrefix?: string; params?: Record<string, number>; time?: number; camera?: SceneBounds; onFit?: (bounds: SceneBounds) => void; onResetCamera?: () => void; observeFrame?: (values:Readonly<Record<string,number>> | undefined)=>void }
 
 
 export function renderScene(p: Record<string, any>, env: SceneEnv = {}): VNodeChild {
@@ -499,6 +499,7 @@ export function renderScene(p: Record<string, any>, env: SceneEnv = {}): VNodeCh
       'aria-label': label || '图形示意', preserveAspectRatio: 'xMidYMid meet',
     }, canDraw ? (spots || grips || resources.defs.length || env.ink || env.brush ?
       [...(resources.defs.length ? [h('defs',{},resources.defs)] : []), ...shapes, ...(env.brush?[env.brush.layer()]:[]), ...(marker?[marker]:[]), ...(spots ? spots.dots : []), ...(grips || []), ...(env.ink?[env.ink.layer(view)]:[])] : shapes) : []) : null,
+    env.spotNote,
     ...(near ? [env.lens!.controls()] : []),
     split && spec ? h('div',{class:'g-scene-wipe-key'},[
       h('bdi',spec.left),h('bdi',spec.right)
@@ -1056,18 +1057,22 @@ export function renderFChart(p: Record<string, any>, choices?: Map<string,string
     h('ul', rows.map(r => h('li', `${r.label}：${r.values.map(p.frameReadout?frameText:fmt).join(', ')}${unit}`))),
   ]);
   const group = str(p.group).trim();
+  // A dependent chart may deliberately list a different first frame. Until
+  // the reader chooses, do not label that default frame as the first option.
+  const groupValue = choices?.get(group);
+  const shownGroupValue = groupValue && rows.some(row => row.label === groupValue) ? groupValue : '';
   const groupSelect = options ? h('select', {
     class: 'g-fchart-group-select', 'aria-label': label ? label+'：选择图中对象' : '选择图中对象',
     value:selected, disabled:!choose, style:{minBlockSize:'44px',maxInlineSize:'100%'},
     ...(choose ? { onChange:(e:Event)=>choose((e.target as HTMLSelectElement).value) } : {}),
   }, [h('option',{value:'',disabled:true},'请选择'), ...options.map(o=>h('option',{key:o.value,value:o.value},o.value))])
     : group && !input ? h('select', {
-    class: 'g-fchart-group-select', 'aria-label': '联动选择', value: choices?.get(group) ?? rows[0]?.label ?? '',
+    class: 'g-fchart-group-select', 'aria-label': '联动选择', value: shownGroupValue,
     onChange: (e: Event) => {
       const next = (e.target as HTMLSelectElement).value;
       if (next && rows.some(row => row.label === next)) choices?.set(group, next);
     },
-  }, rows.map(r => h('option', { value: r.label }, r.label))) : null;
+  }, [h('option', { value:'', disabled:true }, '未选择'), ...rows.filter(r => r.label).map(r => h('option', { value:r.label }, r.label))]) : null;
   const sliceCaption = sliceFrame ? h('figcaption', { class: 'g-fchart-slice-frame' }, sliceFrame.label) : null;
   const figure = h('figure', {
     class: ['g', 'g-fchart'], 'data-kind': kind,

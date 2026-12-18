@@ -9,6 +9,7 @@ import { coercePropValue, sanitizeControlProps } from '../fieldValidation';
 import { isPlainRecord } from '../objects';
 import { isRoomLocalState, type LocalState } from '../state';
 import type { CompositionIndex } from '../state/scope';
+import type { LocalRowSeed } from '../state/draftRows';
 import { evalWhen, viewForNode, type Node } from './validation';
 
 type Fields = Record<string, unknown>;
@@ -75,9 +76,12 @@ export function canAdjust(node: Node): boolean {
 export class PendingEdits {
   private readonly changes = new Map<string, {event:PrimitiveEvent; writes?:undefined} | {writes:LocalWrites; event?:undefined}>();
   private apply?: () => boolean;
+  private rowSeed?:LocalRowSeed;
   private closed = false;
   constructor(readonly body: string, private readonly source: unknown, private readonly current: () => boolean) {}
   active() { return !this.closed && this.current(); }
+  rememberRowSeed(seed:LocalRowSeed) { if(this.active())this.rowSeed=seed; }
+  previewRowSeed() {return this.active()?this.rowSeed:undefined;}
   remember(path: string, event: PrimitiveEvent, writes?:LocalWrites) {
     if (!this.active()) return;
     if (writes) { this.rememberStep(path,writes); return; }
@@ -98,6 +102,7 @@ export class PendingEdits {
     if (this.closed || this.apply || !isRoomLocalState(state)) return;
     this.apply = () => {
       if (state.restoreReport.applied > 0 || JSON.stringify(this.source) !== JSON.stringify(value)) return false;
+      if(this.rowSeed&&!state.applyAdmittedDraftRows?.(this.rowSeed))return false;
       let all = true;
       for (const [path, {event,writes}] of this.changes) {
         // A pressed button can hide or disable itself. Replaying the last
@@ -118,15 +123,16 @@ export class PendingEdits {
               || !dispatchAction(action, local, context).ok) all=false;
         } else if (!writeInput(control, event)) all=false;
       }
+      if(this.rowSeed&&!state.persist().ok)all=false;
       return all;
     };
   }
   close(admit: boolean): boolean {
     const allowed = admit && this.active();
     this.closed = true;
-    try { return !this.changes.size || (allowed && this.apply?.() === true); }
+    try { return (!this.changes.size&&!this.rowSeed) || (allowed && this.apply?.() === true); }
     catch { return false; }
-    finally { this.apply = undefined; this.changes.clear(); }
+    finally { this.apply = undefined; this.rowSeed=undefined;this.changes.clear(); }
   }
 }
 

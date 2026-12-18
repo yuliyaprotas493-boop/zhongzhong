@@ -2,7 +2,7 @@
 import { isPlainRecord as obj } from '../objects';
 import { WRITABLE_PROPS } from '../fieldPolicy';
 import { ROOT_ADDR } from './keys';
-import { STATE_KEY_PATTERN } from '../schema/composition';
+import { STATE_KEY_PATTERN, type StateValue } from '../schema/composition';
 import type { CompositionIndex } from './scope';
 
 type Node = Record<string, unknown>;
@@ -87,3 +87,14 @@ export function planDraftRows(root:Node, index:CompositionIndex):DraftRows {
  if (seen.size!==owner.size||add.size!==rows.length||del.size!==rows.length) fail();
  return {fields,member,toggles};
 }
+
+/** A short-lived, internal row seed, never declared on the wire or part of
+ * a receipt. Callers still need the adjacent same-turn continuation lease. */
+export type LocalRowSeed = Readonly<{stateHash:string; state:Record<string,Record<string,StateValue>>}>;
+const localSeeds=new WeakSet<LocalRowSeed>();
+export function localRowSeed(stateHash:string, state:LocalRowSeed['state']):LocalRowSeed {
+ for(const room of Object.values(state))Object.freeze(room);
+ const seed=Object.freeze({stateHash,state:Object.freeze(state)});
+ localSeeds.add(seed);return seed;
+}
+export const isLocalRowSeed=(seed:LocalRowSeed):boolean=>localSeeds.has(seed);

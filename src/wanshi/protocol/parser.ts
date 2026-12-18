@@ -206,6 +206,10 @@ const bits = (s: string, cut: number) => s.slice(cut).trim().split('::').map(x =
 // 行首标记统一先转半角再判；正文里的【】极少见，转了也不影响阅读。
 const normBrackets = (x: string) => x.replace(/【/g, '[').replace(/】/g, ']');
 const protocolMarker = /^\[[^\[\]]+\]/;
+const WIRE_LIST_PREFIX = /^[-*+•]\s+(?=\[)/u;
+// These engine records are neither prose nor unknown author-defined blocks.
+// Keep one marker test for the interactive transcript and chapter projection.
+const HIDDEN_NARRATIVE_MARKER = /^\[(?:摘要|险|果|界)\]/u;
 // 已知内部协议标记（只读面剥离）；不在名单内的未知标记放开时保全为可见正文。
 const KNOWN_PROTOCOL_MARKER = /^\[(?:章|思|状|选|问|账|背包|关系|卷宗|卷宗删|卡片|终|角色|境|计|报|密|场|事实|言|谣|期|期取消|诺|诺结|诺改|诺免|欲|欲足|承|物|物转|输入|多选|单选|下拉|滑块|按钮|定|表格|任务|抉择|错误|图集|时|勘误|货币|正文|叙事|故事)\]/u;
 // [报] 结算行原文（登场|人名|身份、交易|…、决定/承诺/钩子|…）不是正文：
@@ -251,8 +255,20 @@ export function readNarrativeBlocks(content: string) {
     if (envelopeLines.has(index)) { flush(); if (!trailingProse.has(index)) continue; }
     const normalized=normBrackets(raw.trim())
     if(MIND_SECRET_LABEL_ONLY.test(normalized)){skipSecret=true;continue}
-    const line=stripMindSettlementText(normalized).replace(/^\[(?:正文|叙事|故事)\]\s*/u,'')
+    const stripped = stripMindSettlementText(normalized);
+    const marked = visibleMarkedProse(stripped);
+    // Explicit prose owns its contents (including a quoted protocol-like
+    // label). Unprefixed ">" is still the legacy thought channel.
+    if (marked !== undefined) {
+      if (marked) lines.push(marked);
+      continue;
+    }
+    const line = stripped;
     if (!line) continue;
+    if (HIDDEN_NARRATIVE_MARKER.test(line.replace(WIRE_LIST_PREFIX, ''))) {
+      flush();
+      continue;
+    }
     if (line.startsWith('# ') || line.startsWith('>') || protocolMarker.test(line) || reportLine.test(line)) {
       flush();
       const heading = parseChapterHeading(line);
@@ -339,7 +355,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
   // D2（2026-12-12 体验复验）：模型把协议行写成列表项（「- [计] 经营：… :: 篇幅：…」），
   // 带列表前缀就认不出标记，整行漏进正文/本轮记录、:: 原样可见。标记前的列表符号剥掉再判；
   // 只剥「符号+空格+[」的形状，正文里的破折号句不动。回放幂等：纯分类，流式与回放同口径。
-  const s = stripMindSettlementText(line.trim()).replace(/^[-*+•]\s+(?=\[)/u, '');
+  const s = stripMindSettlementText(line.trim()).replace(WIRE_LIST_PREFIX, '');
   if (!s || s === '>') return;
   const st = ctx.state;
   const B = ctx.blocks;
@@ -391,8 +407,8 @@ export function parseLine(line: string, ctx: ParseCtx) {
     return;
   }
 
-  // 引擎只在完整回合提交前写入后果，流式与读档均不展示后台记录。
-  if (s.startsWith('[险]') || s.startsWith('[果]') || s.startsWith('[界]')) return;
+  // 摘要、风险、后果和世界转换由引擎从原文读取，不属于叙事或章字数。
+  if (HIDDEN_NARRATIVE_MARKER.test(s)) return;
 
 
   if (s.startsWith('[章]')) {
@@ -482,9 +498,6 @@ export function parseLine(line: string, ctx: ParseCtx) {
     return;
   }
   if (s.startsWith('[问]') || s.startsWith('[多行]') || s.startsWith('[日期]')) return;
-  // [摘要] 每轮末摘要四项（决定/承诺/钩子/变化）：只写一行，程序存档用，不显示、不入状态。
-  // 回放幂等：本行不写任何状态，historySummary.ts 直接从消息原文解析，流式与回放都安全。
-  if (s.startsWith('[摘要]')) return;
   // MIND 结算行（独立审判条件②）：[场]/[事实]/[言]/[谣]/[密] 是
   // 人物认知账本的结算接口，只供宿主抽取（engine 读原文），绝不
   // 进展示——尤其 [密] 含秘密，展示即泄漏。不写状态，回放幂等。

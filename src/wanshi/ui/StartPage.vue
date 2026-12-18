@@ -4,12 +4,12 @@ let activeStage:typeof import('./tide/passage')|undefined
 let sessionLight:boolean|undefined,retainedId:string|undefined,retainedQuery:string|undefined
 </script>
 <script setup lang="ts">
-import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
+import {ref,computed,onMounted,onBeforeUnmount,watch} from 'vue'
 import {Archive,ArrowUp,ArrowRight,ChevronDown,Settings2,Shuffle,PanelLeft,Bookmark,X,CirclePlus,Sparkles} from './icons'
 import {groupGenreEntries} from '../text/catalog/entry'
 import {holding,part,switchSound} from './tide/shoreScore'
 import type {embark} from './tide/passage'
-const props=defineProps<{canResume:boolean;resumeCount?:number; resumeName:string; model?:string;initialGenre?:string;initialQuery?:string}>()
+const props=withDefaults(defineProps<{sceneAllowed?:boolean;canResume:boolean;resumeCount?:number; resumeName:string; model?:string;initialGenre?:string;initialQuery?:string}>(),{sceneAllowed:true})
 const emit = defineEmits<{browse:[query:string,id:string];resume:[];saves:[];settings:[];model:[]}>()
 const query=ref(props.initialQuery ?? retainedQuery ?? '')
 const choices=__HOME_GENRES__
@@ -283,6 +283,15 @@ onMounted(()=>{
  document.addEventListener('visibilitychange',pauseAudio)
  window.addEventListener('zz:first-breath',depart)
  window.addEventListener('zz:seed-cue',seedCue)
+ startStage()
+})
+let stageRequested=false
+function startStage(){
+ // A returning reader is waiting for durable storage, not visiting the
+ // opening. Keep its lightweight controls; don't boot rendering during
+ // that uncertain interval. Explicit launches retain the scene hand-off.
+ if(!open||!host.value||props.sceneAllowed===false||stageRequested)return
+ stageRequested=true
  // During the small-home → application hand-off, the scene is already
  // playing. Adopt it synchronously, before the next browser paint.
  if(activeStage){
@@ -290,7 +299,8 @@ onMounted(()=>{
  }else handle=requestAnimationFrame(()=>{handle=requestAnimationFrame(()=>{
   void import('./tide/passage').then(enterStage).catch(e=>console.warn('开局场景不可用，仍可选择题材',e))
  })})
-})
+}
+watch(()=>props.sceneAllowed,allowed=>{if(allowed)startStage()},{flush:'post'})
 onBeforeUnmount(()=>{
  clearHold()
  document.removeEventListener('pointerdown',hold,true)

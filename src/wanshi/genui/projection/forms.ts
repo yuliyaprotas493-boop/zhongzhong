@@ -101,6 +101,7 @@ const descriptions = {
   'invalid table rows': 'table rows do not match columns',
   'invalid table filter': 'filter must identify one declared boolean column',
   'invalid chart': 'chart series do not match labels',
+    'invalid score source': 'invalid authored score source',
 };
 
 export function isSemanticKey(v: unknown): v is string {

@@ -2,7 +2,7 @@
 // only by the immutable, host-opt-in RS11 presentation candidate.
 import { isRoomLocalState, validComponentId, validKey, validValue, type LocalState } from '../state';
 import type { CompositionIndex } from '../state/scope';
-import { readPresentationBinding, presentationExpression, type ExpressionResult } from '../binding';
+import { readPresentationBinding, isSceneLinkedInput, presentationExpression, type ExpressionResult } from '../binding';
 import { REQUIRED_PROPS, COMPOSITION_LIMITS, NESTING_RULES, ISOLATED_LEGACY_TYPES, type ComponentType } from '../schema';
 import { component as lookup, WRITABLE_PROPS } from '../fieldPolicy';
 import { coercePropValue, controlError, fieldKey, fieldStateValue, sanitizeControlProps, validField } from '../fieldValidation';
@@ -108,7 +108,7 @@ export function validateCompositionFrame(value: unknown, runtime?: ValidationRun
   if (n.bind !== undefined) {
    if (!runtime || !local || !record(n.bind)) throw Error('invalid or unsupported bindings');
    for (const [prop, binding] of Object.entries(n.bind)) {
-    if (!Object.hasOwn(defs, prop) || prop === 'action' || Object.hasOwn(literal, prop) || !record(binding)) throw Error('invalid binding');
+    if (!Object.hasOwn(defs, prop) || prop === 'action' || (type === 'Scene' && prop === 'mesh3d') || Object.hasOwn(literal, prop) || !record(binding)) throw Error('invalid binding');
     const fields = Object.keys(binding);
     if (fields.length !== 1) throw Error('invalid binding');
     const writable = WRITABLE_PROPS[n.type];
@@ -116,12 +116,13 @@ export function validateCompositionFrame(value: unknown, runtime?: ValidationRun
     const view = viewForNode(local, n);
     if (Object.hasOwn(binding, 'state')) {
      if (typeof binding.state !== 'string' || !view.has(binding.state)) throw Error(`invalid state binding: ${type}.${prop}->${String(binding.state)} at ${path}`);
-     p[prop] = readPresentationBinding(type,prop,binding,view);
+     const value=readPresentationBinding(type,prop,binding,view);
+     if (!isSceneLinkedInput(type,prop) || value !== '') p[prop] = value;
     } else if (Object.hasOwn(binding, 'expression')) {
      if (writable === prop) throw Error(`read-only expression on writable prop: ${type}.${prop} at ${path}`);
      const result = presentationExpression(type,prop,binding.expression,view,resolveExpression?.(n, prop));
      if (!result.ok) throw Error(`invalid expression: ${type}.${prop} at ${path}`);
-     p[prop] = result.value;
+     if (!isSceneLinkedInput(type,prop) || result.value !== null) p[prop] = result.value;
     } else throw Error(`invalid binding: ${type}.${prop} at ${path}`);
    }
   }

@@ -38,8 +38,16 @@ const options = (p: Record<string, any>) => arr(p.options).map(obj);
 // D2：选项 label 里的协议分隔符 :: 不露给玩家，换成间隔号。
 const optText = (v: unknown) => str(v).replace(/\s*::\s*/g, ' · ');
 const common = (p: Record<string, any>) => ({ name: str(p.name), disabled: p.disabled === true });
-export type PrimitiveEvent = { component: ComponentType; name: string; prop: string; value: unknown; userInitiated: true; action?: unknown; direction?: 'previous' | 'next' };
-export type PrimitiveHandlers = { onAction?: (event: PrimitiveEvent) => void; onInput?: (event: PrimitiveEvent) => void; assets?: unknown; mediaHost?: unknown; chartChoices?: Map<string,string>; chartInput?: 'local' | 'read-only'; gridView?:ReturnType<typeof createGridView>; panelSwipe?:ReturnType<typeof createPanelSwipe> };
+export type PrimitiveEvent = { component: ComponentType; name: string; prop: string; value: unknown; userInitiated: true; action?: unknown; direction?: 'previous' | 'next'; editGroup?:symbol };
+export type PrimitiveHandlers = { groupUndoEdit?:boolean; onAction?: (event: PrimitiveEvent) => void; onInput?: (event: PrimitiveEvent) => void; assets?: unknown; mediaHost?: unknown; chartChoices?: Map<string,string>; chartInput?: 'local' | 'read-only'; awaitingTurn?:boolean; gridInputPending?:boolean; gridView?:ReturnType<typeof createGridView>; panelSwipe?:ReturnType<typeof createPanelSwipe> };
+const editFocus=new WeakMap<EventTarget,symbol>();
+const editEvents={
+ onFocus:(e:FocusEvent)=>{if(e.currentTarget)editFocus.set(e.currentTarget,Symbol());},
+ onBlur:(e:FocusEvent)=>{if(e.currentTarget)editFocus.delete(e.currentTarget);},
+};
+function editGroup(e:Event,h?:PrimitiveHandlers):Partial<PrimitiveEvent>{
+ return h?.groupUndoEdit&&e.currentTarget?{editGroup:editFocus.get(e.currentTarget)}:{};
+}
 const report = (handlers: PrimitiveHandlers | undefined, channel: 'onAction' | 'onInput', component: ComponentType, p: Record<string, any>, prop: string, value: unknown, extra: Partial<PrimitiveEvent> = {}) => { if (p.disabled !== true) handlers?.[channel]?.({ component, name: str(p.name), prop, value, userInitiated: true, ...extra }); };
 // interactfix-06：控件固定可见标签。优先 props.label（Slider 有此字段，其余 schema 暂无），
 // 无则从 name 派生（snake/kebab/camel 拆词，中文原样），再无给类型兜底词；
@@ -134,13 +142,14 @@ export function render(type: ComponentType, p: Record<string, any>, children: VN
  const maxWidths: Record<string, string> = { narrow: '28rem', prose: '65ch', wide: '54rem' };
  switch(type) {
  case 'Container': case 'Card': {
-  const copyTitle = type === 'Container' && p.artifactMark === 'document' ? str(p.artifactTitle).trim() : '';
+  const isDraftDocument=p.artifactMark==='draft-document'&&typeof p.artifactDraftGrant==='function';
+  const copyTitle = type === 'Container' && (p.artifactMark === 'document'||isDraftDocument) ? str(p.artifactTitle).trim() : '';
   return h(copyTitle ? 'article' : 'div', { class: [...layoutCls, boundary && type !== 'Card' ? 'g-card' : ''],
    'aria-label': copyTitle || undefined, 'data-artifact-document': copyTitle ? '' : undefined, 'data-boundary': boundary ? 'explicit' : undefined, 'data-surface': surface,
    style: { ...box, ...layoutStyle, maxWidth: maxWidths[p.maxWidth], gap: p.gap === undefined ? undefined : gap } }, copyTitle ? [
    h('header', { class: 'g-artifact-head' }, [
     h('h2', { class: ['g-title', 'g-artifact-title'] }, copyTitle),
-    h(ArtifactCopyButton, { title: copyTitle }),
+    h(ArtifactCopyButton, { title: copyTitle, draftGrant:isDraftDocument?p.artifactDraftGrant:undefined }),
    ]), ...children,
   ] : children);
  }
@@ -179,11 +188,14 @@ export function render(type: ComponentType, p: Record<string, any>, children: VN
   const run = () => report(handlers, 'onAction', type, p, 'action', p.action, { action: p.action });
   const trigger = !handlers?.onAction ? {} : p.action?.type === 'submitIntent'
     ? intentPress(p.action, rawLabel, run) : { onClick: run };
-  const button = h('button', { class: [...cls, `g-variant-${str(p.variant)}`, `g-size-${str(p.size)}`], type: 'button', 'data-submit': p.action?.type === 'submitIntent' ? '' : undefined, disabled: p.disabled === true, 'aria-label': description ? rawLabel.trim() : undefined, ...trigger }, [buttonLabel, ...children]);
+  const awaiting = handlers?.awaitingTurn === true && p.disabled === true && p.action?.type === 'submitIntent';
+  const button = h('button', { class: [...cls, `g-variant-${str(p.variant)}`, `g-size-${str(p.size)}`], type: 'button', 'data-submit': p.action?.type === 'submitIntent' ? '' : undefined, disabled: p.disabled === true, 'aria-label': description ? rawLabel.trim() : undefined,
+   'aria-description': awaiting ? '本轮尚未完成，暂不能确认。' : undefined, ...trigger },
+   [buttonLabel, ...children, awaiting ? h('span',{class:'g-button-waiting','aria-hidden':'true'},'等本轮完成') : null]);
   return description ? h('span', { class: ['g', 'g-button-wrap'] }, [button, h('span', { class: 'g-button-description' }, description)]) : button;
  }
- case 'Input': return fieldWrap(type, p, h('input', { class: cls, ...common(p), type: p.type === 'number' ? 'number' : 'text', step: p.type === 'number' ? 'any' : undefined, value: str(p.value), placeholder: str(p.placeholder), 'aria-label': fieldLabel(type, p), maxlength: typeof p.maxLength === 'number' ? p.maxLength : undefined, required: p.required === true, ...(handlers?.onInput ? { onInput: (event: Event) => { const target = event.target as HTMLInputElement; if (p.type === 'number' && target.validity?.badInput) return; report(handlers, 'onInput', type, p, 'value', p.type === 'number' && target.value !== '' ? target.valueAsNumber : target.value); } } : {}) }));
- case 'Textarea': return fieldWrap(type, p, h('textarea', { class: cls, ...common(p), value: str(p.value), placeholder: str(p.placeholder), 'aria-label': fieldLabel(type, p), rows: number(p.rows, 3), maxlength: typeof p.maxLength === 'number' ? p.maxLength : undefined, required: p.required === true, ...(handlers?.onInput ? { onInput: (event: Event) => report(handlers, 'onInput', type, p, 'value', (event.target as HTMLTextAreaElement).value) } : {}) }));
+ case 'Input': return fieldWrap(type, p, h('input', { class: cls, ...common(p), ...(handlers?.groupUndoEdit?editEvents:{}), type: p.type === 'number' ? 'number' : 'text', step: p.type === 'number' ? 'any' : undefined, value: str(p.value), placeholder: str(p.placeholder), 'aria-label': fieldLabel(type, p), maxlength: typeof p.maxLength === 'number' ? p.maxLength : undefined, required: p.required === true, ...(handlers?.onInput ? { onInput: (event: Event) => { const target = event.target as HTMLInputElement; if (p.type === 'number' && target.validity?.badInput) return; report(handlers, 'onInput', type, p, 'value', p.type === 'number' && target.value !== '' ? target.valueAsNumber : target.value,editGroup(event,handlers)); } } : {}) }));
+ case 'Textarea': return fieldWrap(type, p, h('textarea', { class: cls, ...common(p), ...(handlers?.groupUndoEdit?editEvents:{}), value: str(p.value), placeholder: str(p.placeholder), 'aria-label': fieldLabel(type, p), rows: number(p.rows, 3), maxlength: typeof p.maxLength === 'number' ? p.maxLength : undefined, required: p.required === true, ...(handlers?.onInput ? { onInput: (event: Event) => report(handlers, 'onInput', type, p, 'value', (event.target as HTMLTextAreaElement).value,editGroup(event,handlers)) } : {}) }));
  case 'Radio': case 'Checkbox': case 'Segmented': return group(p, type, handlers);
  case 'Slider': {
   const min = number(p.min), max = number(p.max, 100), value = number(p.value, min);
@@ -194,10 +206,10 @@ export function render(type: ComponentType, p: Record<string, any>, children: VN
    h('span', { class: 'g-field-label' }, fieldLabel(type, p)),
    h('input', { ...common(p), type: 'range', 'aria-label': fieldLabel(type, p), 'aria-valuetext': value + str(p.unit), min, max, step: number(p.step, 1), value,
     style: { '--range-fill': `${ratio * 100}%` },
-    ...(handlers?.onInput ? rangeEvents((event: Event) => {
+    ...(handlers?.onInput ? rangeEvents((event: Event,editGroup?:symbol) => {
      const target = event.target as HTMLInputElement;
-     report(handlers, 'onInput', type, p, 'value', target.valueAsNumber);
-    }) : {}) }),
+     report(handlers, 'onInput', type, p, 'value', target.valueAsNumber,{editGroup});
+    },handlers.groupUndoEdit) : {}) }),
    h('output', value + str(p.unit)),
   ]);
  }
@@ -227,7 +239,7 @@ export function render(type: ComponentType, p: Record<string, any>, children: VN
  case 'List': return h(p.ordered === true ? 'ol' : 'ul', { class: [...cls, p.dense ? 'g-dense' : '', p.divider ? 'g-list-divider' : ''] }, children.map(c => h('li', [c])));
  case 'Table': case 'DataGrid': {
   if (type==='DataGrid' && (p.explore===true || p.view==='list' || p.orderBy!==undefined || p.filterBy!==undefined)) {
-    return (handlers?.gridView??createGridView())({...p,columns:arr(p.columns),rows:arr(p.rows)},cls);
+    return (handlers?.gridView??createGridView())({...p,columns:arr(p.columns),rows:arr(p.rows),inputPending:handlers?.gridInputPending},cls);
   }
   const columns = arr(p.columns), rows = arr(p.rows);
   const { tracks, min } = tableMeasure(columns, rows);
@@ -366,6 +378,7 @@ export function primitive(type: ComponentType) {
    else if (value === 'number') ctor = Number;
    else if (value === 'string|number') ctor = [String, Number];
    else if (value === 'Option[]' || value === 'string[]' || value === 'Series[]' || value === 'Column[]' || value === 'DataRow[]') ctor = Array;
+   else if (value === 'ShortScore') ctor = Array;
    else if (value === 'Action' || value === 'Slice') ctor = Object;
    else ctor = String;
    props[key] = { type: ctor, required: (REQUIRED_PROPS[type] as readonly string[]).includes(key), default: undefined };
@@ -439,7 +452,7 @@ export function primitive(type: ComponentType) {
      else if (event.value === true) clearBlockState(dismissKey, dismissStorage);
     }
    } : typeof attrs.onAction === 'function' ? attrs.onAction as PrimitiveHandlers['onAction'] : undefined;
-   return decorateLayout(render(type, attrs.frameReadout || attrs.artifactMark ? { ...view, frameReadout: attrs.frameReadout, artifactMark: attrs.artifactMark } : view, definition.children ? (slots.default?.() ?? []) : [], { onAction, onInput: useLocal && disclosureLocal ? onAction : typeof attrs.onInput === 'function' ? attrs.onInput as PrimitiveHandlers['onInput'] : undefined, assets: attrs.trustedAssets, mediaHost: attrs.mediaHost, gridView, panelSwipe: attached ? panelSwipe : undefined, chartChoices, chartInput: attrs.chartInput === 'local' || attrs.chartInput === 'read-only' ? attrs.chartInput : undefined }));
+   return decorateLayout(render(type, attrs.frameReadout || attrs.artifactMark ? { ...view, frameReadout: attrs.frameReadout, artifactMark: attrs.artifactMark, artifactDraftGrant:attrs.artifactDraftGrant } : view, definition.children ? (slots.default?.() ?? []) : [], { onAction, groupUndoEdit: attrs.groupUndoEdit === true, onInput: useLocal && disclosureLocal ? onAction : typeof attrs.onInput === 'function' ? attrs.onInput as PrimitiveHandlers['onInput'] : undefined, assets: attrs.trustedAssets, mediaHost: attrs.mediaHost, awaitingTurn: attrs.awaitingTurn === true, gridInputPending: attrs.gridInputPending === true, gridView, panelSwipe: attached ? panelSwipe : undefined, chartChoices, chartInput: attrs.chartInput === 'local' || attrs.chartInput === 'read-only' ? attrs.chartInput : undefined }));
   };
  } });
 }

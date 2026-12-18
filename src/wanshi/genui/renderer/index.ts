@@ -1,9 +1,11 @@
 import { guideReadout } from './readoutGuide';
-import { authoredArtifactMark } from '../artifactSource';
+import { guideGridFilter } from './gridPending';
+import { authoredArtifactMark,localDraftArtifactMark } from '../artifactSource';
 import { branchView } from './branchView';
 import { compileSignals, type FrameReader, type FrameScope } from './sceneSignals';
 import { rootOverflowFields } from '../normalizeComposition';
 import { computeStep } from '../actions/step';
+import { canUndoLocalDraft, draftEditValues } from './localUndo';
 // S3 · renderer 传 index：renderComposition 先 indexComposition 再建房状态，
 // 每个节点经自己的门面读写；无 runtime 的旧渲染保持扁平兼容，不建索引。
 import { provideChartScope } from '../primitives/sceneView';
@@ -19,6 +21,7 @@ import { popupDismissKey, type InteractionStorage } from '../interactionStore';
 import type { PrimitiveEvent } from '../primitives/shared';
 import type { MediaHost } from '../primitives/media';
 import type { StateValue } from '../schema';
+import { SCENE_INPUTS } from '../schema/scene';
 import * as components from '../primitives';
 import { ISOLATED_LEGACY_TYPES, type ComponentType } from '../schema';
 import { coercePropValue, sanitizeControlProps } from '../fieldValidation';
@@ -43,10 +46,14 @@ export interface RendererRuntime {
  sceneExploration?:boolean;
  /** Settled life turn only, never a streamed, replay or creation grant. */
  liveDraftRows?:boolean;
+ /** Host-owned one-step undo on a sealed reversible document only. */
+ undoDraft?:boolean;
  /** Camera only, granted after a host verifies a read-only archive. */
  replayLens?:boolean;
  /** Local copying is offered only by the settled original message host. */
  artifactCopy?: boolean;
+ /** Sealed original local draft, never a historic or not-yet-published frame. */
+ draftArtifactCopy?:boolean;
  originalPanel?:()=>boolean;
  /** App-only. Editing a complete fence before settlement and accepting its edits are disjoint modes. */
  pendingEdits?: PendingEdits;
@@ -103,7 +110,7 @@ function renderNode(n: Node, runtime?: RendererRuntime, scoped?: LocalState, ind
  const props: Dict = { ...n.props };
  if(n.type==='Column') delete props.draftRowFields;
  if(n.type==='Scene'){
-  delete props.signals; delete props.sceneSink;
+  delete props.signals; delete props.sceneSink; delete props.meshLinkedAmount;
   const sink=frames?.sinks.get(n);
   if(sink)props.sceneSink=sink;
  }
@@ -111,6 +118,30 @@ function renderNode(n: Node, runtime?: RendererRuntime, scoped?: LocalState, ind
  if (n.type === 'Image') props.trustedAssets = runtime?.assets;
  if (n.type === 'Media') props.mediaHost = runtime?.mediaHost;
  if (local && n.bind) for (const [name, binding] of Object.entries(n.bind)) props[name] = published && Object.hasOwn(published,name) ? published[name] : readPresentationBinding(n.type,name,binding, lens&&n.type==='Metric'&&name==='value'?lens.view(local):local);
+ // Link 3D to the existing scoped presentation reader, not another writer.
+ // Capture its actual number before the generic coercion turns strings/booleans into numbers.
+ if(n.type==='Scene'&&local&&n.bind){
+  const mesh=n.props?.mesh3d, deform=record(mesh)?mesh.deform:undefined;
+  const requested=record(deform)?deform.input:undefined;
+  const field=SCENE_INPUTS.find(k=>k===requested);
+  if(field&&Object.hasOwn(n.bind,field)){
+   const value=props[field];
+   if(typeof value==='number'&&Number.isFinite(value))props.meshLinkedAmount=value;
+  }
+ }
+ // Scene uses an unanswered linked field as an unknown observation, not a
+ // numeric zero. A declared link owns its input slot even while unanswered.
+ if(n.type==='Scene'&&n.bind){
+  const linkedInputs=SCENE_INPUTS.filter(name=>Object.hasOwn(n.bind!,name));
+  const awaiting=linkedInputs.some(name=>props[name]===null || props[name]==='');
+  for(const name of linkedInputs)if(props[name]===null || props[name]==='')delete props[name];
+  // Internal display flag; never a model-supplied prop, saved state or action.
+  if(awaiting) props.awaitingLinkedChoice=true;
+  if(linkedInputs.length&&Array.isArray(props.params)){
+   const conflicting=(param:unknown)=>typeof param==='string'&&linkedInputs.some(name=>param.trimStart().startsWith(name+'='));
+   if(props.params.some(conflicting))props.params=props.params.filter(param=>!conflicting(param));
+  }
+ }
  { const defs = definitions(n.type); if (defs) for (const k of Object.keys(props)) if (Object.hasOwn(defs, k)) props[k] = coercePropValue(defs[k], props[k]); sanitizeControlProps(n.type, props); }
  if ((n.type==='Radio'||n.type==='Select'||n.type==='Segmented') && props.disabled===true &&
      Array.isArray(props.options) && props.options.every(o=>record(o) && o.disabled===true))
@@ -118,6 +149,9 @@ function renderNode(n: Node, runtime?: RendererRuntime, scoped?: LocalState, ind
  if(n.type==='Scene' && (runtime?.mode!=='live'||runtime===PREVIEW||runtime.isVisible?.(n.id)===false||n.props?.ink!==true))delete props.ink;
  if (n.type === 'Scene') {
    const inspect = runtime?.mode === 'live' && runtime !== PREVIEW && runtime.sceneExploration === true && runtime.isVisible?.(n.id) !== false;
+   // A mesh camera may inspect only the accepted original live presentation. No authority travels on the wire.
+   delete props.meshOrbitLive;
+   if (inspect && runtime.originalPanel?.() === true && n.props?.mesh3d && !n.bind?.mesh3d) props.meshOrbitLive = true;
    // The declaration also determines the static crop; authority never travels on the wire.
    delete props.brushLive;
    if (n.bind?.brush || typeof n.props?.brush !== 'string') delete props.brush;
@@ -153,10 +187,22 @@ function renderNode(n: Node, runtime?: RendererRuntime, scoped?: LocalState, ind
  if (runtime && scoped && runtime.mode === 'live') {
   if (index && localProp && runtime !== PREVIEW) props.branchView = branchView(index, n);
   const pending = runtime.pendingEdits;
+  const undo = !pending && isRoomLocalState(scoped) ? scoped.localUndo : undefined;
+  if (undo && n.bind?.value && draftEditValues.has(n.type)) props.groupUndoEdit = true;
   const rowWrite = index?.draftRows?.toggles.has(n) === true;
   if (rowWrite && (!runtime.liveDraftRows || pending)) props.disabled=true;
   const lease = isRoomLocalState(scoped) ? scoped.liveDraftLease?.(n) : undefined;
-  if (pending && n.type === 'Button' && (!record(props.action) || props.action.type !== 'updateLocalState')) props.disabled = true;
+  if (n.type === 'Button') {
+   delete props.awaitingTurn;
+   if (pending && (!record(props.action) || props.action.type !== 'updateLocalState')) {
+    // Report the host's wait only when the author's own gate presently
+    // allows confirmation. Never hide an authored validation condition.
+    if (pending.active() && record(props.action) && props.action.type === 'submitIntent' &&
+        props.disabled !== true && (!Object.hasOwn(n.bind ?? {},'disabled') || props.disabled === false))
+     props.awaitingTurn = true;
+    props.disabled = true;
+   }
+  }
   const handle = (event: PrimitiveEvent) => {
    try {
     if ((active && !active()) || (lease && !lease()) || (rowWrite && (!runtime.liveDraftRows || pending))) return;
@@ -171,14 +217,22 @@ function renderNode(n: Node, runtime?: RendererRuntime, scoped?: LocalState, ind
      if (pending && (!record(now.action) || now.action.type !== 'updateLocalState')) return;
      // Commit actions must not escape a frame which has become invalid.
      validate({schema:'wanshi-composition',version:1,state:rootStateForEvent(index),root:root??n},runtime,scoped,index);
+     const written = undo && record(now.action) && now.action.type==='updateLocalState' && Array.isArray(now.action.set)
+       ? computeStep(now.action,local) : undefined;
+     const finishUndo = written && undo?.capture(n,[...written.keys()]);
      const result = dispatchAction(now.action, local, context);
+     if (result.ok && !result.intent) finishUndo?.();
      if (pending && result.ok && !result.intent) pending.remember(path,event,result.writes);
      // 意图必经 K3 会话授权门：历史/未授权/已卸载一律不触达宿主。
      if (result.ok && result.intent) {
       if (index && root && runtime.isVisible && session.canIntent(result.intent)) noteSubmit(scoped, index, root, n, () => session.isLive && (!active || active()), runtime.isVisible);
       session?.dispatchIntent(result.intent);
      }
-    } else if (writeInput(control, event)) pending?.remember(path,event);
+    } else {
+     const b=undo && event.prop==='value'&&draftEditValues.has(n.type)?n.bind?.value:undefined;
+     const finishUndo = record(b)&&typeof b.state==='string'?undo?.capture(n,[b.state],event.editGroup):undefined;
+     if (writeInput(control,event)) { finishUndo?.();pending?.remember(path,event); }
+    }
    } catch { /* malformed events and host callbacks fail closed */ }
   };
   if (localProp && !Object.hasOwn(n.bind ?? {}, localProp)) props.localInteractive = runtime.isVisible?.(n.id) === true;
@@ -241,8 +295,18 @@ function renderNode(n: Node, runtime?: RendererRuntime, scoped?: LocalState, ind
  // A retained last-good VNode must not read newer, rejected state. Incremental
  // leaves keep their own validated signal and are not evaluated by this walk.
  const children = (n.children || skChild) ? [...(n.children ?? []).map((child, i) => renderNode(child, runtime, scoped, index, root, session, projection, identities, `${path}/${i}`, profiles, basis, leafRoute, undefined, active, previewKeys, previewStream, frames)), ...(skChild ? [skChild] : [])] : undefined;
+ delete props.gridInputPending;
  delete props.artifactMark;
- if (runtime?.artifactCopy && !n.bind && !n.when && !lens && !cells) {
+ delete props.artifactDraftGrant;
+ const mark=localDraftArtifactMark(n);
+ if(mark&&runtime?.draftArtifactCopy&&runtime.mode==='live'&&runtime.scope&&!lens&&!cells) {
+  props.artifactMark=mark;
+  if(mark==='draft-document')props.artifactDraftGrant=()=>session?.isLive===true&&
+   (!active||active())&&runtime.isVisible?.(root?.id)===true;
+ }
+ // A retired local draft must not reappear with a static "published work"
+ // header that copies only author literals. Neighbouring works still can.
+ if (!mark && runtime?.artifactCopy && !n.bind && !n.when && !lens && !cells) {
   const mark = authoredArtifactMark(n);
   if (mark) props.artifactMark = mark;
  }
@@ -254,6 +318,8 @@ function renderNode(n: Node, runtime?: RendererRuntime, scoped?: LocalState, ind
   h('div',{class:'g g-caption'},[originalLabel || null, originalLabel ? '：' : null,'按当前存档显示，非原稿快照']),
   inner,
  ]) : inner;
+ if (children && index && runtime?.mode==='live' && runtime!==PREVIEW && runtime.isVisible && !leafRoute)
+  guideGridFilter(n,children,index,runtime.isVisible);
  if (children && index?.choices && scoped && runtime?.mode === 'live' && runtime !== PREVIEW && !runtime.pendingEdits && !leafRoute)
   guideReadout(n,vnode,children,scoped,index,runtime.isVisible);
  if (!projection || !runtime) return vnode;
@@ -301,8 +367,9 @@ export function renderComposition(value: unknown, rawText: string, runtime?: Ren
    index = indexComposition(value);
    // A validated history receipt is an initial read-only snapshot for
    // lifecycle rows. It is not an authorization to re-run their actions.
-   const initialReceipt = runtime.mode === 'live' || index.draftRows ? runtime.restoreReceipt : undefined;
-   local = createLocalState((value.state ?? {}) as Record<string, StateValue>, runtime.scope, runtime.storage, { index, restore: initialReceipt?.state, restoreHash: initialReceipt?.stateHash, preferDraft: runtime.mode === 'live', liveDraftRows: runtime.mode === 'live' && !!runtime.scope && runtime.liveDraftRows === true && !runtime.pendingEdits });
+   const initialReceipt = (runtime.mode === 'live' || index.draftRows ? runtime.restoreReceipt : undefined)
+      ?? (runtime.mode==='live' && !runtime.scope && index.draftRows ? runtime.pendingEdits?.previewRowSeed() : undefined);
+   local = createLocalState((value.state ?? {}) as Record<string, StateValue>, runtime.scope, runtime.storage, { index, localUndo: runtime.undoDraft === true && !!runtime.scope && runtime.mode==='live' && !runtime.pendingEdits && canUndoLocalDraft(value.root as Node), restore: initialReceipt?.state, restoreHash: initialReceipt?.stateHash, preferDraft: runtime.mode === 'live', liveDraftRows: runtime.mode === 'live' && !!runtime.scope && runtime.liveDraftRows === true && !runtime.pendingEdits });
   }
   const frameFactory=index&&record(value)?compileSignals(value.root as Node,index,rootOverflowFields(value)):undefined;
   let root: Node;
@@ -344,7 +411,17 @@ export function renderComposition(value: unknown, rawText: string, runtime?: Ren
      if (first && firstDraw) unsubscribeValidation?.();
      if (!firstDraw || !first || validationDirty || !state.onSnapshotChange) validate(value, runtime, state, index);
      firstDraw = false;
-     lastGood = h('div', wrapperAttrs, [renderNode(root, runtime, state, index, root, session, projection, identities, 'root', profiles, undefined, undefined, undefined, undefined, previewKeys, previewStream, frames)]);
+     const undo=isRoomLocalState(state)?state.localUndo:undefined;
+     const control=undo?.shown()&&session.isLive&&runtime.isVisible?.(root.id)===true
+       ? h('div',{class:'g-local-draft-tools'},[h('button',{
+         type:'button',class:'g-local-draft-undo',disabled:!undo.available(),
+         onClick:(event:MouseEvent)=>{
+          const source=event.currentTarget as HTMLElement|null;
+          if(event.isTrusted&&source?.isConnected&&!source.closest('[inert]')&&session.isLive&&runtime.isVisible?.(root.id)===true)
+            undo.apply(()=>!!validate(value,runtime,state,index));
+         },
+       },'撤回上一步')]) : null;
+     lastGood = h('div', wrapperAttrs, [renderNode(root, runtime, state, index, root, session, projection, identities, 'root', profiles, undefined, undefined, undefined, undefined, previewKeys, previewStream, frames),control]);
      return lastGood;
     } catch { return lastGood ?? rawText; }
    };
