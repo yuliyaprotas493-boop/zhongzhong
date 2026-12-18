@@ -115,7 +115,18 @@ def run(browser,app,out,width):
         sample('reset',[34,28])
         if touch:
             group.evaluate("g=>g.querySelector('svg').scrollIntoView({block:'center',behavior:'instant'})")
-            t=sample('page-touch')
+            v=sample('vertical-touch-start',[34,28])
+            x,y=v['client']
+            event('Start',x,y)
+            event('Move',x+1*scale,y+9*scale)
+            check(sample('vertical-held-1',[35,37])['scroll']==v['scroll'],'vertical handle scrolled the reader')
+            event('Move',x+2*scale,y+20*scale)
+            check(sample('vertical-held-2',[36,48])['scroll']==v['scroll'],'vertical handle scrolled the reader')
+            event('End',x+2*scale,y+20*scale)
+            sample('vertical-released',[36,48])
+            tap(group.get_by_role('button',name='复原',exact=True))
+            group.evaluate("g=>g.querySelector('svg').scrollIntoView({block:'center',behavior:'instant'})")
+            t=sample('page-touch',[34,28])
             x,y=t['client'];x+=35*scale
             event('Start',x,y)
             for i in range(1,9):

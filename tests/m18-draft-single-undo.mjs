@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {createRoomState} from '../src/wanshi/genui/isolation/rooms.ts';
+import {indexComposition} from '../src/wanshi/genui/state/scope.ts';
+import {canUndoLocalDraft} from '../src/wanshi/genui/renderer/localUndo.ts';
+const ref=ref=>({ref});
+const left={type:'Input',id:'draft-left-input',props:{name:'text',label:'文字'},bind:{value:{state:'text'}}};
+const right=structuredClone(left);right.id='draft-right-input';
+const swap={type:'Button',props:{label:'交换',action:{type:'updateLocalState',set:[{key:'a',expression:ref('b')},{key:'b',expression:ref('a')}]}}};
+const nestedSubmit={type:'Disclosure',props:{label:'未展开'},children:[{type:'Button',props:{label:'执行',action:{type:'submitIntent',value:'确认行动'}}}]};
+const doc={schema:'wanshi-composition',version:1,state:{a:1,b:2},
+ root:{type:'Column',children:[{type:'Column',state:{text:'左侧'},children:[left]},
+ {type:'Column',state:{text:'右侧'},children:[right]},swap]}};
+assert.equal(canUndoLocalDraft(doc.root),true);
+assert.equal(canUndoLocalDraft({...doc.root,children:[...doc.root.children,nestedSubmit]}),false);
+assert.equal(canUndoLocalDraft({...doc.root,children:[{type:'Text',props:{text:'纯正文'}}]}),false);
+assert.equal(canUndoLocalDraft({...doc.root,children:[...doc.root.children,{type:'Column',props:{draftRowFields:['x']}}]}),false);
+const p=indexComposition(doc), s=createRoomState(p,{localUndo:true});
+const L=s.viewFor(left),R=s.viewFor(right),S=s.viewFor(swap);
+assert.equal(createRoomState(p).localUndo,undefined);
+const U=s.localUndo, g=Symbol();
+assert.equal(U.shown(),false);
+assert.equal(U.capture(left,['a']),undefined,'only captured binding allows the active control to be undone');
+let end=U.capture(left,['text'],g);assert.equal(L.set('text','写'),true);end();
+end=U.capture(left,['text'],g);assert.equal(L.set('text','写两句'),true);end();
+assert.equal(U.available(),true);
+assert.equal(U.apply(()=>true),true);
+assert.equal(L.get('text'),'左侧');assert.equal(R.get('text'),'右侧');assert.equal(L.originOf('text'),'initial');
+assert.equal(U.available(),false);
+end=U.capture(left,['text']);assert.equal(L.set('text','正式没有用过'),true);end();
+end=U.capture(swap,['a','b']);
+assert.equal(S.commitStep(new Map([['a',2],['b',1]])),true);end();
+assert.equal(U.apply(()=>false),false,'invalid condition is never published');
+assert.deepEqual([S.get('a'),S.get('b')],[2,1]);
+assert.equal(U.apply(()=>true),true);
+assert.deepEqual([S.get('a'),S.get('b')],[1,2]);
+assert.equal(L.get('text'),'正式没有用过');
+end=U.capture(right,['text']);assert.equal(R.set('text','普通修改'),true);end();
+R.set('text','新内容');
+assert.equal(U.available(),false,'a conflicting replacement cannot undo an approved newer value');
+assert.equal(U.apply(()=>true),false);
+assert.equal(R.get('text'),'新内容');
+console.log('PASS one-step atomic swap, text episode provenance, room and stale-gate isolation; confirmation and history unchanged');
+

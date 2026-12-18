@@ -138,18 +138,19 @@ const local = (name, factor) => group({ sample: 0 },
 // Same group links selectors to their own slice, not to a separate mounted fence.
 const selection = doc({ n: 4 }, figure('批次', [series('甲', ref('n')), series('乙', 2)], { group: 'batch' }),
  figure('明细', [series('静态', 1)], { slice: { group: 'batch', frames: [
-  { id: '甲', label: '甲明细', rows: [series('样本', 1)] }, { id: '乙', label: '乙明细', rows: [series('样本', 2)] },
+  { id: '乙', label: '乙明细', rows: [series('样本', 2)] }, { id: '甲', label: '甲明细', rows: [series('样本', 1)] },
  ] } }));
 {
  const a = compile(selection, 'native-select-live'), b = compile(selection, 'native-select-archive', { mode: 'replay' }), v = mount(a, b);
  const [hostA, hostB] = tagged(v.root, 'article');
  const choose = (n, value) => only(n, v => cls(v, 'g-fchart-group-select'), 'chart select').props.onChange({ target: { value } });
  const before = JSON.stringify(a.part.state.snapshot());
- assert.deepEqual(slice(hostA), ['甲明细']); assert.deepEqual(slice(hostB), ['甲明细']);
- choose(hostA, '乙'); await nextTick();
- assert.deepEqual(slice(hostA), ['乙明细']); assert.deepEqual(slice(hostB), ['甲明细']);
+ assert.equal(only(hostA, v => cls(v, 'g-fchart-group-select'), 'unselected chart control').props.value,'');
+ assert.deepEqual(slice(hostA), ['乙明细']); assert.deepEqual(slice(hostB), ['乙明细']);
+ choose(hostA, '甲'); await nextTick();
+ assert.deepEqual(slice(hostA), ['甲明细']); assert.deepEqual(slice(hostB), ['乙明细']);
  choose(hostA, '不在图中的标签'); await nextTick();
- assert.deepEqual(slice(hostA), ['乙明细']); assert.equal(JSON.stringify(a.part.state.snapshot()), before);
+ assert.deepEqual(slice(hostA), ['甲明细']); assert.equal(JSON.stringify(a.part.state.snapshot()), before);
  v.close();
 }
 

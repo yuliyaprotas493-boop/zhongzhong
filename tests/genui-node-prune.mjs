@@ -40,6 +40,26 @@ function run(name, doc, expectDiag) {
 
 // 1 未知 type 子节点
 run('01-unknown-type', env([good, { type: 'SparkleCard', props: { text: '闪光' } }]), /unknown type/);
+// Preserve readable material without inheriting any scope or confirmation
+// from an unregistered shell. A valid sibling does not share that downgrade.
+{
+  const local = {type:'Slider',props:{name:'内部草稿',label:'未知壳里的调整',min:0,max:5},bind:{value:{state:'内部草稿'}}};
+  const action = label => ({type:'Button',props:{label,action:{type:'submitIntent',value:'确认行动'}}});
+  const doc = env([good,
+    {type:'ReservedUnrecognizedLayout',state:{内部草稿:2},children:[
+      {type:'Column',children:[{type:'Text',props:{text:'可独立阅读的字'}}, local, action('未知壳里的确认')]},
+      {type:'SecondUnrecognizedLayout',children:[action('双层未知壳里的确认')]},
+    ]},
+    {type:'Column',children:[action('正常确认')]},
+  ]);
+  normalizeCompositionSpec(doc);
+  const labels = texts(doc.root);
+  assert.ok(labels.includes('可独立阅读的字') && labels.includes('正常确认'));
+  assert.ok(!labels.some(x=>x.includes('壳里的')) && !JSON.stringify(doc).includes('内部草稿'));
+  assert.ok(prunedOf(doc).some(x=>x.type==='Button'&&x.action==='pruned'));
+  console.log('unknown-wrapper-display-only OK');
+}
+
 // 2 Metric 缺 value → 定量降级占位
 run('02-metric-missing-value', env([good, { type: 'Metric', props: { label: '灵石' } }]), /Metric.*degraded|missing required/);
 // 3 Text 带 children → 提升为兄弟
