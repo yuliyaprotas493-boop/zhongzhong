@@ -6,6 +6,8 @@ type Mark = 'document' | 'text' | 'quote' | 'table';
 const marks = new WeakMap<object, Mark>();
 const documents = new WeakSet<object>();
 const standaloneDocuments = new WeakSet<object>();
+const localDraftDocuments=new WeakSet<object>();
+const localDraftMarks=new WeakMap<object, 'draft-document'|'text'|'quote'>();
 const passive = new Set(['Container','Column','Row','Grid','Stack','Flow','Sequence','Divider','Spacer']);
 const captured = new WeakSet<object>();
 const layouts = new Set(['Container', 'Column', 'Row', 'Grid', 'Stack', 'Flow', 'ScrollArea', 'AspectRatio', 'Sequence', 'Card', 'List']);
@@ -74,6 +76,50 @@ export function noteAuthoredArtifacts(envelope: unknown): void {
     if (standAlone(envelope)) standaloneDocuments.add(envelope);
   }
 }
+/** Mark only original visible text slots in explicitly titled local drafts.
+ * Values are never gathered from state, input widgets or raw protocol. This
+ * mark alone grants nothing: only the sealed, current local host can use it. */
+export function noteLocalDraftArtifacts(envelope:unknown):void{
+ if(!record(envelope))return;
+ let docFound=false;
+ type Part={node:object;mark:'text'|'quote'};
+ type Draft={parts:Part[];dynamic:boolean};
+ const panes = new Set(['Switcher','Levels','Carousel','Collapse','Disclosure','Popup','Overlay']);
+ const walk=(n:unknown,inside?:Draft,conditional=false):void=>{
+  if(!record(n)||typeof n.type!=='string')return;
+  const p=record(n.props)?n.props:{};
+  if (n.repeat!==undefined || typeof p.source==='string') return;
+  const guarded=conditional||Object.hasOwn(n,'when');
+  const title=n.type==='Container'&&typeof p.artifactTitle==='string'&&p.artifactTitle.trim();
+  if (title) {
+   const child:Draft={parts:[],dynamic:false};
+   if (Array.isArray(n.children))n.children.forEach(c=>walk(c,child,guarded));
+   if(child.dynamic&&child.parts.length){
+    localDraftMarks.set(n,'draft-document');
+    for(const {node,mark} of child.parts)localDraftMarks.set(node,mark);
+    docFound=true;
+   }
+   return;
+  }
+  const pane=panes.has(n.type);
+  if (layouts.has(n.type)||pane) {
+   if (Array.isArray(n.children))n.children.forEach(c=>walk(c,inside,guarded||pane));
+   return;
+  }
+  if(!inside||!textLeaves.has(n.type)&&n.type!=='Quote'||p.action!==undefined)return;
+  const b=record(n.bind)?n.bind.text:undefined;
+  const bound=textLeaves.has(n.type)&&record(b)&&Object.keys(b).length===1&&
+    (typeof b.state==='string'||record(b.expression));
+  const literal=typeof p.text==='string'&&!!p.text.trim();
+  if(!bound&&!literal)return;
+  if(bound||guarded)inside.dynamic=true;
+  inside.parts.push({node:n,mark:n.type==='Quote'?'quote':'text'});
+ };
+ walk(envelope.root);
+ if(docFound)localDraftDocuments.add(envelope);
+}
+export const localDraftArtifactMark = (node:object)=>localDraftMarks.get(node);
+export const hasLocalDraftArtifacts = (envelope:object)=>localDraftDocuments.has(envelope);
 export const authoredArtifactMark = (node: object) => marks.get(node);
 export const hasAuthoredArtifacts = (envelope: object) => documents.has(envelope);
 export const canReadClosedArtifact = (envelope: unknown) =>

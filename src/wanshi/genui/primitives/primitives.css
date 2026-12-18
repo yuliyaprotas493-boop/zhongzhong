@@ -257,6 +257,7 @@
 .g-composition .g-button:enabled:active { transform: scale(.98); }
 .g-composition .g-button:focus-visible { outline: 2px solid var(--field-signal); outline-offset: 2px; }
 .g-composition .g-button:disabled { transform: none; }
+.g-composition .g-button-waiting { display:inline-block; margin-inline-start:.6em; font-size:var(--g-caption-size); font-weight:500; }
 .g-composition .g-button:is(.g-variant-primary,[data-submit]:not(.g-variant-secondary,.g-variant-ghost)) {
   background: var(--vfr-action-bg, var(--control-primary-bg)); border-color: transparent;
   color: var(--vfr-action-fg, var(--control-primary-fg)); font-weight: 600; box-shadow: none;
@@ -719,3 +720,26 @@
 }
 [inert] .g-artifact-copy { display:none; }
 }
+
+/* A local document utility, outside the authored layout and never a submit. */
+.g-local-draft-tools{display:flex;justify-content:flex-end;margin-block-start:2px;}
+.g-local-draft-undo{min-height:44px;border:0;background:transparent;color:inherit;opacity:.76;padding:0 .6em;font:inherit;font-size:.84em;cursor:pointer;}
+.g-local-draft-undo:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:6px;}
+.g-local-draft-undo:disabled{opacity:.36;cursor:default;}
+
+/* An explicit hotspot may visually echo a concise note already rendered out
+   of view. This normal-flow slot never moves or covers the actual figure. */
+.g-scene-spot-peek {
+  display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:.3rem;
+  margin:.35rem 0 .45rem;padding-inline-start:.65rem;
+  color:var(--universal-ink);background:color-mix(in srgb,var(--universal-accent) 6%,transparent);
+  border-inline-start:2px solid color-mix(in srgb,var(--universal-accent) 48%,transparent);
+  border-radius:.38rem;overflow-anchor:none;
+}
+.g-scene-spot-peek p { margin:.45rem 0;font-size:var(--text-sm);line-height:1.48;overflow-wrap:anywhere; }
+.g-scene-spot-peek button {
+  align-self:start;min-width:44px;min-height:44px;border:0;background:transparent;color:inherit;font:inherit;font-size:1.25rem;
+}
+.g-scene-spot-peek button:focus-visible { outline:2px solid currentColor;outline-offset:-3px; }
+
+.g-media-local-controls{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}

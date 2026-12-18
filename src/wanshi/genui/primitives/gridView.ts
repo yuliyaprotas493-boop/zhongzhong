@@ -9,7 +9,7 @@ type View = 'table' | 'list';
 type RecordView = { key:string; index:number; row:DataRow };
 type Order = { by:string; desc:boolean };
 type Grid = { columns:TableColumn[]; rows:DataRow[]; orderBy?:string; descending?:boolean; filterBy?:string;
-  view?:View; artifactMark?: unknown; frameReadout?:ReadonlyArray<ReadonlySet<string>|undefined>; explore?:boolean; caption?:string; dense?:boolean; source?:string };
+  view?:View; artifactMark?: unknown; frameReadout?:ReadonlyArray<ReadonlySet<string>|undefined>; explore?:boolean; inputPending?:boolean; caption?:string; dense?:boolean; source?:string };
 
 const copy = (v:unknown,frame=false):string => frame&&typeof v==='number'?frameText(v): typeof v==='boolean' ? (v?'是':'否') :
   typeof v==='string' || typeof v==='number' && Number.isFinite(v) ? String(v) : '';
@@ -177,7 +177,8 @@ export function createGridView(){
         h('button',{type:'button','aria-label':mode==='table'?'表格视图':'列表视图','aria-pressed':String(mode===view),
           onClick:()=>{layout=mode;refresh()}},[glyph(mode)])))
     ]):null;
-    const empty=!total?h('p',{class:'g-data-empty'},'没有匹配的条目'):null;
+    const waiting=!total&&p.inputPending===true;
+    const empty=!total?h('p',{class:'g-data-empty'},waiting?'填写筛选条件后，再判断哪些条目符合。':'没有匹配的条目'):null;
     let body:VNodeChild;
     if(view==='list'){
       body=h('ul',{class:'g-data-list','aria-label':label},records.map(s=>h('li',{key:s.key},[
@@ -212,7 +213,7 @@ export function createGridView(){
     }
     return h('figure',{class:'g-datagrid-wrap g-data-view','data-artifact-part':p.artifactMark === 'table' ? 'table' : undefined},[
       h('div',{class:'g-data-head'},[p.caption?h('strong',p.caption):null,
-        h('span',{role:'status','aria-atomic':'true'},total+' 条')]),
+        h('span',{role:'status','aria-atomic':'true'},waiting?'待填写':total+' 条')]),
       toolbar,body,empty,p.source?h('figcaption',{class:'g-datagrid-source'},sourceText(p.source,true)):null
     ]);
   };

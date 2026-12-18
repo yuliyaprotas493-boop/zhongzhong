@@ -44,14 +44,14 @@ export function sceneSpots(raw: unknown, editable: readonly SceneParam[], dragKe
 
 export function sceneSpotLayer(
   spots: readonly SceneSpot[], view: SceneBounds, current: number | undefined,
-  blocked: () => boolean, pick: (spot: SceneSpot) => void,
+  blocked: () => boolean, pick: (spot: SceneSpot, trigger?:Element) => void,
 ): SceneSpotLayer {
   const lock = blocked();
   const pressed = (spot: SceneSpot) => current === spot.value;
   const activate = (spot: SceneSpot, e?: Event) => {
     if (blocked() || (e?.currentTarget as Node | undefined)?.isConnected === false) return;
     e?.stopPropagation();
-    pick(spot);
+    pick(spot,e?.currentTarget as Element|undefined);
   };
   const scale = Math.min((view[2] - view[0]) / SCENE_LIMITS.canvasWidth, (view[3] - view[1]) / SCENE_LIMITS.canvasHeight);
   const dots = lock ? [] : spots.filter(s => s.x >= view[0] && s.x <= view[2] && s.y >= view[1] && s.y <= view[3]).map(s =>

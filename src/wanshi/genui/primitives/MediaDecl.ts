@@ -15,11 +15,13 @@ export default defineComponent({
     asset: { type: String, required: true },
     alt: { type: String, required: true },
     transcript: { type: Array, required: false, default: undefined },
+    score: { type: Array, required: false, default: undefined },
   },
   setup(p, { attrs }) {
     return () => h(HostMediaPlayer, {
       label: p.label, kind: p.kind, asset: p.asset, alt: p.alt,
       transcript: p.transcript as string[] | undefined,
+      score: p.score,
       host: attrs.mediaHost as MediaHost | undefined,
       layoutProfile: attrs.layoutProfile, layoutChildBasis: attrs.layoutChildBasis,
     });

@@ -9,7 +9,7 @@ import { layoutRootAttributes } from '../art-policy/compositionLayout';
 import { SceneIncremental } from './sceneIncremental';
 import { solveSceneSteps, type SolveResult } from './sceneSolve';
 import { prepareSceneRelations, searchSceneRelationSteps, type SceneSearchResult } from './sceneRelations';
-import { computed, defineComponent, h, nextTick, onUnmounted, ref, watch, type PropType } from 'vue';
+import { computed, defineAsyncComponent, defineComponent, h, nextTick, onUnmounted, ref, watch, type PropType } from 'vue';
 import { renderScene, nextSceneResourcePrefix } from './sceneView';
 import './primitives.css';
 import { SCENE_INPUTS, sceneMotionActive, sceneTime, type SceneParam } from './sceneMath';
@@ -17,9 +17,13 @@ import { prepareSceneObjects } from './sceneComposition';
 import type { SceneBounds } from './sceneViewport';
 import { scheduleSceneTask } from './sceneScheduler';
 import { sceneMotionReduced, scenePlaybackTime, startScenePlayback } from './scenePlayback';
+import { mesh3D, type Mesh3D } from '../schema/mesh3d';
+
+const MeshOrbit = defineAsyncComponent({ loader:()=>import('./SceneMeshOrbit.vue'),
+  errorComponent:defineComponent({setup:()=>()=>h('p',{role:'status'},'三维观察暂不可用。')}) });
 
 type SceneNumbers = Readonly<Record<string,number>>;
-export interface SceneSink { publish(frame:SceneNumbers | undefined):void }
+export interface SceneSink { publish(frame:SceneNumbers | undefined):void; spotNote?(param:string,value:number):string|undefined }
 
 function numericFrame(vars:SceneNumbers | undefined,clock:boolean):SceneNumbers | undefined {
   if(!vars)return;
@@ -49,6 +53,9 @@ export default defineComponent({
   props: {
     label: { type: String, required: false, default: undefined },
     objects: { type: Array, required: true },
+    mesh3d: { type:Object as PropType<Mesh3D>, default:undefined },
+    meshOrbitLive: { type:Boolean, default:false },
+    meshLinkedAmount: { type:Number, default:undefined }, // Render-time scoped numeric input only.
     framing: { type: String, required: false, default: undefined },
     presentation: { type: String, required: false, default: undefined },
     palette: { type: String, required: false, default: undefined },
@@ -68,6 +75,7 @@ export default defineComponent({
     relations: { type: Array, required: false, default: undefined },
     // Renderer-only callback; JSON/model data cannot supply a publisher.
     sceneSink: { type:Object as PropType<SceneSink>, default:undefined },
+    awaitingLinkedChoice: { type:Boolean, default:false },
     input1: { type: Number, required: false, default: undefined },
     input2: { type: Number, required: false, default: undefined },
     input3: { type: Number, required: false, default: undefined },
@@ -94,7 +102,7 @@ export default defineComponent({
     const search = ref<{ index: number; stamp: string; result: SceneSearchResult }>();
     const stamp = () => JSON.stringify([p.relations,p.params,p.tracks,p.readouts,values.value,time.value,...SCENE_INPUTS.map(k=>p[k])]);
     const comparison = ref<{index:number; stamp:string; result:SolveResult}>();
-    const preview = ref<{before:Record<string,number>; stamp:string}>();
+    const preview = ref<{before:Record<string,number>; stamp:string; changedInputs?: true}>();
     type RequestKind = 'seek'|'solve';
     const pending = ref<{kind:RequestKind; index:number; stamp:string}>();
     const failure = ref<{kind:RequestKind; index:number; stamp:string; text:string}>();
@@ -103,7 +111,8 @@ export default defineComponent({
     const cancelSearch = () => { const job=active; active=undefined; pending.value=undefined; job?.cancel(); };
     // A user edit starts a new local experiment, even if they later return
     // to the same numbers. Never resurrect an old result or undo operation.
-    const invalidateSearch = () => { cancelSearch(); search.value=undefined; comparison.value=undefined; preview.value=undefined; failure.value=undefined; };
+    const invalidateComparison = () => { cancelSearch(); search.value=undefined; comparison.value=undefined; failure.value=undefined; };
+    const invalidateSearch = () => { invalidateComparison(); preview.value=undefined; };
     const isPending=(kind:RequestKind,index:number)=>pending.value?.kind===kind&&pending.value.index===index;
     const failureText=(kind:RequestKind,index:number)=>failure.value?.kind===kind&&failure.value.index===index&&failure.value.stamp===stamp()?failure.value.text:'';
     // Only watch the expensive semantic stamp while work is outstanding.
@@ -195,6 +204,39 @@ export default defineComponent({
     const editable=computed(()=>declared.value.filter(
       x=>!tracked.value.has(x.name) && !external.value.has(x.name as typeof SCENE_INPUTS[number])));
     const points=computed(()=>scenePoints(p.handles,editable.value));
+    const spotNote=ref<{name:string,value:number,text:string}>();
+    let noteGeneration=0, noteTrigger:Element|undefined;
+    function closeNote(restore=false){
+      const from=noteTrigger;if(restore&&from?.isConnected)(from as HTMLElement).focus?.({preventScroll:true});
+      noteGeneration++;spotNote.value=undefined;noteTrigger=undefined;
+    }
+    function maybeShowSpotNote(name:string,value:number,trigger?:Element){
+      closeNote();
+      const request=noteGeneration,sink=p.sceneSink,text=sink?.spotNote?.(name,value);
+      if(!text||!trigger)return;
+      // Scene and the subscribed leaves flush in separate Vue batches.
+      void (async()=>{
+        await nextTick();await nextTick();await nextTick();
+        if(disposed||request!==noteGeneration||p.sceneSink!==sink||values.value[name]!==value||
+           !trigger.isConnected||trigger.closest('[hidden],[inert]'))return;
+        const scene=host.value,scope=scene?.parentElement,feed=scene?.closest('.feed');
+        if(!scope||!feed)return;
+        const originals=Array.from(scope.children).filter(node=>node.matches('.g-text')&&
+          node.textContent?.trim()===text&&node.getClientRects().length&&!node.closest('[hidden],[inert]'));
+        if(originals.length!==1)return;
+        const field=originals[0]!.getBoundingClientRect(), viewing=feed.getBoundingClientRect();
+        const parent=feed.closest('.tab-pane');
+        const dock=parent?.querySelector('.composer-wrap')??parent?.querySelector('.composer');
+        const bottom=Math.min(viewing.bottom,window.innerHeight,dock?.getBoundingClientRect().top??Infinity);
+        const inside=field.top>=Math.max(0,viewing.top)&&field.bottom<=bottom;
+        // No default positioning or focus changes. Put a visual echo beside the
+        // figure only when the original reading position is outside view.
+        if(inside)return;
+        noteTrigger=trigger;spotNote.value={name,value,text};
+      })();
+    }
+    watch(values,()=>{const old=spotNote.value;if(old&&values.value[old.name]!==old.value)closeNote();});
+    watch(()=>p.sceneSink,()=>closeNote());
     const spots=computed(()=>Array.isArray(p.spots)&&p.spots.length
       ?sceneSpots(p.spots,editable.value,new Set(points.value.flatMap(({x,y})=>[x.name,y.name])))
       :[]);
@@ -265,9 +307,18 @@ export default defineComponent({
     // replacement drawing or a reset cannot inherit another drawing's notes.
     watch(()=>p.ink||p.lens?JSON.stringify(p.objects):undefined,()=>{pen?.reset();lens?.close();},{flush:'sync'});
     watch(() => JSON.stringify([p.params, p.tracks]), () => { invalidateSearch(); stop(); time.value = 0; values.value = initialValues(); camera.value = undefined; pen?.reset(); lens?.close(); },{flush:'sync'});
-    watch(() => JSON.stringify([p.relations,p.readouts,...SCENE_INPUTS.map(k=>p[k])]), invalidateSearch, {flush:'sync'});
-    onUnmounted(()=>{disposed=true;brush?.dispose();divider.release();lens?.dispose();pen?.dispose();handles.release();cancelSearch();stop();stopPublishing();});
+    watch(() => JSON.stringify([p.relations,p.readouts]), invalidateSearch, {flush:'sync'});
+    watch(() => JSON.stringify(SCENE_INPUTS.map(k=>p[k])), () => {
+      // A neighboring edit changes feasibility, not the player's local working
+      // coordinates. Retire the stale answer but keep this trial visibly reversible.
+      invalidateComparison();
+      const saved=preview.value;
+      if(saved)preview.value={before:saved.before,stamp:stamp(),changedInputs:true};
+    }, {flush:'sync'});
+    onUnmounted(()=>{disposed=true;closeNote();brush?.dispose();divider.release();lens?.dispose();pen?.dispose();handles.release();cancelSearch();stop();stopPublishing();});
+    const mesh = computed(()=>mesh3D(p.mesh3d)?p.mesh3d:undefined);
     return () => {
+      if(mesh.value)return h('div',{...layoutRootAttributes(attrs),class:'g-scene-wrap'},[h(MeshOrbit,{mesh:mesh.value,label:p.label,live:p.meshOrbitLive,linkedAmount:p.meshLinkedAmount})]);
       const sink=p.sceneSink;
       const observer=sink&&typeof sink.publish==='function'?sink:undefined;
       let sampled:SceneNumbers|undefined;
@@ -280,11 +331,20 @@ export default defineComponent({
       const choices=spots.value;
       const splitView={spec:wipe.value,ready:false,...(p.wipeLive&&wipe.value?{draw:divider.draw}:{})};
       const picture=renderScene(p as Record<string, any>, { comparison:splitView, brush:region.value?brush:undefined, brushLive:p.brushLive, ink:pen, lens, grips: points.value.length ? bounds=>handles.draw(points.value,bounds) : undefined,
+          spotNote: choices.length&&spotNote.value?h('div',{class:'g-scene-spot-peek'},[
+            // The original paragraph is the only accessible reading. This
+            // mirror must not echo the narration to a screen reader.
+            h('p',{'aria-hidden':'true'},spotNote.value.text),
+            h('button',{type:'button','aria-label':'收起图上说明',onClick:()=>closeNote(true)},[h('span',{'aria-hidden':'true'},'×')]),
+          ]):undefined,
           ...(choices.length?{spots:(bounds,blocked)=>sceneSpotLayer(choices,bounds,values.value[choices[0]!.param.name]??choices[0]!.param.value,
-            ()=>disposed||blocked(),spot=>{
+            ()=>disposed||blocked(),(spot,trigger)=>{
               const match=spots.value.find(s=>s.value===spot.value && s.x===spot.x && s.y===spot.y &&
                 s.label===spot.label && sameParam(s.param,spot.param));
-              if(match)setLocalParam(match.param,match.value);
+              if(match){
+                setLocalParam(match.param,match.value);
+                if(values.value[match.param.name]===match.value)maybeShowSpotNote(match.param.name,match.value,trigger);
+              }
             })}:{}), incremental, preparedRelations: prepared.value, preparedObjects: objects.value, resourcePrefix, params: values.value, time: time.value, camera: camera.value, onFit: b => { lens?.close(); camera.value = b; }, onResetCamera: () => { lens?.close(); camera.value = undefined; }, ...(observer?{observeFrame:(frame:SceneNumbers|undefined)=>{sampled=frame;}}:{}) });
       splitActive=splitView.ready;
       const controls: ReturnType<typeof h>[] = [];
@@ -356,10 +416,11 @@ export default defineComponent({
         const result = current?.kind==='found' ? `候选 ${current.value}（${current.matches}/${current.tested} 个采样点满足${current.uncertain ? `，${current.uncertain} 个未知` : ''}；未应用）` : current?.kind==='none' ? `检查 ${current.tested} 个采样点，未找到满足条件的值。` : current?.kind==='unknown' ? '部分条件无法判定，不能确认无解。' : current?.kind==='unsupported' ? '仅支持不超过128个采样点的可编辑局部参数。' : '';
         return h('div', {key:index}, [h('button', {type:'button',class:'g-scene-reset',onClick:()=>startSearch('seek',index,(snapshot,input,at)=>searchSceneRelationSteps(snapshot,input,at,seek,true),(value,key)=>{search.value={index,stamp:key,result:value};})},isPending('seek',index)?'取消计算':seek.label),isPending('seek',index)?h('p',{role:'status'},'正在计算…'):null,failureText('seek',index)?h('p',{role:'status'},failureText('seek',index)):null,result ? h('p',{role:'status'},result):null]);
       })));
+      const trial=preview.value;
       if (relationPlan.value.solves.length) controls.push(h('div',{class:'g-scene-solves'},[
-        ...(preview.value?.stamp===stamp()?[h('div',{class:'g-scene-preview'},[
-          h('span',{role:'status'},'正在预演候选参数；未提交行动。'),
-          h('button',{type:'button',class:'g-scene-reset',onClick:()=>{const saved=preview.value;if(!saved||saved.stamp!==stamp())return;invalidateSearch();values.value={...saved.before};}},'撤销预演'),
+        ...(trial&&trial.stamp===stamp()?[h('div',{class:'g-scene-preview'},[
+          h('span',{role:'status'},trial.changedInputs?'条件已变，仍在预演；未提交行动。':'正在预演候选参数；未提交行动。'),
+          h('button',{type:'button',class:'g-scene-reset',onClick:()=>{if(disposed||preview.value!==trial||trial.stamp!==stamp())return;invalidateSearch();values.value={...trial.before};}},'撤销预演'),
         ])]:[]),
         ...relationPlan.value.solves.map((spec,index)=>{
           const current=comparison.value?.index===index&&comparison.value.stamp===stamp()?comparison.value.result:undefined;
@@ -388,8 +449,15 @@ export default defineComponent({
         }),
       ]));
       const view = h('div', { ...layoutRootAttributes(attrs), class: 'g-scene-wrap', ref:host,
+        ...(spotNote.value?{onKeydown:(event:KeyboardEvent)=>{
+          if(event.key==='Escape'&&!event.defaultPrevented&&
+             (event.target as Element|undefined)?.closest?.('.g-scene-spot,.g-scene-spots,.g-scene-spot-peek')){
+            event.preventDefault();closeNote(true);
+          }
+        }}:{}),
         ...(caption && controls.length ? {role:'group','aria-labelledby':caption} : {}) }, [
         picture,
+        p.awaitingLinkedChoice ? h('p',{class:'g-scene-diagnostic',role:'status'},'部分图形要等相关选项确定后才会显示。') : null,
         ...controls,
       ]);
       if(observer)pendingNumbers=sampled;

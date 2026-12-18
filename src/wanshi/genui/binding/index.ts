@@ -1,5 +1,6 @@
 import { COMPOSITION_LIMITS, EXPRESSION_ARITY, EXPRESSION_OPS, type StateValue } from '../schema/composition';
 import type { LocalState } from '../state';
+import { SCENE_INPUTS } from '../schema/scene';
 import { validValue } from '../state/value';
 import { isPlainRecord as record } from '../objects';
 
@@ -247,10 +248,22 @@ function hasUnavailablePublicOperand(expression:unknown, state:LocalState):boole
 
 /** Readouts can remain mounted while an actual input is unanswered. Guards
  * never open on an unevaluable expression. Other props keep strict semantics. */
+export const isSceneLinkedInput = (type:string,prop:string):boolean =>
+ type === 'Scene' && (SCENE_INPUTS as readonly string[]).includes(prop);
+
 export function presentationExpression(type: string, prop: string, expression: unknown, state: LocalState, computed?: ExpressionResult): ExpressionResult {
  const readout=(type==='Metric'||type==='Value')&&prop==='value';
  const strict=computed??tryEvaluateExpression(expression,state);
  const result=readout?recoverConditionalReadout(expression,state,strict):strict;
+ if (isSceneLinkedInput(type,prop)) {
+  // Same unanswered choice as the table. The sentinel is display-only;
+  // ordinary null results or broken references remain invalid number inputs.
+  if (pendingAlternative(expression,state)) {
+   const code=compileExpressionCode(expression);
+   if(code && [...code.dependencies].every(k=>state.has(k) && scalar(state.get(k))))return {ok:true,value:null};
+  }
+  if(result.ok && result.value===null) return {ok:false};
+ }
  if(result.ok){
   if(readout&&(result.value===null||result.value===''))return {ok:true,value:'—'};
   if ((readout || prop==='disabled' || prop==='when') && pendingAlternative(expression,state))

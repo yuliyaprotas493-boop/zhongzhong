@@ -13,7 +13,7 @@ export type MessagePart =
 export interface ParseMessageResult { parts: MessagePart[]; failed: boolean; errors: string[] }
 
 /** Parse a complete assistant message without modifying or connecting its message stream. */
-export function parseCompositionMessage(input: unknown, repair = false, historicalReplay = false): ParseMessageResult {
+export function parseCompositionMessage(input: unknown, repair = false, historicalReplay = false, closedLifeDraft = false): ParseMessageResult {
   if (typeof input !== 'string') return { parts: [], failed: true, errors: ['message must be a string'] };
   const parts: MessagePart[] = [];
   const errors: string[] = [];
@@ -92,7 +92,7 @@ export function parseCompositionMessage(input: unknown, repair = false, historic
     // 信封多余键（模型把 bind 写到顶层等）由 normalize 丢弃，不整封拒绝；标记本身仍严格。
     if (!record || record.schema !== 'wanshi-composition' || record.version !== 1) { fail(raw, ['invalid envelope']); continue; }
     const continueFrom = exact && typeof record.continueFrom === 'string' ? record.continueFrom : undefined;
-    const normalized = normalizeWireEnvelopeWithReason(value, historicalReplay);
+    const normalized = normalizeWireEnvelopeWithReason(value, historicalReplay, exact && closedLifeDraft);
     if (!normalized.spec) { fail(raw, [normalized.error ?? 'wire normalization failed']); continue; }
     parts.push({ kind: 'composition', raw, body, spec: normalized.spec, ...(continueFrom ? {continueFrom} : {}) });
   }

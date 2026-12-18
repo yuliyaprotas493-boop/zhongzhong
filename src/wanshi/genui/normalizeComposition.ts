@@ -16,6 +16,7 @@ import { sceneObjectToString, flattenSceneObjects } from './primitives/sceneObje
 import { lowerSceneAuthoringRows } from './primitives/sceneAuthoring';
 import type { CompositionSpec } from './schema';
 import { pruneCompositionSpec } from './pruneComposition';
+import { prepareExpression } from './binding';
 
 const ENUM_ALIASES: Record<string, Record<string, string>> = {
   surface: { default: 'surface' },
@@ -972,6 +973,16 @@ function normalizeNode(node: unknown, specState: Rec, outerScope: Map<string, De
         if (!wrongWidth) props.rows = (props.rows as unknown[]).map(row =>
           Array.isArray(row) || typeof row === 'string' ? Object.fromEntries(keys.map((k, i) => [k, Array.isArray(row) ? row[i] ?? '' : i === 0 ? row : ''])) : row);
       }
+      if (!historicalReplay && scope.size && Array.isArray(props.rows)) {
+        // Rows are read-only expressions, like Metric and when. Expand the
+        // same named aliases before prepareCells validates references; never
+        // interpret a heading, literal cell or another prop as an expression.
+        const budget = { left: 1024 };
+        props.rows = props.rows.map((row, index) =>
+          index >= COMPOSITION_LIMITS.maxRows || !isRec(row) ? row :
+          Object.fromEntries(Object.entries(row).map(([key, cell]) => [key,
+            isRec(cell) ? expandExpression(cell, scope, false, new Set(), budget) : cell])));
+      }
     }
     // props 里写绑定形（disabled:{expression:…}、value:{ref}/{state}）：搬到 bind，bind 已有则 bind 胜出。
     for (const key of Object.keys(props)) {
@@ -1459,7 +1470,89 @@ function convertLegacyToNew(n: unknown, historicalReplay = false): void {
  *  只读事实（预算/余量）不动。滑杆回最小档；数值/布尔单选保留类型声明，当前选择由房间清空。 */
 const DECISION_TYPES = new Set(['Radio', 'Select', 'Segmented', 'Checkbox', 'Input', 'Textarea', 'Slider']);
 const TYPED_CHOICE_TYPES = new Set(['Radio', 'Select', 'Segmented']);
-function clearModelPrefill(root: unknown, envelopeState: Rec, expressionOnly = false): void {
+type AuthoredFilterSeeds = WeakMap<Rec, Map<string,string>>;
+function validFilterOption(options: unknown, selected: string): boolean {
+  if (!Array.isArray(options) || options.length < 2 || options.length > COMPOSITION_LIMITS.maxOptions) return false;
+  const unique = new Set<string>();
+  let present = false, enabled = 0;
+  for (const option of options) {
+    if (!isRec(option) || typeof option.value !== 'string' || unique.has(option.value) ||
+        typeof option.label !== 'string' || !option.label.trim() ||
+        (option.disabled !== undefined && typeof option.disabled !== 'boolean')) return false;
+    unique.add(option.value);
+    if (!option.disabled) { enabled++; if (option.value === selected) present = true; }
+  }
+  return present && enabled >= 2;
+}
+// A closed life fence with no outward action may edit a visible authored
+// document. Prove unique text writers and a matching text readout by actual
+// owner room, including inactive branches. Ambiguous or over-budget => blank.
+function localPresentationDefaults(root: unknown, envelopeState: Rec, filters?: AuthoredFilterSeeds): Map<Rec, Set<string>> | undefined {
+  type Fields = { writer: number; text: boolean; read: boolean; filter: boolean; condition: boolean };
+  const seen = new Map<Rec, Map<string, Fields>>();
+  let count = 0;
+  function walk(value: unknown, rooms: Rec[], depth: number, ancestorsVisible = true): boolean {
+    if (++count > COMPOSITION_LIMITS.maxNodes || depth > COMPOSITION_LIMITS.maxDepth || !isRec(value)) return false;
+    const node = value;
+    const props = isRec(node.props) ? node.props : {};
+    if (node.repeat !== undefined || Object.hasOwn(props,'draftRowFields')) return false;
+    if (Object.hasOwn(node,'action') || (Object.hasOwn(props,'action')
+      && (!isRec(props.action) || props.action.type !== 'updateLocalState'))) return false;
+    const scope = isRec(node.state) ? [...rooms,node.state] : rooms;
+    function field(key: unknown): Fields | undefined {
+      if (typeof key !== 'string' || key === '行动') return;
+      const holder = scope.findLast(room => Object.hasOwn(room,key));
+      if (!holder || typeof holder[key] !== 'string' || !holder[key] ||
+        (holder[key] as string).length > COMPOSITION_LIMITS.maxString) return;
+      let entries = seen.get(holder);
+      if (!entries) { entries=new Map(); seen.set(holder,entries); }
+      let f=entries.get(key);
+      if (!f) { f={writer:0,text:false,read:false,filter:false,condition:false}; entries.set(key,f); }
+      return f;
+    }
+    if (filters && (node.type==='Text' || node.type==='Caption' || node.type==='Title')) {
+      for (const ref of prepareExpression(node.when)?.dependencies ?? []) {
+        const f=field(ref); if (f) f.condition=true;
+      }
+    }
+    if (typeof node.type === 'string' && isRec(node.bind)) {
+      const writable = WRITABLE_PROPS[node.type];
+      const b = writable && node.bind[writable];
+      if (isRec(b) && Object.keys(b).length === 1) {
+        const f=field(b.state);
+        if (f) {
+          f.writer++;
+          f.text=(node.type==='Input'||node.type==='Textarea') && props.type!=='number';
+          if (filters && (node.type==='Radio' || node.type==='Select') && typeof b.state==='string' &&
+              ancestorsVisible && node.when===undefined && props.disabled!==true && !Object.hasOwn(node.bind,'disabled')) {
+            const key=b.state, holder=scope.findLast(room=>Object.hasOwn(room,key));
+            const authored=holder && filters.get(holder)?.get(key);
+            f.filter=typeof authored==='string' && holder?.[key]===authored && validFilterOption(props.options,authored);
+          }
+        }
+      }
+      const bText=node.type==='Text' && node.bind.text;
+      if (isRec(bText) && Object.keys(bText).length === 1) {
+        const refs=typeof bText.state==='string' ? [bText.state]
+          : prepareExpression(bText.expression)?.dependencies ?? [];
+        for (const ref of refs) { const f=field(ref); if(f)f.read=true; }
+      }
+    }
+    if (isRec(props.action)) { const f=field(props.action.key); if(f)f.writer++; }
+    const display=typeof node.type==='string'?WRITABLE_PROPS[node.type]:undefined;
+    const childVisible=ancestorsVisible && node.when===undefined && display!=='open' && display!=='index';
+    return node.children === undefined || Array.isArray(node.children) && node.children.every(child => walk(child,scope,depth+1,childVisible));
+  }
+  if (!walk(root,[envelopeState],1)) return;
+  const keep = new Map<Rec,Set<string>>();
+  for (const [owner, entries] of seen) for (const [k,f] of entries)
+    if (f.writer===1 && (f.text && f.read || f.filter && f.condition)) {
+    let keys=keep.get(owner); if (!keys) { keys=new Set(); keep.set(owner,keys); }
+    keys.add(k);
+  }
+  return keep.size ? keep : undefined;
+}
+function clearModelPrefill(root: unknown, envelopeState: Rec, expressionOnly = false, keep?: Map<Rec,Set<string>>): void {
   const emptyFor = (type: string, current: unknown, props: Rec): unknown =>
     type === 'Slider' ? (typeof props.min === 'number' && Number.isFinite(props.min) ? props.min : 0)
     : type === 'Checkbox' ? (Array.isArray(current) ? [] : typeof current === 'boolean' ? false : '')
@@ -1482,7 +1575,7 @@ function clearModelPrefill(root: unknown, envelopeState: Rec, expressionOnly = f
       const value = bind.value;
       if (isRec(value) && typeof value.state === 'string' && !expressionOnly) {
         const holder = holderOf(value.state);
-        if (holder) holder[value.state] = emptyFor(type, holder[value.state], props);
+        if (holder && !keep?.get(holder)?.has(value.state)) holder[value.state] = emptyFor(type, holder[value.state], props);
       } else if (isRec(value) && (isRec(value.expression) || isRec(value.derived))) {
         const e = (isRec(value.expression) ? value.expression : value.derived) as Rec;
         // 可写位绑 {ref:state键}（嵌套房键此前漏转）：转直绑并清初值。
@@ -1629,7 +1722,7 @@ function relieveRootRoomOverflow(root: unknown, envelopeState: Rec): string[] | 
 }
 
 /** 原地规范化信封 spec（调用方传入刚解析的对象）；返回同一引用。 */
-export function normalizeCompositionSpec<T>(spec: T, historicalReplay = false): T {
+export function normalizeCompositionSpec<T>(spec: T, historicalReplay = false, closedLifeDraft = false): T {
   if (!isRec(spec)) return spec;
   const rec = spec as Rec;
   // 信封多余键（顶层 bind/when 等误放）丢弃；derived 下面搬 root。
@@ -1637,6 +1730,17 @@ export function normalizeCompositionSpec<T>(spec: T, historicalReplay = false): 
     if (!historicalReplay && ['when','disabled','repeat','bind','hidden','visible'].includes(k)) throw Error('unresolved envelope guard');
     delete rec[k];
   }
+  // Keep only directly declared string settings from the original room, not
+  // synthesized defaults invented by salvage/scope normalization.
+  const filterSeeds:AuthoredFilterSeeds|undefined=closedLifeDraft&&!historicalReplay?new WeakMap():undefined;
+  let filterTree=filterSeeds!==undefined;
+  const sourceRoom=(room: unknown): void => {
+    if (!filterSeeds || !isRec(room)) return;
+    const strings=new Map<string,string>();
+    for (const [key,value] of Object.entries(room)) if (typeof value==='string' && value) strings.set(key,value);
+    if (strings.size) filterSeeds.set(room,strings);
+  };
+  sourceRoom(rec.state);
   // state 容器写成 [{key,value}] 数组形：收敛为对象，不整树拒绝。
   if (Array.isArray(rec.state)) {
     rec.state = normalizeStateEntries(rec.state, historicalReplay);
@@ -1657,7 +1761,19 @@ export function normalizeCompositionSpec<T>(spec: T, historicalReplay = false): 
   // 先收集全树 derived 作根作用域（近处同名仍覆盖），不改求值语义、只扩可见范围。
   const globalScope = new Map<string, Definition>();
   const collect = (n: unknown): void => {
-    if (!isRec(n)) return;
+    if (!isRec(n)) { filterTree=false; return; }
+    if (filterTree) {
+      const type=typeof n.type==='string' ? n.type : '';
+      const props=isRec(n.props)?n.props:{};
+      // Reject an action anywhere in the original tree, including disabled
+      // or hidden branches that the compiler might remove later.
+      if (!component(type) || type==='Image' || type==='Media' || type==='Button' ||
+          Object.hasOwn(n,'action') || Object.hasOwn(props,'action') ||
+          (isRec(n.bind) && Object.hasOwn(n.bind,'action')) ||
+          n.repeat!==undefined || Object.hasOwn(props,'draftRowFields') ||
+          (n.children!==undefined && !Array.isArray(n.children))) filterTree=false;
+      else sourceRoom(n.state);
+    }
     if (isRec(n.derived)) for (const [name, value] of Object.entries(n.derived)) {
       if (validDerivedKey.test(name) && !globalScope.has(name)) globalScope.set(name, { value: unwrapExpression(value), scope: globalScope });
     }
@@ -1713,7 +1829,7 @@ export function normalizeCompositionSpec<T>(spec: T, historicalReplay = false): 
       if (Array.isArray(n.children)) n.children.forEach(defaults);
     };
     defaults(rec.root);
-    clearModelPrefill(rec.root, state);
+    clearModelPrefill(rec.root, state, false, closedLifeDraft ? localPresentationDefaults(rec.root,state,filterTree ? filterSeeds : undefined) : undefined);
     rewriteSceneInputAliases(rec.root);
     adoptSiblingLabels(rec.root);
     const fields = relieveRootRoomOverflow(rec.root, state);

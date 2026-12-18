@@ -10,7 +10,7 @@ import {
   type InteractionStorage,
 } from '../interactionStore';
 import type { CompositionIndex } from '../state/scope';
-import type { DraftRowToggle } from '../state/draftRows';
+import { isLocalRowSeed, type DraftRowToggle, type LocalRowSeed } from '../state/draftRows';
 import { fieldKey, MAX_PERSIST_BYTES, ROOT_ADDR } from '../state/keys';
 import { sameType, validValue, type LocalState, type Scope } from '../state';
 import type { StateValue } from '../schema';
@@ -48,6 +48,7 @@ export interface RoomStateOptions {
   preferDraft?: boolean;
   /** Settled live life panel, explicitly supplied by the host. */
   liveDraftRows?: boolean;
+  localUndo?: boolean;
   /** 回执快照：addr -> key -> value。 */
   restore?: Record<string, Record<string, StateValue>>;
   restoreHash?: string;
@@ -66,12 +67,20 @@ export interface FlatSnapshot {
   duplicates: { key: string; rooms: string[] }[];
 }
 
+interface LocalUndo {
+  capture(node:object,keys:readonly string[],gesture?:symbol): (()=>void) | undefined;
+  shown(): boolean;
+  available(): boolean;
+  apply(verify:()=>boolean): boolean;
+}
 export interface RoomState extends LocalState {
+  readonly localUndo?:LocalUndo;
   readonly specHash: string;
   readonly restoreReport: RestoreReport;
   viewFor(node: object): NodeView;
   roomView(addr: string): NodeView;
   readonly hasDraftRows?: true;
+  applyAdmittedDraftRows?(seed:LocalRowSeed):boolean;
   liveDraftLease?(node: object): (()=>boolean)|undefined;
   roomAddrs(): string[];
   /** Type-only check; does not grant write authority or mutate state. */
@@ -132,6 +141,7 @@ export function createRoomState(index: CompositionIndex, options: RoomStateOptio
   const views = new WeakMap<object, NodeView>();
   const draftRows=index.draftRows;
   const draftEpoch=new Map<string,symbol>();
+  let carried=false;
   const roomViews = new Map<string, NodeView>();
   const restoreReport: RestoreReport = { applied: 0, ignored: [], receipt: 'none', draft: 'none' };
 
@@ -509,10 +519,70 @@ export function createRoomState(index: CompositionIndex, options: RoomStateOptio
     return out;
   }
 
+  // A single latest operation, kept in this mounted document's memory.
+  // Patches hold only keys the already-authorized native event can write.
+  type CellValue={value:StateValue;origin:RestoreOrigin};
+  type UndoItem={addr:string;key:string;before:CellValue;after:CellValue};
+  const same=(a:StateValue,b:StateValue)=>Array.isArray(a)&&Array.isArray(b)
+    ? a.length===b.length&&a.every((x,i)=>x===b[i]) : a===b;
+  let journal:{items:UndoItem[];gesture?:symbol}|undefined;
+  let interacted=false;
+  const snap=(addr:string,key:string):CellValue=>{
+    const c=cells.get(addr)!;
+    return {value:copy(c.values[key]!),origin:c.origins[key]!};
+  };
+  const available=()=>journal!==undefined&&journal.items.every(({addr,key,after})=>{
+    const current=snap(addr,key);
+    return same(current.value,after.value)&&current.origin===after.origin;
+  });
+  const localUndo:LocalUndo|undefined=options.localUndo===true&&!draftRows ? {
+    capture(node,keys,gesture){
+      if(!keys.length)return;
+      const visible=index.visible.get(node);
+      const coords=keys.map(key=>({key,addr:visible?.get(key)}));
+      if(coords.some(c=>c.addr===undefined||!cells.get(c.addr)||!cells.get(c.addr)!.origins[c.key]))return;
+      const before=coords.map(({key,addr})=>({key,addr:addr!,before:snap(addr!,key)}));
+      const extend=gesture!==undefined&&available()&&journal?.gesture===gesture &&
+        journal.items.length===before.length&&before.every((t,i)=>t.key===journal!.items[i]!.key&&t.addr===journal!.items[i]!.addr);
+      const previous=extend?journal:undefined;
+      return ()=>{
+        const items=before.map((t,i)=>({...t,before:previous?.items[i]?.before??t.before,after:snap(t.addr,t.key)}));
+        if(items.every(t=>same(t.before.value,t.after.value))){
+          if(previous)journal=undefined;
+          return;
+        }
+        interacted=true;
+        // Retain every position in one atomic swap, even a position whose
+        // value coincidentally matches. No partial or cross-room restore.
+        journal={items,gesture};
+      };
+    },
+    shown:()=>interacted,
+    available,
+    apply(verify){
+      if(!journal||!available())return false;
+      const items=journal.items;
+      const assign=(label:'before'|'after')=>{
+        for(const {addr,key,...parts} of items){
+          const cell=cells.get(addr)!;
+          const v=parts[label];
+          cell.values[key]=copy(v.value);cell.origins[key]=v.origin;
+        }
+      };
+      assign('before');
+      try{if(!verify()){assign('after');return false;}}catch{assign('after');return false;}
+      journal=undefined;
+      for(const {addr,key} of items)observations?.touch(addr,key);
+      signal.changed();
+      if(persistEnabled)persist();
+      return true;
+    },
+  } : undefined;
   const root = roomView(ROOT_ADDR);
 
   return {
     specHash,
+    ...(localUndo?{localUndo}:{}),
     onSnapshotChange: signal.subscribe,
     restoreReport,
     viewFor,
@@ -529,7 +599,30 @@ export function createRoomState(index: CompositionIndex, options: RoomStateOptio
       });
       return (observations ??= createFieldObservations(read)).observe(coords);
     },
-    ...(draftRows ? { hasDraftRows:true as const, liveDraftLease(node:object) {
+    ...(draftRows ? { hasDraftRows:true as const, applyAdmittedDraftRows(seed:LocalRowSeed) {
+      // Not a room writer or button action. The existing finalized-edit
+      // buffer invokes this after the candidate saves; saved receipts and
+      // other state always win. The previous panel and history are untouched.
+      if (carried||options.liveDraftRows!==true||!stable(scope)||!isLocalRowSeed(seed)||
+          seed.stateHash!==specHash||restoreReport.applied>0)return false;
+      const writes:{addr:string;key:string;v:StateValue}[]=[];
+      const selected=(addr:string,key:string,v:unknown):boolean=>{
+        if(!validValue(v)||!acceptsValue(addr,key,v))return false;
+        writes.push({addr,key,v});return true;
+      };
+      for(const [k,row]of draftRows.fields){
+        const present=seed.state[row.addr]?.[k];
+        if(typeof present!=='boolean'||!selected(row.addr,k,present))return false;
+        for(const f of row.fields)if(!selected(f.addr,f.key,present ? seed.state[f.addr]?.[f.key] : ''))return false;
+      }
+      for(const {addr,key,v}of writes){
+        const cell=cells.get(addr)!;cell.values[key]=copy(v);cell.origins[key]='local';
+      }
+      carried=true;
+      for(const k of draftRows.fields.keys())draftEpoch.set(k,Symbol());
+      for(const {addr,key}of writes)observations?.touch(addr,key);
+      signal.changed();return true;
+    }, liveDraftLease(node:object) {
       const k=draftRows.member.get(node);
       if(k===undefined)return;
       const epoch=draftEpoch.get(k);

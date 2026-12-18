@@ -2,11 +2,12 @@ import { defineComponent, h, ref, onBeforeUnmount, watch, type PropType, type VN
 import NativeModal from './NativeModal';
 import { validAssetId, focusPosition, chooseLayout, MediaTask, type AssetRecord, type TaskState } from '../resources';
 import { HostMediaPlayer, safeMediaSrc } from './mediaPlayer';
+import type { LocalMediaLease } from '../resources/localMedia';
 import Carousel from './Carousel';
 import { pageIndex, pageRatio } from './pageRail';
 
 /** Trusted host supplies authorization and temporary URLs; never accept URLs as component props. */
-export interface MediaHost { lookup(id: string): AssetRecord | undefined; resolve(id: string, variant: 'preview'|'original'): { src: string; srcset?: string; sizes?: string } | undefined; canInteract(action: string, id?: string): boolean; list?(): AssetRecord[] }
+export interface MediaHost { lookup(id: string): AssetRecord | undefined; resolve(id: string, variant: 'preview'|'original'): { src: string; srcset?: string; sizes?: string } | undefined; canInteract(action: string, id?: string): boolean; list?(): AssetRecord[]; local?: { available(): boolean; accept(id: string): string | undefined; acquire(id: string, file: File): LocalMediaLease | undefined; scoreAvailable?(): boolean; acquireScore?(score: unknown, signal?:AbortSignal): Promise<LocalMediaLease | undefined> } }
 const hostProp = { type: Object as PropType<MediaHost>, required: true as const };
 const text = (v: unknown) => typeof v === 'string' ? v : '';
 const ids = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];

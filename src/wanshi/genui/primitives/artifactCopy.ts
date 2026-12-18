@@ -1,4 +1,4 @@
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, ref, type PropType } from 'vue';
 
 const scope = '[data-artifact-document]';
 const rendered = (el: HTMLElement) => el.getClientRects().length > 0 &&
@@ -56,18 +56,21 @@ function fallbackCopy(text: string, trigger: HTMLButtonElement): boolean {
 
 export const ArtifactCopyButton = defineComponent({
   name: 'GenuiArtifactCopy',
-  props: { title: { type: String, required: true } },
+  props: { title: { type: String, required: true }, draftGrant:{type:Function as PropType<()=>boolean>} },
   setup(props) {
     const result = ref('');
     let attempt = 0;
     return () => h('span', { class: 'g-artifact-copy' }, [
       h('button', {
-        type: 'button', 'aria-label': '复制作品：' + props.title,
+        type: 'button', 'aria-label': (props.draftGrant?'复制试稿：':'复制作品：') + props.title,
         onClick: async (event: MouseEvent) => {
           event.stopPropagation();
           const trigger = event.currentTarget as HTMLButtonElement;
           const container = trigger.closest<HTMLElement>(scope);
           if (!container) return;
+          const permitted=()=>!props.draftGrant||(event.isTrusted&&trigger.isConnected&&
+            !trigger.closest('[inert],[hidden]')&&props.draftGrant());
+          if(!permitted())return;
           const shown = artifactText(container);
           if (!shown) { result.value = '暂无可复制的正文'; return; }
           const id = ++attempt;
@@ -75,11 +78,11 @@ export const ArtifactCopyButton = defineComponent({
           try {
             if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(shown); copied = true; }
           } catch { /* Browser rejected modern clipboard; try legacy in place. */ }
-          if (id !== attempt || !trigger.isConnected) return;
+          if (id !== attempt || !trigger.isConnected || !permitted()) return;
           if (!copied && !trigger.closest('[inert], [hidden]')) copied = fallbackCopy(shown, trigger);
           result.value = copied ? '已复制' : '复制失败，可选择正文后复制';
         },
-      }, result.value === '已复制' ? '已复制' : '复制作品'),
+      }, result.value === '已复制' ? '已复制' : props.draftGrant?'复制试稿':'复制作品'),
       h('span', { class: 'g-artifact-copy-status', role: 'status', 'data-brief': result.value === '已复制' ? '' : undefined }, result.value),
     ]);
   },

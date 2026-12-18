@@ -28,7 +28,7 @@ import { parseCompositionMessage, type MessagePart as ParsedPart } from './parse
 import { neutralPreview, normalizeCompositionSpec } from './normalizeComposition';
 import { prunedOf } from './pruneComposition';
 import { PendingEdits, canAdjust } from './renderer/localEdits';
-import { carryDraft, type PreviousPanel } from './renderer/carryDraft';
+import { captureRowCarry, carryDraft, type PreviousPanel } from './renderer/carryDraft';
 import { expandPanelEdit, panelEditFraming, panelEditCandidate, panelEditAttempts, panelEditClose, originalPanelGrant } from './editWire';
 import { isolateOrphanSubmit, recoverLifeChoiceBinding } from './recoverLifeChoice';
 import { normalizeWireEnvelopeWithReason, MAX_WIRE_FENCE_CHARS, boundedWireTree } from './wireBudget';
@@ -36,7 +36,8 @@ import { expandHostData } from './hostData';
 import { checkComposition } from './validation';
 import { validateCompositionFrame } from './renderer/validation';
 import { renderComposition, previewSurface, type RendererRuntime } from './renderer';
-import { canReadClosedArtifact, hasAuthoredArtifacts, noteAuthoredArtifacts } from './artifactSource';
+import { canUndoLocalDraft } from './renderer/localUndo';
+import { canReadClosedArtifact, hasAuthoredArtifacts, hasLocalDraftArtifacts, noteAuthoredArtifacts } from './artifactSource';
 import { fallbackText } from './fallback';
 import { recoverReadableEnvelope } from './fallback/recoverReadable';
 import { repairFenceJson, completeFenceJson, describeJsonFailure } from './fenceRepair';
@@ -910,6 +911,15 @@ export class GenuiMessageStream implements TurnParser {
     return host?.mode === 'replay' && host.save.state?.messages[Number(host.messageId)]?.wireNormalization !== 1;
   }
 
+  // Stage comes from the host, not content; both parsers still demand a
+  // closed, unrepaired canonical fence before applying this local text rule.
+  private closedLifeDraft(): boolean {
+    if (this.ctx.pendingMindSecret) return false;
+    if (!this.host) return this.provisional && this.ctx.state.phase === 'life' && this.mayAdjust?.() === true;
+    const save=this.host.save.state;
+    return save?.phase==='life' && save.messages[Number(this.host.messageId)]?.wireFraming===2;
+  }
+
   private processStreamComposition(body: string, raw: string, index: number, literal: CompositionSpec | undefined, probe: boolean | Record<string, unknown>): void {
     const fallback = (raw: string, errors: string[]) => {
       const value = this.recoveryEnvelope(raw,index);
@@ -961,7 +971,7 @@ export class GenuiMessageStream implements TurnParser {
       revisionOf = record.continueFrom as string;
     }
     const continueFrom = exact && typeof record.continueFrom === 'string' ? record.continueFrom : undefined;
-    const normalized = normalizeWireEnvelopeWithReason(value, this.historicalNormalization());
+    const normalized = normalizeWireEnvelopeWithReason(value, this.historicalNormalization(), exact && this.closedLifeDraft());
     if (!normalized.spec) { fallback(raw, [normalized.error ?? 'wire normalization budget']); return; }
     this.processComposition({ kind: 'composition', raw, body, spec: normalized.spec, ...(continueFrom ? {continueFrom} : {}) }, index, fallback, revisionOf);
   }
@@ -976,6 +986,13 @@ export class GenuiMessageStream implements TurnParser {
           const edits = this.mayAdjust?.() && !this.ctx.pendingMindSecret && (revisionOf || canAdjust(part.spec.root))
             ? new PendingEdits(part.body, part.spec, this.mayAdjust) : undefined;
           const originalPanel = originalPanelGrant(part.raw);
+          if (edits && part.continueFrom && part.continueFrom===part.spec.root.id && originalPanel()) {
+            // Look at the adjacent source without claiming it, until this
+            // fence actually renders. This must not consume scalar carry.
+            const prior=this.previous?.(part.continueFrom,true);
+            const seed=prior&&captureRowCarry(prior,part.spec);
+            if(seed)edits.rememberRowSeed(seed);
+          }
           const copyOnly = !edits && this.mayAdjust?.() && !this.ctx.pendingMindSecret &&
             canReadClosedArtifact(part.spec) && originalPanel();
           let morph = this.morphByFence.get(index);
@@ -998,7 +1015,9 @@ export class GenuiMessageStream implements TurnParser {
               } catch { /* The new tree is independent of an unavailable local draft. */ }
             }
           }
-          const receipt = receiptOf(rendered.state);
+          // A local carried preview has no receipt. The validated live
+          // host constructs its own unseeded receipt before any draft transfer.
+          const receipt = edits?.previewRowSeed() ? undefined : receiptOf(rendered.state);
           this.compositions.push({ ...part, ...(morph?.revisionOf ? {revisionOf:morph.revisionOf} : {}), vnode: rendered.vnode, fenceIndex: index, afterBlock: this.ctx.blocks.length, partial: { committed: true, ...(edits ? {local: true as const} : {}), ...(copyOnly ? {copyOnly: true as const} : {}), pendingPaths: [], skeletons: [], ...(morph ? { stream: morph.stream } : {}) }, identityKey: morph?.identityKey ?? this.identities.issue(`fence:${index}`), ...(rendered.state ? { state: rendered.state } : {}), ...(receipt ? { receipt } : {}) });
           this.ctx.lastProse = null; this.ctx.lastThink = null;
           return;
@@ -1046,6 +1065,11 @@ export class GenuiMessageStream implements TurnParser {
           }
           part.spec = restored;
         }
+        // Declare local undo before any rejected submit could be pruned out.
+        runtime.undoDraft = host.mode === 'live' && host.save.state?.phase === 'life' && message.wireFraming === 2 &&
+          !message.silent && (!saved?.submitted && !saved?.settlement && !saved?.lifeRequest) &&
+          canUndoLocalDraft(part.spec.root) && originalPanelGrant(part.raw)();
+        runtime.draftArtifactCopy=runtime.undoDraft&&hasLocalDraftArtifacts(part.spec);
         this.prepareComposition(part.spec, supplied.readFacts, host.mode === 'live', host.mode === 'replay');
         runtime.assets = supplied.assets;
         runtime.mediaHost = host.mediaHost;
@@ -1080,7 +1104,7 @@ export class GenuiMessageStream implements TurnParser {
         runtime.artifactCopy = host.save.state?.phase === 'life' && message.wireFraming === 2 && !message.silent && hasAuthoredArtifacts(part.spec);
         // This optional snapshot compiler makes new node objects; do not turn
         // authored-provenance marks into serialized spec or widen its trust.
-        const presentation = !runtime.artifactCopy && host.mode === 'live' && host.save.state?.phase === 'life' && readEgiPresentation()
+        const presentation = !runtime.artifactCopy && !runtime.draftArtifactCopy && host.mode === 'live' && host.save.state?.phase === 'life' && readEgiPresentation()
           ? preparePresentationDocument(part.spec) : undefined;
         if (presentation) runtime.incrementalPresentation = true;
         const rendered = renderComposition(presentation ?? part.spec, SAFE_FALLBACK, runtime);
@@ -1131,7 +1155,7 @@ export class GenuiMessageStream implements TurnParser {
   }
 
   processCompleteMessage(input: string): void {
-    const parsed = parseCompositionMessage(input, true, this.historicalNormalization()); // JSON 修复不分阶段：创角与人生同宽容（修语法不修语义）
+    const parsed = parseCompositionMessage(input, true, this.historicalNormalization(), this.closedLifeDraft()); // JSON 修复不分阶段：创角与人生同宽容（修语法不修语义）
     let fenceIndex = 0;
     const old = new GenuiMessageStream(this.ctx);
     old.initialLine = false; // complete parser owns whole-message bare detection

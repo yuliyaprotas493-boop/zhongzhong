@@ -38,7 +38,7 @@ export function sceneSnap(p:SceneParam, next:number) {
 }
 
 type Grab = {
-  point:Point; target:SVGGElement; pointer:number;
+  point:Point; target:SVGGElement; pointer:number; touch:boolean;
   pos:Pair; start:Pair; inverse:DOMMatrix; next?:Pair;
   frame?:number; moved?:boolean;
 };
@@ -79,9 +79,14 @@ export function createSceneHandles(get:()=>Values, set:(values:Values)=>void) {
     const inverse=target.ownerSVGElement?.getScreenCTM()?.inverse();
     if (!inverse || !Number.isFinite(inverse.a)) return;
     target.setPointerCapture(e.pointerId);
-    drag={point,target,pointer:e.pointerId, pos:[e.clientX,e.clientY],start:read(point),inverse};
+    drag={point,target,pointer:e.pointerId,touch:e.pointerType==='touch', pos:[e.clientX,e.clientY],start:read(point),inverse};
     target.focus({preventScroll:true});
     e.preventDefault();
+  };
+  // A captured SVG pointer may still be cancelled by native page scrolling.
+  // Only this accepted one-finger handle touch claims both movement axes.
+  const touchStart=(e:TouchEvent) => {
+    if (drag?.touch && drag.target===e.currentTarget && e.touches.length===1 && e.cancelable) e.preventDefault();
   };
   const move=(e:PointerEvent) => {
     if (!drag || e.pointerId!==drag.pointer) return;
@@ -116,7 +121,7 @@ export function createSceneHandles(get:()=>Values, set:(values:Values)=>void) {
         transform:'translate('+x+' '+y+') scale('+scale+')',
         'aria-label':label+'。可拖动或按方向键移动。',
         onPointerdown:(e:PointerEvent)=>down(point,e),onPointermove:move,onPointerup:up,
-        onPointercancel:cancel,onLostpointercapture:cancel,onKeydown:(e:KeyboardEvent)=>key(point,e),
+        onTouchstart:touchStart,onPointercancel:cancel,onLostpointercapture:cancel,onKeydown:(e:KeyboardEvent)=>key(point,e),
       },[
         h('title',label),h('circle',{r:6,fill:'transparent'}),
         h('circle',{r:3.9,class:'g-scene-grip-halo'}),

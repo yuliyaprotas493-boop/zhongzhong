@@ -1,3 +1,5 @@
+import { mesh3D } from './schema/mesh3d';
+import { MODEL_SCORE, validShortScore } from './schema/shortScore';
 import { prepareStep } from './actions/step';
 import { COMPOSITION_LIMITS, activeMaxSubmitIntentSetItems, STATE_KEY_PATTERN, type ComponentType } from './schema/composition';
 import { FCHART_SLICE_LIMITS } from './schema/structuralDetail';
@@ -41,6 +43,10 @@ export function validField(kind: unknown, v: unknown, record: RecordGuard, proje
       return string(v) || num(v);
     case 'string[]':
       return Array.isArray(v) && v.length <= COMPOSITION_LIMITS.maxOptions && v.every(string);
+    case 'ShortScore':
+      return validShortScore(v);
+    case 'Mesh3D':
+      return mesh3D(v, record);
     case 'Option[]':
       return optionList(v, record);
     case 'Column[]':
@@ -207,6 +213,8 @@ export function sanitizeControlProps(type: ComponentType, props: Record<string, 
 
 // 返回既有渲染错误码；语义投影自行译成其原有诊断。两侧的输入类型/空单选规则有意不同。
 export function controlError(type: ComponentType, props: Record<string, unknown>, mode: 'render' | 'project') {
+  if (type === 'Media' && (props.asset === MODEL_SCORE || Object.hasOwn(props,'score')) &&
+      (props.asset !== MODEL_SCORE || props.kind !== 'audio' || !validShortScore(props.score))) return 'invalid score source';
   if (['Radio', 'Checkbox', 'Select', 'Segmented'].includes(type)) {
     const options = props.options as Record<string, unknown>[];
     if (type === 'Segmented' && (options.length < 2 || options.length > 4)) return 'invalid options';
