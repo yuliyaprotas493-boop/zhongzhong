@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vue-tsc --noEmit && vite build",
+    "check": "npm run build && node scripts/check-invariants.mjs",
     "dev": "vite",
     "preview": "vite preview",
     "verify:release": "bash release/verify-release.sh",

@@ -13,7 +13,7 @@ import { applyCultivation } from '../core/cultivation';
 import { scanFences, leadingWireEnvelope } from '../genui/fenceAlias';
 import { isOpenOutput, sanitizeVisibleOutputText } from '../core/openOutputConfig';
 import { defaultCurrencyFor, ledgerIncomeSourceWarning, ledgerOperationWarning, normalizeLedgerCurrency, parseLedgerRow, readLedgerOperation, sameLedgerOperation, samePendingLedgerOperation } from '../core/ledger';
-import type { EventLogData, GameBlock, GameState, ChoiceItem, DashItem, DashPerson, QuestItem, LedgerEntry, RegistrationBlock, PlanBlock } from '../types';
+import type { EventLogData, GameBlock, GameState, ChoiceItem, DashItem, DashPerson, QuestItem, LedgerEntry, RegistrationBlock, PlanBlock, WidgetBlock } from '../types';
 
 let blockSeq = 0;
 const nextId = () => ++blockSeq;
@@ -50,6 +50,8 @@ export interface ParseCtx {
   pendingChronicle?: { book: string; receipted: boolean } | null;
   /** 创角兜底（v1.3.26）：上一行刚建的裸表 dtable 块，等后面的 |…| 行续进来 */
   lastDtable?: number | null;
+  /** 自由交互组件流式解析状态：正在接收的 widget 块下标 */
+  activeWidget?: number | null;
   legacyLedgerMatched?: Set<LedgerEntry>;
   /** REPORT-120：上一行是独占一行的 [密] 标签，下一非空行是秘密内容，不进展示。 */
   pendingMindSecret?: boolean;
@@ -349,7 +351,46 @@ export function stripMindSettlementText(text: string): string {
   return out.join('\n');
 }
 
+const WIDGET_TAG_OPEN_RE = /^<{2,3}\s*widget(?:\s+title\s*=\s*["'“”]?([^"'“”>]+?)["'“”]?|\s+([^>]+?))?\s*>{2,3}\s*$/i;
+const WIDGET_TAG_CLOSE_RE = /^<{2,3}\s*(?:\/widget|end)\s*>{2,3}\s*$/i;
+const WIDGET_MD_OPEN_RE = /^```(?:widget|html-ui|ui)(?:\s+(.+))?\s*$/i;
+const WIDGET_MD_CLOSE_RE = /^```\s*$/;
+
 export function parseLine(line: string, ctx: ParseCtx) {
+  const B = ctx.blocks;
+  const trimmed = normBrackets(line.trim());
+
+  // 自由交互组件流式采集：开启后逐行原样追加（保留缩进与空行），直到闭合标记
+  if (ctx.activeWidget != null) {
+    const wb = B[ctx.activeWidget] as WidgetBlock | undefined;
+    if (wb && wb.type === 'widget') {
+      const isClose = wb.fence === 'md' ? WIDGET_MD_CLOSE_RE.test(trimmed) : WIDGET_TAG_CLOSE_RE.test(trimmed);
+      if (isClose) {
+        wb.streaming = false;
+        ctx.activeWidget = null;
+      } else {
+        wb.code += (wb.code ? '\n' : '') + line;
+      }
+      ctx.lastProse = ctx.lastThink = null;
+      return;
+    }
+    ctx.activeWidget = null;
+  }
+
+  const tagOpen = trimmed ? trimmed.match(WIDGET_TAG_OPEN_RE) : null;
+  const mdOpen = trimmed && !tagOpen ? trimmed.match(WIDGET_MD_OPEN_RE) : null;
+  if (tagOpen || mdOpen) {
+    const title = (tagOpen ? (tagOpen[1] || tagOpen[2]) : mdOpen?.[1])?.trim() || '交互组件';
+    B.push({ id: nextId(), type: 'widget', title, code: '', streaming: true, fence: tagOpen ? 'tag' : 'md' });
+    ctx.activeWidget = B.length - 1;
+    ctx.lastProse = ctx.lastThink = null;
+    ctx.pendingChronicle = null;
+    ctx.pendingForm = null;
+    ctx.lastDtable = null;
+    ctx.bareChoice = null;
+    return;
+  }
+
   if (ctx.pendingMindSecret && line.trim()) { ctx.pendingMindSecret = false; return; }
   if (MIND_SECRET_LABEL_ONLY.test(normBrackets(line.trim()))) { ctx.pendingMindSecret = true; return; }
   // D2（2026-12-12 体验复验）：模型把协议行写成列表项（「- [计] 经营：… :: 篇幅：…」），
@@ -358,11 +399,46 @@ export function parseLine(line: string, ctx: ParseCtx) {
   const s = stripMindSettlementText(line.trim()).replace(WIRE_LIST_PREFIX, '');
   if (!s || s === '>') return;
   const st = ctx.state;
-  const B = ctx.blocks;
   if (ctx.replayTurn !== undefined && ctx.replayTurn <= (st.timeline?.boundary || -1) && /^\[(?:角色|卷宗|卷宗删|背包|关系|账|时|境|勘误|货币)\]/u.test(s)) return;
 
+  // 过滤泄漏的残缺 [计] 计划行（如行首裸 `:: ` 或含“主角所知：”的后台计划行）与裸悬钩追踪行（#1 ...（...，3轮内））
+  if (/^::\s+\S/.test(s) || (/^(?:经营|篇幅|人物|主角所知)\s*(?:::|：|:)/.test(s) && s.includes('主角所知'))) {
+    ctx.lastProse = ctx.lastThink = null;
+    return;
+  }
+  if (/^#\d+\s+\S.+[（(][^）)]*(?:待查|轮内|已知|未知|暗示|提及)[^）)]*[）)]\s*$/u.test(s)) {
+    if (ctx.pendingChronicle && !isPreBoundaryReplay(ctx, st)) {
+      if (!st.chronicle || typeof st.chronicle !== 'object') st.chronicle = {};
+      const book = ctx.pendingChronicle.book;
+      st.chronicle[book] = ((st.chronicle[book] || '') + '\n' + s).trim();
+    }
+    ctx.lastProse = ctx.lastThink = null;
+    return;
+  }
+
+  // 多行 [卷宗] 续行：支持 `名称：描述` / `#1 钩子` / `- 条目` 续进同一册，防止卷宗正文泄漏到小说正文
+  const isChronicleContLine = (lineText: string) =>
+    isTableRowLine(lineText)
+    || /^#\d+\s+\S/u.test(lineText)
+    || /^[^\[［【#<>「『“”"'，。！？；\s]{1,16}[：:]\s*\S/u.test(lineText);
+
+  if (ctx.pendingChronicle && !s.startsWith('[') && !isTableRowLine(s) && isChronicleContLine(s)) {
+    if (!isPreBoundaryReplay(ctx, st)) {
+      if (!st.chronicle || typeof st.chronicle !== 'object') st.chronicle = {};
+      const book = ctx.pendingChronicle.book;
+      st.chronicle[book] = ((st.chronicle[book] || '') + '\n' + s).trim();
+      if (!isReplayCtx(ctx)) st.chronicleTurns = st.messages.length;
+    }
+    if (!ctx.pendingChronicle.receipted) {
+      appendLedgerRow(ctx, '【卷宗·' + ctx.pendingChronicle.book + '】已入册', true);
+      ctx.pendingChronicle.receipted = true;
+    }
+    ctx.lastProse = ctx.lastThink = null;
+    return;
+  }
+
   // 创角兜底的续行守卫：只有续行本身能保住待接状态，别的行一到就清掉。
-  if (!s.startsWith('[卷宗]') && !isTableRowLine(s)) ctx.pendingChronicle = null;
+  if (!s.startsWith('[卷宗]') && !isChronicleContLine(s)) ctx.pendingChronicle = null;
   if (!isStarOptionLine(s) && !isChoiceFormLine(s)) ctx.pendingForm = null;
   if (!isTableRowLine(s)) ctx.lastDtable = null;
   // 088：裸 [选] 头的待接状态也一样——只有 [选] 行本身与裸选项行能保住它，
@@ -1015,6 +1091,11 @@ export class BlockParser {
       parseLine(this.buffer.replace(/\r$/, ''), this.ctx);
       this.buffer = '';
     }
+    if (final && this.ctx.activeWidget != null) {
+      const wb = this.ctx.blocks[this.ctx.activeWidget] as WidgetBlock | undefined;
+      if (wb && wb.type === 'widget') wb.streaming = false;
+      this.ctx.activeWidget = null;
+    }
     if (final && this.ctx.registration) {
       this.ctx.blocks.push(this.ctx.registration);
       this.ctx.registration = undefined;
@@ -1031,6 +1112,11 @@ export class BlockParser {
       const last = this.ctx.lastProse != null ? blocks[this.ctx.lastProse] : null;
       if (last && last.type === 'prose') last.text += '\n' + tail;
       else blocks.push({ id: nextId(), type: 'prose', text: tail });
+    }
+    if (this.ctx.activeWidget != null) {
+      const wb = this.ctx.blocks[this.ctx.activeWidget] as WidgetBlock | undefined;
+      if (wb && wb.type === 'widget') wb.streaming = false;
+      this.ctx.activeWidget = null;
     }
     if (this.ctx.registration) {
       this.ctx.blocks.push(this.ctx.registration);

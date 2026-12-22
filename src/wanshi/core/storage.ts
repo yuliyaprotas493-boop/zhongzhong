@@ -2189,6 +2189,10 @@ export function loadApis(defaultCfg: ConnectionConfig, altCfg?: ConnectionConfig
     if (main && main.id !== 'api-default') { if (apis.activeId === main.id) apis.activeId = 'api-default'; main.id = 'api-default'; }
     if (main && defaultCfg.key && presetDiffers(main, defaultCfg, '预置接口')) {
       apis.items[apis.items.indexOf(main)] = refreshPreset(main, defaultCfg, '预置接口');
+    } else if (!main && defaultCfg.key.trim()) {
+      apis.items.unshift(normalizeApi({ ...defaultCfg, name: '预置接口' }, 'api-default'));
+      const cur = apis.items.find(i => i.id === apis.activeId);
+      if (!cur || !cur.key.trim()) apis.activeId = 'api-default';
     }
     if (altCfg) {
       const gem = altCfg.key.trim() ? adoptPreset(PRESET_GEMINI_ID, [PRESET_GEMINI_NAME, '预置接口 · Gemini'], altCfg.url) : apis.items.find(item => item.id === PRESET_GEMINI_ID);

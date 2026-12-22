@@ -26,7 +26,7 @@ import {
 } from './viewport/window';
 import { createTurnAudit } from './core/sgrAudit';
 import { reactive, ref, shallowRef, nextTick, computed, onMounted, onBeforeUpdate, onBeforeUnmount, watch, toRaw, markRaw, h } from 'vue';
-import { Expand, Plus, Archive, ArrowDownToLine, BookOpen, BookOpenText, Settings, Gem, Type, MapPin } from './ui/icons';
+import { Expand, Plus, Archive, ArrowDownToLine, BookOpen, BookOpenText, Settings, Gem, Type, MapPin, CirclePlus, Search, PanelLeft, FlaskConical } from './ui/icons';
 import { newGameState, type CompositionReceipt, type ChoiceAuthorization, type ChoiceSubmission, type GameBlock, type GameState, type PendingLedgerEntry, type ThinkBlock } from './types';
 import { closePendingEntry, reopenPendingEntry } from './core/ledger';
 import { ReadOnlyReply, readOnlyReplyText } from './protocol/readOnlyReply';
@@ -188,6 +188,7 @@ import type { Launch } from '../main'
 import { defineAsyncComponent } from 'vue'
 import { loadApis,loadWorlds } from './core/storage'
 import { DEFAULT_CFG,DEFAULT_CFG_GEMINI } from './text/defaultCfg'
+import { useShellConfirm, useImeComposer, useScrollHeader, CommandPalette } from './shell'
 const bootProps=defineProps<{launch?:Launch}>()
 loadApis(DEFAULT_CFG,DEFAULT_CFG_GEMINI)
 loadWorlds()
@@ -939,6 +940,7 @@ const drawerShadeEl = ref<HTMLElement | null>(null);
 let drawerHistoryToken = 0;
 function openDrawer() {
   if (drawerOpen.value) return;
+  if (window.matchMedia('(min-width: 1024px)').matches) return; // 桌面侧栏常驻即导航，不再叠抽屉
   void import('./ui/theme/pb-r14.css').catch(() => { if (!drawerCssWarned) { drawerCssWarned = true; notify('抽屉样式载入失败，功能仍可使用，请检查网络后重开。'); } });
   drawerPage.value = 'main';
   history.pushState({ storyDrawer: true, drawerToken: ++drawerHistoryToken }, '');
@@ -1228,7 +1230,7 @@ const creationBusy = computed(() => recordEditBusy.value || transport.value !== 
 const creationRecoveryVisible = computed(() => canRequestCreationRecovery({
   phase: state.value.phase, ended: !!state.value.ended,
   idle: !!creationSlotId.value && genreSupported.value && !creationBusy.value && !preparingWrite.value && !saveRetryTurn.value && !retryTurn.value,
-  hasPanel: !!creationModelEntry.value, messages: state.value.messages,
+  hasPanel: !!creationModelEntry.value || groups.some(g => g.blocks.some(b => b.type === 'widget')), messages: state.value.messages,
 }));
 // A host draft does not grant a model panel receipt or advance the save.
 const manualCreationOpen = ref(false);
@@ -1239,7 +1241,7 @@ const manualCreationPlan = computed(() => buildCreationPlan(currentCreationField
 const manualEligible = computed(() => canRequestCreationRecovery({
   phase: state.value.phase, ended: !!state.value.ended,
   idle: !!creationSlotId.value && genreSupported.value && !savesCorrupt.value && !creationBusy.value && !preparingWrite.value && !saveRetryTurn.value,
-  hasPanel: !!creationModelEntry.value, messages: state.value.messages,
+  hasPanel: !!creationModelEntry.value || groups.some(g => g.blocks.some(b => b.type === 'widget')), messages: state.value.messages,
 }));
 function closeManualCreation() { manualCreationOpen.value = false; }
 watch([manualDraftKey, () => state.value.phase], closeManualCreation);
@@ -1413,7 +1415,7 @@ function unappliedRevisionFor(group: Group): boolean {
 }
 
 function showStoryBlock(block: GameBlock) {
-  if (block.type === 'think' || block.type === 'plan') return false;
+  if (block.type === 'think' || block.type === 'plan' || block.type === 'ledger') return false;
   if (block.type === 'choices' && !block.items.length && !block.done) return false;
   return state.value.phase !== 'character' || (!isCreationContentBlock(block, currentCreationFields.value) && block.type !== 'choices' && block.type !== 'proposal');
 }
@@ -2053,7 +2055,7 @@ watch(screen, () => {
 });
 
 /* —— 设置抽屉直达指定子页：存档管理各入口统一打开抽屉存档子页 —— */
-const settingsPage = ref<'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'external' | 'adjudication' | 'about'>('root');
+const settingsPage = ref<'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'external' | 'adjudication' | 'about' | 'playground'>('root');
 // REPORT-078：MIND 开关镜像（设置页切换时经 emit 同步）；计数条只读、
 // visible=false 不渲染零占位，关时恒不可见。turn 与 engine 一致取 mindTurnOf（人生轮+1，REPORT-094）。
 const mindHostEnabled = ref(isMindHostEnabled());
@@ -2259,7 +2261,7 @@ function openSettingsSave() {
   settingsPage.value = 'save';
   settingsOpen.value = true;
 }
-function openSettingsAt(page: 'root' | 'world' | 'about' | 'api' = 'root') {
+function openSettingsAt(page: 'root' | 'world' | 'about' | 'api' | 'playground' = 'root') {
   settingsPage.value = page;
   settingsOpen.value = true;
 }
@@ -3257,7 +3259,10 @@ const engine = new ModelPort({
       restoreInteractiveDrafts(curGroup.blocks, curGroup.draftKeep, true);
     }
     if (curGroup && curParser instanceof GenuiMessageStream) {
-      const text = curParser.pendingProse;
+      const rawPending = curParser.pendingProse;
+      const inWidget = curGroup.blocks.some(b => b.type === 'widget' && b.streaming);
+      const isProtocolHead = !!rawPending && /^\s*(?:[\[［【]|::|#\d+\s|<{2,3}|```)/u.test(rawPending);
+      const text = (inWidget || isProtocolHead) ? '' : rawPending;
       if (!text) pendingLine.value = null;
       else if (pendingLine.value?.groupId === curGroup.id) pendingLine.value.block.text = text;
       else pendingLine.value = {groupId:curGroup.id, block:{type:'prose',id:-1,text}};
@@ -3746,7 +3751,13 @@ engine.lockStaleForms = () => {
 /* 表单/选项卡/提议提交：先落决定回执再发；反悔走 revise（追加一条更正，不删旧消息）。 */
 function onBlockSend(text: string, block: GameBlock | undefined, group: Group) {
   if (recordEditBusy.value || lifeActionPending.value) return;
-  if (state.value.phase === 'character') return;
+  if (state.value.phase === 'character') {
+    if (block?.type === 'widget') {
+      state.value.phase = 'life';
+      sendWhenIdle(text);
+    }
+    return;
+  }
   recordDecision(group, block, text);
   if (block?.type === 'proposal' && text.startsWith('【采纳】')) applyStats(block.text, state.value);
   sendWhenIdle(text);
@@ -4453,37 +4464,21 @@ function onPauseResume() {
   }
 }
 
-/* —— IME 组字事件处理（修复中文输入法 Enter 误发）—— */
-function onCompositionStart() {
-  isComposing.value = true;
-}
-function onCompositionEnd() {
-  isComposing.value = false;
-}
+/* —— IME 组字与快捷键控制器（已抽离至 src/wanshi/shell/useImeComposer.ts）—— */
+const { onCompositionStart, onCompositionEnd, handleImeKeyDown } = useImeComposer({
+  isComposing,
+  isImeComposing,
+  enterPref,
+  isWriting: () => !!writing.value,
+  closeWriting: () => choiceWriter.close(),
+  onSend,
+});
+const { sidebarCollapsed, toggleSidebar } = useScrollHeader();
+const cmdPaletteRef = ref<InstanceType<typeof CommandPalette> | null>(null);
 
-// 01 输入框运行时：Enter 行为处理（根据偏好决定发送或换行）
+// 01 输入框运行时：Enter 行为由 shell/useImeComposer 处理，此处保留历史浏览
 function onInputKeyDown(e: KeyboardEvent) {
-  // 组合输入期间不处理快捷键
-  if (isImeComposing(isComposing.value, e)) return;
-
-  if (writing.value && e.key === 'Escape') { e.preventDefault(); choiceWriter.close(); return; }
-  if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
-  // Enter 行为
-  if (e.key === 'Enter') {
-    if (enterPref.value === 'send') {
-      // Enter 发送模式：单 Enter 发送，Shift+Enter 换行
-      if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        onSend();
-      }
-    } else {
-      // Enter 换行模式：单 Enter 换行，Ctrl+Enter 发送
-      if (e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        onSend();
-      }
-    }
-  }
+  if (handleImeKeyDown(e)) return;
 
   if (writing.value) return;
   // 上下箭头浏览历史
@@ -4755,35 +4750,8 @@ function rebuildFeed() {
   syncK3();
 }
 
-/* —— 应用内确认弹层（替代原生 confirm）：清空与重新开始共用一个弹层，不同文案 —— */
-const confirmDlg = reactive({ open: false, title: '', body: '', danger: false, confirmText: '确认',
-  prosePreview: undefined as SuspendedProsePreview | undefined, recoveredInput: undefined as string | undefined,
-  confirmDisabled: false, action: null as null | (() => void) });
-function askConfirm(opts: { title: string; body: string; danger?: boolean; confirmText?: string; prosePreview?: SuspendedProsePreview;
-  recoveredInput?: string; confirmDisabled?: boolean; action: () => void }) {
-  confirmDlg.title = opts.title;
-  confirmDlg.body = opts.body;
-  confirmDlg.danger = !!opts.danger;
-  confirmDlg.confirmText = opts.confirmText || '确认';
-  confirmDlg.prosePreview = opts.prosePreview;
-  confirmDlg.recoveredInput = opts.recoveredInput;
-  confirmDlg.confirmDisabled = !!opts.confirmDisabled;
-  confirmDlg.action = opts.action;
-  confirmDlg.open = true;
-}
-function closeConfirmDialog() {
-  confirmDlg.open = false;
-  confirmDlg.action = null;
-  confirmDlg.prosePreview = undefined;
-  confirmDlg.recoveredInput = undefined;
-  confirmDlg.confirmDisabled = false;
-}
-function onConfirmDialog() {
-  if (confirmDlg.confirmDisabled) return;
-  const act = confirmDlg.action;
-  closeConfirmDialog();
-  act?.();
-}
+/* —— 应用内确认弹层（已抽离至 src/wanshi/shell/useShellConfirm.ts）—— */
+const { confirmDlg, askConfirm, closeConfirmDialog, onConfirmDialog } = useShellConfirm();
 
 function startNew(picked?: GenreId, mechanism?: MechanismId) {
   if (!bootSettled.value) { notify('正在恢复存档，请稍等一下再开始。'); return; }
@@ -5081,6 +5049,7 @@ function onVisibilityPersist() {
       <div class="reading-fade" aria-hidden="true"></div>
       <header class="story-bar">
         <button ref="menuButton" type="button" class="story-bar__menu" aria-label="打开菜单" :aria-expanded="drawerOpen" @click="openDrawer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4.5 8.5h15M4.5 15.5h9.5"/></svg></button>
+        <button type="button" class="story-bar__sidebar-btn" aria-label="展开侧栏" title="展开侧栏 (Ctrl+\)" @click="toggleSidebar()"><PanelLeft aria-hidden="true" /></button>
         <span class="story-title-slot"><button type="button" class="story-bar__title-button" @click="openDrawer"><span class="story-bar__title"><em>{{ storyHead.volume === '序' ? '序' : storyHead.turn }}</em><span>{{ storyHead.title }}</span></span></button></span>
         <button type="button" :class="['jump-bottom', { 'is-hidden': !showJump }]" aria-label="回到底部" title="回到底部" :aria-hidden="!showJump" :tabindex="showJump ? 0 : -1" @click="jumpToBottom(true)">
           <ArrowDownToLine :size="19" aria-hidden="true" />
@@ -5346,8 +5315,28 @@ function onVisibilityPersist() {
       />
 
 
+      <button type="button" class="side-expand-fab" aria-label="展开侧栏" title="展开侧栏 (Ctrl+\)" @click="toggleSidebar()"><PanelLeft aria-hidden="true" /></button>
       <nav class="tabbar" :class="{ 'tabbar-immersive-hidden': activeTab === 'reader' && readerImmersive, 'tabbar-recessed': settingsOpen }"
-        :aria-hidden="(activeTab === 'reader' && readerImmersive) || settingsOpen" :inert="(activeTab === 'reader' && readerImmersive) || settingsOpen" aria-label="底部导航">
+        :aria-hidden="(activeTab === 'reader' && readerImmersive) || settingsOpen" :inert="(activeTab === 'reader' && readerImmersive) || settingsOpen" aria-label="主导航">
+        <div class="side-only side-brand-row">
+          <button type="button" class="side-brand-btn" @click="activeTab = 'story'">
+            <span class="side-brand-mark" aria-hidden="true">{{ (storyHead.title || '种种').slice(0, 1) }}</span>
+            <span class="side-brand-name">种种</span>
+          </button>
+          <button type="button" class="side-icon-btn" aria-label="收起侧栏" title="收起侧栏 (Ctrl+\)" @click="toggleSidebar()">
+            <PanelLeft aria-hidden="true" />
+          </button>
+        </div>
+        <button type="button" class="side-only side-action" @click="startNew()">
+          <CirclePlus aria-hidden="true" />
+          <span>新的故事</span>
+        </button>
+        <button type="button" class="side-only side-action" @click="cmdPaletteRef?.openPalette()">
+          <Search aria-hidden="true" />
+          <span>搜索</span>
+          <span class="side-kbd" aria-hidden="true">⌘K</span>
+        </button>
+        <div class="side-only side-group-label">本作</div>
         <button type="button" class="tab-btn" aria-label="叙事" :aria-current="activeTab === 'story' ? 'page' : undefined" :class="{ on: activeTab === 'story' }" @click="activeTab = 'story'">
           <TabIcon name="story" />
           <span class="tab-label">叙事</span>
@@ -5368,6 +5357,16 @@ function onVisibilityPersist() {
           <TabIcon name="more" />
           <span class="tab-label">更多</span>
         </button>
+        <div class="side-only side-footer">
+          <button type="button" class="side-action" @click="openSettingsAt('playground')">
+            <FlaskConical aria-hidden="true" />
+            <span>组件测试场</span>
+          </button>
+          <button type="button" class="side-action" @click="openSettingsAt('root')">
+            <Settings aria-hidden="true" />
+            <span>设置</span>
+          </button>
+        </div>
       </nav>
     </section>
 
@@ -5404,6 +5403,7 @@ function onVisibilityPersist() {
     <ComposerExpanded :open="expandedEditorOpen" :value="editorText" @update:value="editorText = $event" @close="closeExpandedEditor" />
     <GenrePicker v-if="genrePickerMounted" :initial-query="initialQuery" :initial-genre="initialGenre" :open="genrePickerOpen" @choose="startNew" @cancel="genrePickerOpen = false" />
     <ConfirmDialog :open="confirmDlg.open" :title="confirmDlg.title" :body="confirmDlg.body" :danger="confirmDlg.danger" :prose-preview="confirmDlg.prosePreview" :recovered-input="confirmDlg.recoveredInput" :confirm-disabled="confirmDlg.confirmDisabled" :confirm-text="confirmDlg.confirmText" @confirm="onConfirmDialog" @cancel="closeConfirmDialog" />
+    <CommandPalette ref="cmdPaletteRef" :state="state" :current-tab="activeTab" @navigate="(t) => { visited.add(t); activeTab = t; }" @open-settings="openSettingsAt('root')" @open-playground="openSettingsAt('playground')" @new-story="startNew()" @toggle-sidebar="toggleSidebar()" />
   </div>
 </template>
 

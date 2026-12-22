@@ -19,7 +19,7 @@ export class PendingProse {
     if (this.head === 'start') {
       chunk = chunk.trimStart()
       if (!chunk) return
-      if (/^[>｜|{<~\x60]/.test(chunk)) { this.head = 'hidden'; return }
+      if (/^[>｜|{<~\x60\[［【:]/.test(chunk)) { this.head = 'hidden'; return }
       this.head = chunk[0] === '#' ? 'hash' : /^\d/.test(chunk) ? 'digits' : 'marks'
     }
     if (this.head === 'hash') {

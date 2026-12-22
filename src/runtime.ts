@@ -13,6 +13,7 @@ import "./wanshi/ui/theme/layout.css";
 import "./wanshi/ui/theme/story-controls.css";
 import "./wanshi/ui/theme/shell.css";
 import "./wanshi/ui/theme/measure-flow.css";
+import "./wanshi/ui/theme/nav-unify.css";
 import { initEnhancements } from "./wanshi/enhancements";
 
 // The notice remains a separate Vue tree, but its owner is the app runtime.

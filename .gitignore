@@ -8,3 +8,4 @@ release-evidence/
 !.env.example
 __pycache__/
 *.pyc
+rust-widget-core/target/

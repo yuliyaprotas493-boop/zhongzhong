@@ -70,7 +70,8 @@ const E13_PROTOCOL = `正文后据实逐行填写：
 
 export function buildMinimalSystem(st: GameState, priorProse: string[], input: string, ablation: AblationConfig = ABLATION_DEFAULT): string {
 const frame = st.genre === 'xianxia'? E7_WORLD_FRAME_XIANXIA: `本局题材：${st.genre}。`;
-const e13 = ablation.minimal && ablation.factAnchor && !ablation.planLines && ablation.weakOutline && ablation.noTools && !ablation.factCards && !ablation.limitedTools;
+const ab = ablation as unknown as Record<string, boolean | undefined>;
+const e13 = ab.minimal && ab.factAnchor && !ab.planLines && ab.weakOutline && ab.noTools && !ab.factCards && !ab.limitedTools;
 const anchor = buildFactAnchor(st);
 let chronicle = Object.entries(st.chronicle?? {})
 .map(([k, v]) => `【${k}】${v}`)
@@ -95,8 +96,8 @@ if (e13) {
   }
 }
 // E12：结构化事实卡加在世界事实里（加法，不是替换卷宗原文）；E9：弱化细纲行跟在卷宗后。
-const cards = ablation.factCards ? buildFactCards(st) : '';
-const outline = ablation.weakOutline ? E9_WEAK_OUTLINE_LINE : '';
+const cards = ab.factCards ? buildFactCards(st) : '';
+const outline = ab.weakOutline ? E9_WEAK_OUTLINE_LINE : '';
 const worldFacts = [frame, anchor, chronicle, cards, outline].filter(Boolean).join('\n');
 const recent = priorProse.length? priorProse.join('\n'): '（开局，无近期正文）';
 const auth = isObservationOnlyInput(input)

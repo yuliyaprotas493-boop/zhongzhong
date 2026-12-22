@@ -22,9 +22,12 @@
 }
 .settings-view .sd-desc {
   margin-left: auto;
+  min-width: 0;
   font: var(--fs-12)/1.6 var(--sans);
   letter-spacing: .04em;
   color: var(--grey-6);
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .settings-view .sd-arrow {
   width: 14px;
@@ -58,8 +61,9 @@
 }
 .settings-view .sd-switch.world-switch[aria-checked="true"]::after { transform: translateX(18px); }
 .settings-view .sd-group-tint {
-  background: rgba(140, 154, 147, .08);
-  padding: var(--sp-3) var(--sp-3) var(--sp-3);
+  background: rgba(26, 23, 20, .03);
+  border-color: var(--grey-2);
+  padding: var(--sp-3) var(--sp-4);
 }
 .settings-view .sd-group-tint .sd-group-title { padding-bottom: var(--sp-1); }
 .settings-view .sd-note {
@@ -190,6 +194,10 @@
     background: rgba(250, 248, 242, .98);
     border-left: 1px solid var(--grey-2);
     box-shadow: var(--sh-4);
+    transition: width 260ms cubic-bezier(.4, 0, .2, 1);
+  }
+  .settings-viewport.is-wide {
+    width: min(1160px, 94vw);
   }
   .settings-page { padding: 0 var(--sp-8); }
   /* 抽屉定宽 430px 后，track 需按页数撑开，否则第二页会溢出到抽屉外 */
@@ -198,31 +206,46 @@
   .settings-viewport > .settings-track > .settings-page { flex: 0 0 100%; min-width: 0; }
   .settings-nav {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
+    align-items: center;
+    gap: var(--sp-2);
     min-height: 0;
     margin: 0;
-    padding: var(--sp-8) 0 0;
+    padding: var(--sp-6) 0 0;
     border-bottom: 0;
     background: transparent;
   }
+  .settings-nav .settings-back {
+    order: 0;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    margin-top: 0;
+    color: var(--grey-7);
+  }
   .settings-nav h2 {
     order: 1;
+    flex: 1;
+    min-width: 0;
     margin: 0;
     padding: 0;
     text-align: left;
-    font: 400 var(--fs-24)/1.6 var(--serif);
-    letter-spacing: .08em;
+    font: 400 var(--fs-24)/1.4 var(--serif);
+    letter-spacing: .06em;
     color: var(--grey-9);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .settings-nav .settings-back {
+  .settings-nav .settings-close {
     order: 2;
-    width: 26px;
-    height: 26px;
-    margin-top: var(--sp-2);
+    flex: none;
+    margin-left: auto;
+    width: 30px;
+    height: 30px;
     color: var(--grey-7);
   }
-  .settings-nav .settings-back svg { width: 16px; height: 16px; }
+  .settings-nav .settings-back svg,
+  .settings-nav .settings-close svg { width: 16px; height: 16px; }
   .settings-view .settings-body { padding: var(--sp-6) 0 var(--sp-6); }
   .settings-view .settings-footer { padding-bottom: var(--sp-8); }
 }
@@ -276,18 +299,24 @@
     left: 50%;
     width: 48px;
     height: 4px;
-    margin-left: -var(--sp-6);
+    margin-left: calc(-1 * var(--sp-6));
     border-radius: 2px;
     background: var(--grey-3);
   }
-  .settings-nav .settings-back { order: 0; width: 30px; height: 30px; }
+  .settings-nav .settings-back { order: 0; flex: none; width: 30px; height: 30px; }
   .settings-nav h2 {
     order: 1;
+    flex: 1;
+    min-width: 0;
     margin: 0;
     text-align: left;
-    font: 400 var(--fs-24)/1.5 var(--serif);
-    letter-spacing: .08em;
+    font: 400 var(--fs-24)/1.4 var(--serif);
+    letter-spacing: .06em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
+  .settings-nav .settings-close { order: 2; flex: none; margin-left: auto; width: 30px; height: 30px; }
   .settings-view .settings-body { padding: 0 0 var(--sp-1); }
   /* 设置三步排版（2026-12-08 绽发）：分组去外框，内容直接贴页面；组间留白 32px，组内标题贴内容。 */
   .settings-view .sd-group {
@@ -298,10 +327,10 @@
     background: transparent;
   }
   .settings-view .sd-group-tint {
-    background: rgba(140, 154, 147, .08);
-    border: 0;
-    border-radius: 0;
-    padding: var(--sp-3) var(--sp-3);
+    background: rgba(26, 23, 20, .03);
+    border: 1px solid var(--grey-2);
+    border-radius: 16px;
+    padding: var(--sp-3) var(--sp-4);
   }
   .settings-view .sd-group-title { padding: 0 0 var(--sp-1); font: var(--fs-14)/1.5 var(--serif); letter-spacing: .08em; }
   .settings-view .sd-row { min-height: 46px; padding: var(--sp-2) 0; border-top-color: var(--grey-2); }
@@ -380,12 +409,12 @@
   letter-spacing: .03em;
   color: var(--grey-6);
 }
-.settings-view .sd-chips { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-1); }
+.settings-view .sd-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .settings-view .sd-chips .chip-opt {
   min-height: 32px;
-  padding: var(--sp-1) var(--sp-3);
+  padding: 0 var(--sp-3);
   border: 1px solid var(--grey-3);
-  border-radius: 3px;
+  border-radius: 999px;
   background: transparent;
   color: var(--grey-7);
   font: var(--fs-12)/1.6 var(--sans);
@@ -417,18 +446,33 @@
 /* 级联保序：原 layout.css 尾部位于抽出段之后的 settings 覆盖，随页带走。 */
 .more-pane .more-title, .settings-view .settings-nav h2 { font-size: var(--fs-24); line-height: var(--lh-title); }
 .settings-view .settings-viewport { box-shadow: var(--sh-3); }
-.settings-view .sd-group { margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-4); }
-.settings-view .sd-group-title { padding: var(--sp-2) 0; font-size: var(--fs-16); line-height: var(--lh-title); }
-.settings-view .sd-row { padding: var(--sp-2) 0; }
+.settings-view .sd-group {
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-1) var(--sp-4);
+  border: 1px solid var(--grey-2);
+  border-radius: 16px;
+  background: var(--paper-light, #FFFEFB);
+  box-shadow: none;
+}
+.settings-view .sd-group-title { padding: var(--sp-2) 0; font-size: var(--fs-14); line-height: var(--lh-title); color: var(--grey-7); }
+.settings-view .sd-row { padding: var(--sp-2) 0; min-width: 0; }
 .settings-view :is(.sd-name, .sd-name-btn, .sd-card-name) { font-size: var(--fs-14); }
 .settings-view :is(.sd-value, .sd-desc, .sd-card-desc, .sd-note, .sd-link, .sd-tail, .sd-theme-hint, .sd-note-line) { font-size: var(--fs-12); }
 .settings-view .sd-cards { gap: var(--sp-2); }
-.settings-view .sd-card { gap: var(--sp-3); padding: var(--sp-3); box-shadow: var(--sh-1); }
+.settings-view .sd-card { gap: var(--sp-3); padding: var(--sp-3); box-shadow: none; border-radius: 16px; }
 .settings-view .sd-field { gap: var(--sp-2); padding: var(--sp-3) 0; }
 .settings-view .sd-field > span:first-child, .settings-view .sd-field small { font-size: var(--fs-12); }
 .settings-view :is(.sd-field input, .sd-field select, .sd-textarea, .sd-block) { font-size: var(--t-reading); }
-  .settings-view .settings-viewport { padding: var(--sp-3) var(--sp-4) calc(var(--sp-4) + var(--safe-bottom, 0px)); }
-  .settings-view .settings-nav { gap: var(--sp-2); margin-bottom: var(--sp-3); padding-top: var(--sp-1); }
+.settings-view .sd-reading-preview {
+  margin: var(--sp-2) 0;
+  padding: var(--sp-4);
+  border-radius: 12px;
+  background: rgba(26, 23, 20, .025);
+  font-size: var(--reading-size);
+  line-height: var(--reading-leading);
+  color: var(--grey-9);
+}
+.settings-view .settings-nav { gap: var(--sp-2); margin-bottom: var(--sp-3); padding-top: var(--sp-1); }
 .settings-view .settings-body { padding: 0 0 var(--sp-2); }
 .settings-view .sd-row { gap: var(--sp-2); border-top-color: var(--grey-2); }
 .settings-view :is(.sd-actions, .sd-range-row) { gap: var(--sp-3); }
@@ -439,8 +483,8 @@
 .settings-view .version-note ul { margin-top: var(--sp-2); padding-inline-start: var(--sp-4); }
 .settings-view .version-note li + li { margin-top: var(--sp-1); }
 .settings-view .settings-footer { gap: var(--sp-3); padding: 0 var(--sp-1) var(--sp-1); }
-.settings-view .sd-collapse { margin-bottom: var(--sp-4); border-color: var(--grey-2); color: var(--grey-7); font-size: var(--fs-12); box-shadow: var(--sh-1); }
-.settings-view .sd-chips .chip-opt { padding: var(--sp-1) var(--sp-3); border-color: var(--grey-2); color: var(--grey-7); font-size: var(--fs-12); box-shadow: var(--sh-1); }
+.settings-view .sd-collapse { margin-bottom: var(--sp-4); border-color: var(--grey-2); border-radius: 999px; color: var(--grey-7); font-size: var(--fs-12); box-shadow: none; }
+.settings-view .sd-chips .chip-opt { padding: 0 var(--sp-3); border-color: var(--grey-2); border-radius: 999px; color: var(--grey-7); font-size: var(--fs-12); box-shadow: none; }
 .settings-view .sd-chips .chip-opt.on { border-color: var(--accent); color: var(--paper-light); }
 .settings-view .sd-chips .chip-opt { min-height: var(--touch-min); }
 }

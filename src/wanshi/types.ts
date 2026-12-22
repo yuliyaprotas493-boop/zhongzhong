@@ -74,11 +74,13 @@ export interface CardBlock extends BlockBase { type: 'card'; name: string }
 export interface GalleryBlock extends BlockBase { type: 'gallery'; names: string[] }
 /** 每轮四行小计划（[计] 经营/篇幅/人物/主角所知）：解析保留、不显示、不写任何状态 */
 export interface PlanBlock extends BlockBase { type: 'plan'; lines: string[] }
+/** 自由生成的流式交互组件（<<<widget>>> / ```widget）：模型自主创作 HTML/CSS/JS，边吐字边实时渲染 */
+export interface WidgetBlock extends BlockBase { type: 'widget'; title: string; code: string; streaming?: boolean; fence?: 'tag' | 'md' }
 
 export type GameBlock =
   | ChapterBlock | ProseBlock | ThinkBlock | StateNoteBlock | RegistrationBlock
   | LedgerBlock | ErrorBlock | ChoiceListBlock | EndingBlock | ProposalBlock
-  | FormBlock | DTableBlock | CardBlock | GalleryBlock | PlanBlock;
+  | FormBlock | DTableBlock | CardBlock | GalleryBlock | PlanBlock | WidgetBlock;
 
 export interface DashPerson { name: string; role: string; val: number; note: string }
 /** 行囊物品：A02 扩展 grade/source 可选字段，旧数据缺省合法（设计见 docs/A01-修行系统数据模型设计.md） */

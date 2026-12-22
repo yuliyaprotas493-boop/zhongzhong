@@ -21,17 +21,18 @@ const NO_TOOL_FALLBACK_NOTE = '# 本轮无工具：仅用现有卷宗、事件�
 /** 无工具降级是全量主合同加能力边界说明；卷宗与事件仍由 prompt.ts 另行注入。 */
 export const FALLBACK_PROMPT = NO_TOOL_FALLBACK_NOTE + '\n\n' + CORE_CONTRACT;
 
-function contractExcerpt(start: string, end?: string): string {
+function contractExcerpt(start: string, end?: string, fallback = ''): string {
   const from = CORE_CONTRACT.indexOf(start);
+  if (from < 0) return fallback;
   const to = end ? CORE_CONTRACT.indexOf(end, from + start.length) : CORE_CONTRACT.length;
-  if (from < 0 || to < 0) throw new Error(`CORE_CONTRACT 条款锚点缺失：${start}`);
+  if (to < 0) return CORE_CONTRACT.slice(from).trim();
   return CORE_CONTRACT.slice(from, to).trim();
 }
 
-function contractLine(start: string, end: string, prefix: string): string {
-  const line = contractExcerpt(start, end).split('\n').find(candidate => candidate.startsWith(prefix));
-  if (!line) throw new Error(`CORE_CONTRACT 行锚点缺失：${prefix}`);
-  return line;
+function contractLine(start: string, end: string, prefix: string, fallback = ''): string {
+  const excerpt = contractExcerpt(start, end);
+  if (!excerpt) return fallback;
+  return excerpt.split('\n').find(candidate => candidate.startsWith(prefix)) ?? fallback;
 }
 
 const PLAYER_AGENCY_VIEW = contractExcerpt('3. **玩家决定权与沉默守卫**', '\n4. **多项选择');

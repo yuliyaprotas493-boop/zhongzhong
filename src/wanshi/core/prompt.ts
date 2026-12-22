@@ -16,8 +16,6 @@ import { timelineContext, timelineInstructions } from './timeline';
 import { CONSEQUENCE_RULES } from '../text/consequenceRules';
 import { OPENING_METHODS } from '../text/openingScenes';
 import { OPENING_MODULE } from '../text/openingBook';
-import { LOCAL_MEDIA_GUIDE, egiProtocolFor, egiSlimProtocolFor } from '../text/egiProtocol';
-import { selectEgiSupply } from './experiment/egiSupply';
 import { CREATION_RULES } from '../text/creationRules';
 import { creationRequestContract } from './creationRequestContract';
 import { renderEventCard, renderEventLine, sceneEventEvidence } from './eventLog';
@@ -528,6 +526,19 @@ export function buildToolInstructions(
   return lines.join('\n');
 }
 
+const FREE_WIDGET_PROTOCOL = `# 【高优先级】自由流式交互舞台（替代旧 JSON 围栏与固定文本菜单）
+凡需要给玩家提供行动抉择、器物检视、推演试算、局势图景或任何交互体验时，**不要输出 wanshi-ui JSON 或 [选] 菜单**，直接输出以下围栏包裹的自包含 HTML/CSS/SVG/JS（无需 <html> 外壳，前端 WASM 零闪烁流式渲染）：
+<<<widget title="组件标题">>>
+...HTML / CSS / SVG / JS ...
+<<<end>>>
+- **世界因果闭环（拒绝“看热闹玩具”）**：
+  - 通过 \`window.zzState\` 读取真实存档（\`{ genre, phase, stats, character, cultivation, items, people }\`；精确路径如 \`zzState.stats.灵石\`、\`zzState.character.姓名\`、\`zzState.people[0].val\`，别臆造字段，读不到用 ?? 兜底），把真实数值、人物关系与代价直接画进组件；
+  - 本地观察/试算不发消息，玩家确认决定时调用 \`window.zzSend("含具体选择与代价的简短行动指令")\`（自动锁定防重），下一轮正文与账目必须立刻兑现该代价与后果。
+- **八二节奏法则（稳、快、省、高光惊艳）**：
+  - **80% 日常轮次（轻快零翻车 · 30–65 行）**：优先用暖白纸面 \`.zz-stage-warm\`、印鉴契约 \`.zz-mat-seal\`、精致卡片/滑块试算 + \`ZZ.audio\` 声触——3–5 秒出界面、极省 token、绝不打断阅读节奏；
+  - **20% 高光名场面（重器/奇观/决战/关键推演）**：启用 2D 电影分层画布 \`ZZ.canvas\`（带 \`ptr.nx/ny\` 鼠标微视差与粒子）或 3D 微缩展台 \`ZZ.scene3d\`（本地离线 Three.js 秒开 + 自动 6 柔光箱 + 2048 紧贴柔影 + \`sculpt.roundBox/extrude/lathe/tube/organic/heightmap/water/scatter/placeOn/hinge\` + \`mat('clay'|'brass'|'walnut'|'oak'|'marble'|'leather'|'fabric'|'brushedMetal'|'ceramic'|'glass'|'emissive')\` + \`tex.screen('code'|'phone'|'dashboard'|'map')\` + \`fx.stars/planet/particles/glow\`）。
+- **外框克制 · 舞台高级**：外框与控件区用暖白细线秩序（\`var(--line)\` / \`var(--ink)\` / \`var(--accent)\`，复用 \`.zz-card\` / \`.zz-grid\` / \`.zz-row\` / \`.zz-metric\` / \`.zz-badge\` / \`.zz-btn-primary\`），严禁廉价蓝紫霓虹、高饱和塑料色、框套框、左竖彩条；人物特写/契约/关系图走 2D，器物/空间走 3D 博物馆微缩展台风。`;
+
 export function requestContext(st: GameState, full: boolean, workflow: Workflow, focus: string, previous: string,
   worlds: { name: string; content: string; enabled: boolean; contentOmittedChars?: number }[], loreInput?: LoreInput, toolNames?: ReadonlySet<string>,
   directScopes?: readonly { name: string; scope: string }[],
@@ -553,10 +564,8 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
       reserveTail?: number; reserveExtra?: number;
       tailRecount?: (rejected: string[]) => string[] } }[];
 } {
-  const expressionSupply = selectEgiSupply(st.phase, egiSaveId, egiRecovery, undefined, egiScope);
   if (st.phase === 'character') {
     const required = creationRequestContract(st);
-    required.genui += expressionSupply.feedback;
     // 创角使用独立输出契约，但不改变既有工具能力；说明来自实际工具快照。
     const toolGuide = buildToolInstructions(toolNames, directScopes, skillSummaries);
     if (toolGuide) required.toolGuide = toolGuide;
@@ -600,7 +609,6 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
     outlineText: chronicle?.['适配表'] ?? '',
   };
   // 正常首轮保持完整目录；明确恢复且有同阶段真实诊断才瘦身。
-  const slimLife = expressionSupply.slim;
   const scenario = !full && xianxia && ablation.layers130 ? scenarioTier(scenarioSignals) : { lines: [] as string[], reserveTail: 0, reserveExtra: 0, tailRecount: () => [] as string[] };
   // v1.3.131 文风示范引擎：动态文风范例（提示词五段顺序第 03 段）。匹配只用适配表 + focus
   //（玩家输入 + 上轮正文），不发模型请求；只在人生阶段注入（创角轮是填表、不是写小说）。
@@ -715,8 +723,6 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
   const restMindBlocks = noticeBlocks.length
     ? mindBlocks.filter(b => !noticeBlocks.includes(b))
     : mindBlocks;
-  const expression = st.phase === 'life'
-    ? (slimLife ? egiSlimProtocolFor() : egiProtocolFor('life')) + '\n' + LOCAL_MEDIA_GUIDE + expressionSupply.feedback : '';
   return {
     priorityCount: 12 + noticeBlocks.length, // historySummary 进优先：原文已删，摘要不得再被总预算静默裁掉
     // v1.3.132 消融：E0 时 contract 走 129 版选项节（coreRulesFor），full 路径走 fallbackPromptFor 的变体。
@@ -742,8 +748,8 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
           ? `v2 结算币种白名单：${ledgerCurrencyNames(st).join('、')}。[报] 交易行币种只能用白名单内的。`
           : '本局暂无登记币种；[报] 交易仍须据实报告实际计价单位，该币种不在白名单的交易将待核对。')
         : '',
-      // F/G/E/C 说明按信号门控注入（本轮输入+focus+上轮正文；交易命中带 FChart 账目编码）。
-      genui: expression,
+      // 自由流式交互组件协议（~410字，替代 23,580 字 JSON 原语词典，通用模型直出、Rust WASM 零闪烁流式渲染）
+      genui: FREE_WIDGET_PROTOCOL,
       // 宿主数据形状随 GenUI 协议进人生轮上下文（hidden/note 已过滤，只列字段不带值）。
       hostDataShape: st.phase === 'life' ? hostDataShape(st) : '',
       // v1.3.132 P0 事实锚点：人生阶段才有（创角轮是填表、不写正文）；首轮/重试轮靠它拿可靠事实。

@@ -7,6 +7,7 @@ import type { ChoiceSubmission, GameBlock, GameState } from '../types';
 import { legacyDraftOptions } from './compatDraft';
 import { collectForm, decisionSummary, hasLaterAssistant, interactiveOrdinal, isInteractiveBlock, isLatestReceipt, receiptOf, restoreDecision } from './forms';
 import StoryGallery from '../ui/StoryGallery.vue';
+import WidgetBlock from './WidgetBlock.vue';
 import { vLocalRail } from '../genui/primitives/localRail';
 import { isQuantity } from '../genui/art-policy/measure';
 import Tooltip, { resolveGrade } from '../ui/Tooltip.vue';
@@ -825,6 +826,9 @@ function stageBack() {
     </label>
     </template>
   </div>
+
+  <!-- 自由生成的流式交互组件（<<<widget>>> / ```widget） -->
+  <WidgetBlock v-else-if="block.type === 'widget'" :block="block" :state="state" @send="(t: string) => emit('send', t, block)" />
 </template>
 
 <style scoped>

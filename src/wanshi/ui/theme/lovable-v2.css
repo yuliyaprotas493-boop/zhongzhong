@@ -1,0 +1,290 @@
+/* 《种种》前端壳重构规范 v1.0（docs/zz-shell-spec.md · Lovable 实测版）
+ * 核心结构：
+ * 1. 框架 + 画布（桌面 ≥1024px）：外圈暖灰框架 --chrome(#F2EFE9)，内缩 8px 圆角 16px 白画布 --canvas(#FFFEFB)
+ * 2. 全站按钮胶囊化（999px），三档高度 28/32/36；圆角阶梯 8/12/16/20/24/999
+ * 3. 动效统一 150/200/300/500ms + cubic-bezier(.4,0,.2,1)，无弹簧曲线
+ * 4. 玩家气泡右对齐圆角 18px、最大宽 72%；桌面 Toast 右下角白卡；顶栏滚动 >4px 浮现 1px 细线
+ */
+
+:root {
+  --chrome: #F2EFE9;
+  --canvas: #FFFEFB;
+  --bg: #F7F5F0;
+  --paper: #FFFEFB;
+  --surface: #FFFEFB;
+  --surface-2: #F0EDE6;
+  --fill-hover: rgba(28, 26, 23, 0.04);
+  --fill-active: rgba(28, 26, 23, 0.07);
+  --hover: rgba(28, 26, 23, 0.04);
+  --pressed: rgba(28, 26, 23, 0.07);
+  --line: rgba(28, 26, 23, 0.08);
+  --line-strong: rgba(28, 26, 23, 0.14);
+  --ink: #1C1A17;
+  --ink-2: #3D3934;
+  --muted: #716B64;
+  --faint: #A8A39B;
+  --accent: #9A4B27;
+  --accent-soft: #F5E9E0;
+  --danger: #B93A2E;
+  --success: #3C7A4E;
+  --focus: rgba(28, 26, 23, 0.18);
+
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-2xl: 24px;
+  --r-full: 999px;
+
+  --d-1: 150ms;
+  --d-2: 200ms;
+  --d-3: 300ms;
+  --d-4: 500ms;
+  --dur-1: 150ms;
+  --dur-2: 200ms;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+
+  --w-read: 680px;
+  --w-panel: 960px;
+  --w-settings: 720px;
+
+  --shadow-xs: 0 1px 2px rgba(28, 26, 23, 0.04);
+  --shadow-sm: 0 0 0 1px var(--line), 0 1px 2px rgba(28, 26, 23, 0.04);
+  --shadow-md: 0 0 0 1px var(--line), 0 2px 6px rgba(28, 26, 23, 0.04), 0 8px 24px rgba(28, 26, 23, 0.06);
+  --shadow-lg: 0 0 0 1px var(--line), 0 12px 32px rgba(28, 26, 23, 0.08), 0 32px 64px rgba(28, 26, 23, 0.10);
+
+  --font-ui: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+
+:root[data-theme="night"],
+:root[data-appearance="dark"],
+body.dark {
+  --chrome: #121110;
+  --canvas: #1E1D1A;
+  --bg: #161513;
+  --paper: #1E1D1A;
+  --surface: #1E1D1A;
+  --surface-2: #282622;
+  --fill-hover: rgba(255, 250, 240, 0.04);
+  --fill-active: rgba(255, 250, 240, 0.07);
+  --hover: rgba(255, 250, 240, 0.04);
+  --pressed: rgba(255, 250, 240, 0.07);
+  --line: rgba(255, 250, 240, 0.08);
+  --line-strong: rgba(255, 250, 240, 0.14);
+  --ink: #EDE9E2;
+  --ink-2: #CFC9BF;
+  --muted: #9B958C;
+  --faint: #6E6961;
+  --accent: #E0956A;
+  --accent-soft: rgba(224, 149, 106, 0.14);
+  --danger: #F0796B;
+  --focus: rgba(255, 250, 240, 0.22);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 0 0 1px var(--line);
+  --shadow-md: 0 0 0 1px var(--line-strong), 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 0 0 1px var(--line-strong), 0 24px 64px rgba(0, 0, 0, 0.5);
+}
+
+html, body {
+  background-color: var(--bg);
+  background-image: none;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 桌面端框架 + 圆角画布（规律 1：外圈 --chrome 8px，内嵌 16px 圆角 --canvas） */
+@media (min-width: 1024px) {
+  html, body {
+    background-color: var(--chrome);
+  }
+  .game-shell.active {
+    background: var(--chrome);
+    padding: 8px 8px 8px 0;
+    gap: 0;
+    transition: padding var(--d-2) var(--ease);
+  }
+  .game-shell.active[data-sidebar-collapsed="1"] {
+    padding-left: 8px;
+  }
+  .game-shell.active[data-sidebar-collapsed="1"] > nav,
+  .game-shell.active[data-sidebar-collapsed="1"] > .tabbar,
+  .game-shell.active[data-sidebar-collapsed="1"] > .dock {
+    display: none;
+  }
+  .game-shell.active .feed {
+    position: relative;
+    background: var(--canvas);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm);
+  }
+}
+
+/* 画布顶边 2px 赭石阅读进度条（zz-shell-spec.md §7.3：全壳唯一赭石品牌时刻） */
+.zz-read-progress {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  margin: -14px -16px 12px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 12;
+  transition: opacity var(--d-1) var(--ease);
+}
+
+/* 顶栏：毛玻璃静谧贴顶；未滚动无底线，滚动 >4px 后 150ms 浮现 1px 细线 */
+.topbar, header.top, .story-header {
+  background: color-mix(in srgb, var(--canvas) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 1px 0 transparent;
+  transition: box-shadow var(--d-1) var(--ease);
+}
+.topbar[data-scrolled], header.top[data-scrolled], .story-header[data-scrolled] {
+  box-shadow: 0 1px 0 var(--line);
+}
+
+/* 阅读流唯一滚动容器与 680px 版心 */
+.feed {
+  scrollbar-gutter: stable;
+}
+.feed-inner {
+  max-width: var(--w-read);
+  margin-inline: auto;
+  width: 100%;
+  gap: 28px;
+}
+.feed::-webkit-scrollbar,
+.drawer::-webkit-scrollbar {
+  width: 6px;
+}
+.feed::-webkit-scrollbar-track,
+.drawer::-webkit-scrollbar-track {
+  background: transparent;
+}
+.feed::-webkit-scrollbar-thumb,
+.drawer::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: var(--r-full);
+}
+.feed::-webkit-scrollbar-thumb:hover,
+.drawer::-webkit-scrollbar-thumb:hover {
+  background: var(--line-strong);
+}
+
+/* 正文墨色略柔于标题（--ink-2） */
+.prose {
+  color: var(--ink-2);
+  max-width: 100%;
+}
+
+/* 玩家消息气泡（规律 8 & 7.5：右对齐，--surface-2，圆角 18，最大宽 72%，15px/1.6） */
+.user-message {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-radius: 18px;
+  max-width: 72%;
+  padding: 9px 15px;
+  font-size: 15px;
+  line-height: 1.6;
+  box-shadow: none;
+}
+
+/* 底部悬浮 Composer（圆角 20，外层渐隐用 --canvas） */
+.composer-wrap, .input-bar-wrap {
+  background: linear-gradient(to top, var(--canvas) 62%, transparent);
+}
+.composer {
+  max-width: var(--w-read);
+  margin-inline: auto;
+  background: var(--canvas);
+  border: 0;
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-md);
+  transition: box-shadow var(--d-3) var(--ease);
+}
+.composer:focus-within {
+  box-shadow: 0 0 0 1px var(--line-strong), 0 2px 6px rgba(28, 26, 23, 0.05), 0 12px 32px rgba(28, 26, 23, 0.08);
+}
+.send-btn:active {
+  transform: scale(0.94);
+  transition: transform var(--d-1) var(--ease);
+}
+
+/* 全站按钮胶囊化（规律 5 & 7.6：全部 border-radius: 999px，按下 150ms 缩 0.97） */
+.u-btn, .home-btn, .action-btn, .mini-btn {
+  border-radius: var(--r-full);
+  font-weight: 500;
+  transition: background-color var(--d-1) var(--ease), box-shadow var(--d-1) var(--ease), transform var(--d-1) var(--ease), opacity var(--d-1);
+}
+.u-btn:active:not(:disabled), .home-btn:active:not(:disabled), .action-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.u-btn-primary, .home-btn.primary {
+  background: var(--ink);
+  color: var(--canvas);
+  border-color: transparent;
+}
+.u-btn-primary:hover:not(:disabled), .home-btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 88%, var(--canvas));
+}
+
+/* 菜单（圆角 12）、弹窗（圆角 24）、输入框（圆角 8） */
+.top-menu {
+  background: var(--canvas);
+  border: 0;
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-md);
+}
+.top-menu button {
+  border-radius: var(--r-sm);
+}
+.top-menu button:hover {
+  background: var(--fill-hover);
+}
+.field input, .form-input, .form-select {
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  transition: box-shadow var(--d-1) var(--ease);
+}
+.field input:focus, .form-input:focus, .form-select:focus {
+  box-shadow: inset 0 0 0 1px var(--ink), 0 0 0 3px var(--focus);
+}
+
+/* Toast（规律 9：桌面右下角白卡，手机底部居中） */
+.toast {
+  background: var(--canvas);
+  color: var(--ink);
+  border: 0;
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-md);
+  font-weight: 500;
+}
+@media (min-width: 1024px) {
+  .toast {
+    left: auto;
+    right: 24px;
+    bottom: 24px;
+    transform: translateY(10px);
+  }
+  .toast.show {
+    transform: translateY(0);
+  }
+}
+
+/* 侧栏/底栏通透静谧 */
+.tabbar, nav.dock {
+  background: color-mix(in srgb, var(--canvas) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}

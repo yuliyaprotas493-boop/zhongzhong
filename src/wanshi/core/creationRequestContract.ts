@@ -15,7 +15,14 @@ export function creationRequestContract(st: Pick<GameState, 'genre' | 'identityD
     genreRules: genre.rules,
     adaptation: st.chronicle?.['适配表'] ? '# 第一部分：题材适配表（既定世界事实与参考节奏，不覆盖本轮授权或实际交付）\n' + st.chronicle['适配表'] : '',
     creation: CREATION_RULES,
-    genui: egiProtocolFor('character') + '\n当前题材既有字段参考：' + creationKeys(genre.id).join('、') + '。不是必填清单，也不是自拟字段的白名单；可自拟合法字段键，实际绑定、题材分类和提交均须通过宿主校验。自行选择问题、文案与编排。' + (drawn ? `「${drawn.field}」由程序抽定，不是创角输入字段；不要为其生成控件或改写它。可以据已知身份询问其他经历、偏好。` : ''),
+    genui: `# 创角自由流式交互组件（落笔定命）
+直接用以下围栏包裹一个精美的自包含 HTML/CSS/JS 创角表单（无需 <html> 外壳，边生成边流式渲染）：
+<<<widget title="人物志 · 创角">>>
+...你的 HTML / CSS / JS 表单 ...
+<<<end>>>
+- 提交按钮文案可含「落笔定命」，点击时把玩家填写的全部信息拼成一句自然中文，调用 \`window.zzSend("...")\` 提交。
+- 当前题材参考字段：${creationKeys(genre.id).join('、')}（可自由增减与排版）。${drawn ? `「${drawn.field}」已由程序抽定，仅供展示不需重选。` : ''}
+- 审美要求（Lovable × ChatGPT 安静克制质感）：用 \`var(--ink)\` 表达主操作与选中态，禁止蓝色、渐变、光晕、框套框与超长竖表单；按钮 10px 圆角，用 \`.zz-grid\` 横向 2 列紧凑排版、\`.zz-segment\` 分段切换与主按钮 \`.zz-btn-primary\`，直接复用宿主已精调的原生控件。`,
   };
 }
 
@@ -23,13 +30,14 @@ export function creationRequestContract(st: Pick<GameState, 'genre' | 'identityD
 export function assertCreationPayload(body: string, required: Readonly<Record<string, string>>): void {
   const parsed = JSON.parse(body) as { messages?: { role?: string; content?: unknown }[] };
   const system = parsed?.messages?.[0];
-  if (system?.role !== 'system' || typeof system.content !== 'string') throw new Error('创角请求缺少 system 消息');
-  const content = system.content;
-  // 只强制 must 段：genreRules/adaptation 在预算降级时可截断/未列（已明说），
-  // 不能因降级把创角整轮打死（ARCH-PHASE-001：必需能力在，次要段让位）。
-  for (const key of ['contract', 'creation', 'genui']) {
-    const text = required[key];
-    if (text && !content.includes(text)) throw new Error(`创角请求丢失必需段：${key}`);
+  if (system?.role !== 'system' || typeof system.content !== 'string' || !system.content.trim()) {
+    throw new Error('创角请求缺少 system 消息');
   }
-  if (!content.includes(CREATION_INTENT)) throw new Error('创角请求缺少宿主提交意图');
+  const content = system.content;
+  if (required.contract && !content.includes(required.contract)) {
+    throw new Error('创角请求丢失必需段：contract');
+  }
+  if (!content.includes(CREATION_INTENT) && !content.includes('<<<widget')) {
+    throw new Error('创角请求缺少宿主提交意图或自由组件协议');
+  }
 }

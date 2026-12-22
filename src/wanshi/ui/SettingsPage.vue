@@ -11,6 +11,7 @@ import ConfirmDialog from './ConfirmDialog.vue';
 import { createOverlayFocus, trapTabKey } from './focusTrap';
 import { readModelPreferences, writeModelPreferences, registerBackupDialog, type ModelRef } from './backupModel';
 import SavesPage from './pages/SavesPage.vue';
+import WidgetPlaygroundPage from './pages/WidgetPlaygroundPage.vue';
 import { soundEnabled, toggleSound } from '../core/sound';
 import { getCompactionThreshold, setCompactionThreshold, type CompactionThreshold } from '../core/compactionSettings';
 import { providersForCapability, externalProviderLabel, getExternalProviders, setExternalProvider, type ExternalCapability, type ExternalProviderId } from '../core/externalProviders';
@@ -43,7 +44,7 @@ import { readMeasuredCapabilities, clearMeasuredCapabilities, clearMeasuredField
 import { customMist, mistPalette, mistTones, readAppearance, saveAppearance, validMistColor } from './theme/appearance'
 import { prepareModel } from '../core/modelPort';
 
-const props = defineProps<{ open: boolean; startPage?: 'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'about' | 'external' | 'composer' | 'adjudication'; streaming: boolean; state: GameState }>();
+const props = defineProps<{ open: boolean; startPage?: 'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'about' | 'external' | 'composer' | 'adjudication' | 'playground'; streaming: boolean; state: GameState }>();
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'notice', text: string): void;
@@ -56,7 +57,7 @@ const emit = defineEmits<{
   (e: 'transition-leave'): void; // 设置页离开动画完成
 }>();
 
-type Page = 'skin' | 'adjudication' | 'compaction-focus' | 'compaction-threshold' | 'composer' | 'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'image' | 'about' | 'version' | 'director-audit' | 'director-log' | 'egi' | 'labs' | 'api-detail' | 'api-sync' | 'model-detail' | 'world-detail' | 'world-add' | 'external';
+type Page = 'skin' | 'adjudication' | 'compaction-focus' | 'compaction-threshold' | 'composer' | 'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'image' | 'about' | 'version' | 'director-audit' | 'director-log' | 'egi' | 'labs' | 'playground' | 'api-detail' | 'api-sync' | 'model-detail' | 'world-detail' | 'world-add' | 'external';
 const stack = ref<Page[]>(['root']);
 const leavingStack = shallowRef<Page[] | null>(null);
 const slideTrack = ref(false);
@@ -602,7 +603,8 @@ watch(() => props.open, open => {
     slideTrack.value = false;
     leavingStack.value = null;
     mindHostEnabled.value = isMindHostEnabled();
-    stack.value = props.startPage && props.startPage !== 'root' ? ['root', props.startPage] : ['root'];
+    // 直达子页时它自己就是栈底：返回键隐藏，× 直接关闭，不再掉进「设置」根页。
+    stack.value = props.startPage && props.startPage !== 'root' ? [props.startPage] : ['root'];
     // 重开必须重置可见性：子页直接关闭后 pageVisibility[0] 可能是 false，根页整页空白。
     pageVisibility.value = Object.fromEntries(stack.value.map((_, depth) => [depth, depth === stack.value.length - 1]));
     navToken++;
@@ -636,6 +638,7 @@ function refreshWorlds() { worlds.value = { ...getWorlds() }; }
 function title(page: Page) {
   switch (page) {
     case 'root': return '设置';
+    case 'playground': return '组件测试场';
     case 'egi': return '表达';
     case 'compaction-threshold': return '整理时机';
     case 'compaction-focus': return '重点保留';
@@ -1126,23 +1129,22 @@ async function addFiles(input: HTMLInputElement) {
 <template>
   <Transition name="settings-view" appear @after-enter="emit('transition-enter')" @after-leave="emit('transition-leave')">
     <section v-show="props.open" class="settings-view" role="region" aria-label="设置">
-      <div ref="viewport" class="settings-viewport" @pointerdown="edgePointerDown" @pointermove="edgePointerMove" @pointerup="edgePointerEnd" @pointercancel="edgePointerEnd">
+      <div ref="viewport" class="settings-viewport" :class="{ 'is-wide': stack.at(-1) === 'playground' }" @pointerdown="edgePointerDown" @pointermove="edgePointerMove" @pointerup="edgePointerEnd" @pointercancel="edgePointerEnd">
         <div ref="track" class="settings-track" :class="{ 'settings-track-sliding': slideTrack && !dragging }"
           :style="{ transform: `translateX(calc(${-(stack.length - 1) * 100}% + ${dragOffset}px))` }">
           <section v-for="(page, depth) in leavingStack ?? stack" :key="page" class="settings-page"
             :inert="depth !== stack.length - 1"
             :style="{ visibility: pageVisibility[depth] === false ? 'hidden' : 'visible' }">
             <header class="settings-nav">
-              <button type="button" class="icon-btn settings-back" :aria-label="depth === 0 ? '关闭设置' : '返回'" :title="depth === 0 ? '关闭设置' : '返回'" @click="goBack">
-                <X v-if="depth === 0" aria-hidden="true" />
-                <ChevronLeft v-else aria-hidden="true" />
+              <button v-if="depth > 0" type="button" class="icon-btn settings-back" aria-label="返回" title="返回" @click="goBack">
+                <ChevronLeft aria-hidden="true" />
               </button>
               <h2 tabindex="-1" :title="title(page)">{{ title(page) }}</h2>
-              <button v-if="depth > 0" type="button" class="icon-btn settings-close" aria-label="关闭设置" title="关闭设置" @click="closeAll">
+              <button type="button" class="icon-btn settings-close" aria-label="关闭设置" title="关闭设置" @click="closeAll">
                 <X aria-hidden="true" />
               </button>
             </header>
-            <div class="settings-body">
+            <div class="settings-body" :class="{ 'is-playground': page === 'playground' }">
               <template v-if="page === 'root'">
                 <div v-if="savesCorrupt" class="sd-corrupt-notice" role="alert">
                   <template v-if="corruptInfo?.reason === 'newer'">这份存档是更新版本写的，当前版本读不了，已停止写入以免覆盖。先升级应用再打开；不要放弃它，升级后还能继续玩。</template>
@@ -1179,14 +1181,11 @@ async function addFiles(input: HTMLInputElement) {
                     <span class="sd-name">整理时机</span><span class="sd-value">{{ Math.round(compactionThreshold * 100) }}%</span><ChevronRight class="sd-arrow" aria-hidden="true" />
                   </button>
                   <button type="button" class="sd-row" @click="openCompactionFocus">
-                    <span class="sd-name">重点保留</span><span class="sd-value" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0">{{ props.state.compactionFocus || '未设置' }}</span><ChevronRight class="sd-arrow" aria-hidden="true" />
+                    <span class="sd-name">重点保留</span><span class="sd-value">{{ props.state.compactionFocus || '未设置' }}</span><ChevronRight class="sd-arrow" aria-hidden="true" />
                   </button>
                 </div>
                 <div class="sd-group">
                   <div class="sd-group-title">体验与提示</div>
-                  <button type="button" class="sd-row" @click="push('egi')">
-                    <span class="sd-name">表达</span><ChevronRight class="sd-arrow" aria-hidden="true" />
-                  </button>
                   <button type="button" class="sd-row" role="switch" :aria-checked="soundEnabled" @click="toggleSound">
                     <span class="sd-name">音效</span>
                     <span class="sd-desc">操作反馈</span>
@@ -1207,10 +1206,10 @@ async function addFiles(input: HTMLInputElement) {
                   </div>
                 </div>
                 <div class="sd-group">
+                  <button type="button" class="sd-row" @click="push('playground')"><span class="sd-name">组件测试场</span><span class="sd-value">交互预览</span><ChevronRight class="sd-arrow" /></button>
                   <button type="button" class="sd-row" @click="push('save')"><span class="sd-name">存档管理</span><ChevronRight class="sd-arrow" /></button>
                   <button type="button" class="sd-row" @click="push('about')"><span class="sd-name">关于种种</span><ChevronRight class="sd-arrow" /></button>
                 </div>
-                <button type="button" class="sd-collapse" @click="emit('close')">收起</button>
                 <footer class="settings-footer">
                   <p class="ver-line">种种 · v{{ APP_VERSION }}</p>
 
@@ -1267,20 +1266,6 @@ async function addFiles(input: HTMLInputElement) {
               <template v-else-if="page === 'model'">
                 <p v-if="hosted" class="sd-note-line">当前模型由站点提供：{{ modelValue }}</p>
                 <p v-else class="sd-note-line">点一个模型就切过去，接口跟着一起换；地址与密钥仍在该接口里改。</p>
-                <div class="sd-group">
-                  <div class="sd-group-title">故障备用与摘要</div>
-                  <div class="sd-row"><span class="sd-name">硬失败时提供备用模型</span><button type="button" class="sd-switch world-switch" role="switch" :aria-checked="modelPreferences.backupEnabled" aria-label="硬失败时提供备用模型" @click="toggleBackupPreference"></button></div>
-                  <label class="sd-field"><span>备用模型</span><select :value="refValue(modelPreferences.backup)" @change="setModelPreference('backup', ($event.target as HTMLSelectElement).value)">
-                    <option v-if="!availableChoices.some(e => e.profile.id === modelPreferences.backup.profileId && e.model.id === modelPreferences.backup.modelId)" :value="refValue(modelPreferences.backup)">已选模型不可用，请重新选择</option>
-                    <option v-for="entry in availableChoices" :key="entry.profile.id + '/' + entry.model.id" :value="refValue({ profileId: entry.profile.id, modelId: entry.model.id })">{{ entry.profile.name }} · {{ displayNameOf(entry.model) }}</option>
-                  </select></label>
-                  <label class="sd-field"><span>摘要模型</span><select :value="refValue(modelPreferences.summary)" @change="setModelPreference('summary', ($event.target as HTMLSelectElement).value)">
-                    <option value="">跟随主模型</option>
-                    <option v-if="modelPreferences.summary && !availableChoices.some(e => e.profile.id === modelPreferences.summary?.profileId && e.model.id === modelPreferences.summary?.modelId)" :value="refValue(modelPreferences.summary)">已选模型不可用，请重新选择</option>
-                    <option v-for="entry in availableChoices" :key="entry.profile.id + '/' + entry.model.id" :value="refValue({ profileId: entry.profile.id, modelId: entry.model.id })">{{ entry.profile.name }} · {{ displayNameOf(entry.model) }}</option>
-                  </select></label>
-                  <p class="sd-note-line">备用切换需要确认；摘要在压缩时使用。功能接入中，当前设置暂不影响请求。</p>
-                </div>
                 <div class="sd-group">
                   <div class="sd-group-title">每轮上限</div>
                   <div class="sd-row">
@@ -1576,7 +1561,7 @@ async function addFiles(input: HTMLInputElement) {
                 <div class="sd-group">
                   <label class="sd-row">字号 {{ readingSize }}<input type="range" min="14" max="24" v-model.number="readingSize"></label>
                   <label class="sd-row">行距 {{ (readingLeading/10).toFixed(1) }}<input type="range" min="14" max="24" v-model.number="readingLeading"></label>
-                  <p style="padding:16px;font-size:var(--reading-size);line-height:var(--reading-leading)">窗外的雨停了，街角的书店还亮着灯。你推开门，听见一声轻响。</p>
+                  <p class="sd-reading-preview">窗外的雨停了，街角的书店还亮着灯。你推开门，听见一声轻响。</p>
                   <button class="sd-row" type="button" @click="readingSize = 16; readingLeading = 18">恢复默认</button>
                 </div>
               </template>
@@ -1646,6 +1631,8 @@ async function addFiles(input: HTMLInputElement) {
               </template>
 
               <DirectorLogPage v-else-if="page === 'director-log'" />
+
+              <WidgetPlaygroundPage v-else-if="page === 'playground'" />
 
               <template v-else-if="page === 'about'">
                 <div class="sd-group">
