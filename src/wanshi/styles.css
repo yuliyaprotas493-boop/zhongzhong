@@ -460,10 +460,6 @@ body { background-image: none; }
 .persona-seal { color: var(--red); border-color: rgba(var(--red-rgb),.62); outline-color: rgba(var(--red-rgb),.31); }
 .app :is(.tj-card-grade, .persona-realm, .bag-grade, .tile, .grade, .grade-lg, .wash) { --gc: var(--accent); }
 .app :is(.tj-card-hl) { color: var(--accent) !important; }
-.app .tip { --_trig: var(--accent); }
-.app .tip-pop { --_g: var(--accent); }
-.app .tip-person { --_pc: var(--accent); }
-.app .tip-rise[style*="color:"] { color: var(--accent) !important; }
 :is(.ending h2) { font-family: "Songti SC", "Noto Serif CJK SC", SimSun, serif; }
 .prose { padding: var(--sp-3) var(--sp-4); border-radius: 8px; }
 .prose, .user-message, .ledger, .ledger-acc, .form-block, .proposal, .ending, .panel, .tj-card, .bill-balances, .bag-item, .rel-row, .persona-tag, .saves-empty {
@@ -591,20 +587,7 @@ button, a, input, textarea, select, .choice, .segbtn, .zbtn, .pcard {
    v1.3.46 细节美化（合作方单文件原样移植，2026-12-03）
    ==================================================================== */
 
-/* --- 词条卡：底纸不透明，盖住下层行文 --- */
-/* 词条卡承载连续小字，底纸须遮住下层行文。 */
-.tip {
- --tip-card-paper:rgb(var(--paper-rgb,243,240,232));
- --_dim:color-mix(in srgb,var(--_ink) 76%,var(--tip-card-paper));
-}
-
-.tip-pop .tip-face {
- background:var(--tip-card-paper);color:var(--_ink);
-}
-
-.tip.is-open {z-index:51}
-
-.tip-face .tip-name {min-inline-size:0;white-space:normal;overflow-wrap:anywhere;}
+/* --- 词条卡：样式已迁入 Tooltip.vue（Teleport 到 body，避免层叠穿帮） --- */
 
 /* --- 存档卡：卡名换行 --- */
 .save-card .save-name {min-inline-size:0;white-space:normal;overflow-wrap:anywhere;}

@@ -251,9 +251,7 @@
   color:inherit;letter-spacing:inherit;font:inherit;background:none;border:0;cursor:pointer;
   text-decoration:none;white-space:normal;
 }
-.app .edition .prose-para .tip:not(.is-open) .tip-trigger {color:inherit;text-decoration:none}
-.app .edition .feed .prose .ed-clock-link:is(:hover,:focus-visible,:active),
-.app .edition .prose-para .tip:not(.is-open) .tip-trigger:is(:hover,:focus-visible,:active) {
+.app .edition .feed .prose .ed-clock-link:is(:hover,:focus-visible,:active) {
   color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.21em
 }
 

@@ -1,63 +1,23 @@
 <!--
-  Tooltip 气泡提示 · 展卷浮字 · 品级 × 类别（Vue 3 单文件组件，零依赖）
-  版本：品级两层·凡人境界默认表；定位保留 v62 修法（滚动容器夹取 + --sx 位移）
-
-  一、内容：字符串 / 物品对象 / #content 插槽，随时可换（开着换会重新定位、重新浮字）
-    <Tooltip :content="{
-      name: '青冥剑', grade: '元婴·中', kind: '剑',
-      desc: '剑身薄如蝉翼，出鞘时有{青光|筑基}一线。',
-      tags: ['金', '锐'],
-      stats: [
-        ['锋锐', { value: 82, max: 100 }],   // 细线刻度
-        ['炼化', { level: 4, max: 9 }],      // 点阵层数
-        ['重量', '三斤七两'],                 // 普通文字，可带上色标记
-      ],
-      quote: '一剑霜寒十四州',                // 铭文 / 口诀 / 阵诀
-      note: '需以本命精血温养',
-    }">青冥剑</Tooltip>
-
-  二、品级是两层：大阶 × 阶内小等
-    默认按《凡人修仙传》：凡俗 / 炼气(一~十三层) / 筑基 结丹 元婴 化神 炼虚 合体 大乘 渡劫 真仙 金仙 太乙 大罗(初中后期·大圆满) / 道祖
-    grade: '结丹' | '结丹·后' | '结丹后期' | '炼气·7' | { tier: '元婴', sub: 4 }（数字从 1 数）
-    颜色只表示大阶。同阶不同等靠形：字章框 细线→实线→双线→实心反白；meta 前刻痕 空心/实心；
-    meta 里小等（上品）用正文墨色点出；最高等名字挂 fx-peak
-    排序：import { gradeRank } from './Tooltip.vue'，gradeRank('结丹·圆满') < gradeRank('元婴·初')
-    颜色：灰→绿→青→蓝→靛→紫，再 金→琥珀→橙→赤→红，顶阶最红；通用「品」制见 CLASSIC_GRADES
-
-  三、上色标记：{文字|品级} 或 {文字|#色值}，品级同样可写 {文字|玄·上}，desc / stats 值 / quote / note 都能用
-
-  四、两张表，都可全局 provide 替换或新增，也可单个用 :grades / :kinds 覆盖
-    品级 TIP_GRADES（新写法，顺序即高低，颜色可不给）：
-      { tiers: ['炼气', '筑基', { key: '金丹', color: '#dcbc7e' }, '元婴'],
-        subs: ['初期', '中期', '后期', '圆满'], tierSuffix: '', subSuffix: '' }
-      某阶单独的小等：{ key: '炼气', subs: ['一','二',…,'九'], subSuffix: '重' }
-    旧写法照样认：{ 玄: { label: '玄品', color: '#8db0d4', fx: 'glow' } }（按键覆盖，新键追加到最高）
-    类别 TIP_KINDS ：{ 阵法: { glyph: '阵', label: '阵法', quoteLabel: '阵诀' } }
-      glyph 名字前的小篆字章；label 品级·类别说明，与标签同排靠右（介绍下方、属性表上方），不占抬头；quoteLabel 铭文那行的称呼
-    import { TIP_GRADES, TIP_KINDS } from './Tooltip.vue'
-    app.provide(TIP_KINDS, { 傀儡: { glyph: '傀', label: '傀儡', quoteLabel: '咒' } })
-
-  五、其他
-    grade：触发词也按品级上色（物品默认取 content.grade）
-    side：'auto' | 'top' | 'bottom'
-    变量：--tip-accent --tip-bg --tip-ink --tip-radius --tip-stagger --tip-width --tip-serif
-    ref 方法：show() hide() toggle()
+  Tooltip 气泡提示 · 展卷浮卡 · 信息 / 图片秒切（Vue 3 单文件组件，零依赖）
+  特点：
+  1. Teleport to body 固定视口定位，彻底根除层叠穿层与滚动裁剪；
+  2. 单面克制卡片 + 语义墨色分级 + 素纸/夜读高对比度自适应；
+  3. 带图条目支持单击卡片在「资料 ↔ 图片」间即时切换，双击触发词直达图片；
+  4. 展卷浮字动效、整数定位零模糊、全程可打断、信息/图片秒切。
 -->
 <script lang="ts">
 // @ts-nocheck
 export const TIP_GRADES = Symbol('tip-grades')
 export const TIP_KINDS = Symbol('tip-kinds')
 
-/* ---------- 品级：大阶（有序，数量不限）× 阶内小等 ----------
-  顺序即高低。阶可以只写名字，颜色按位置自动算（OKLCH：低阶偏灰，越高越亮越艳，色相 青→蓝→紫→赤→金）；
-  也可写成对象显式给 { key, label, color, fx, subs, subSuffix }。
-  subs 是全局小等表，某一阶可用自己的 subs 覆盖（如炼气用一到九重）。 */
+let activeTooltipHide: (() => void) | null = null
+
+/* ---------- 品级：大阶（有序，数量不限）× 阶内小等 ---------- */
 const CN = ['一','二','三','四','五','六','七','八','九','十','十一','十二','十三']
 const STAGE = [{ key: '初', label: '初期' }, { key: '中', label: '中期' }, { key: '后', label: '后期' },
   { key: '圆满', label: '大圆满', fx: 'peak' }]
 
-/* 默认按《凡人修仙传》境界：凡俗 → 人界 炼气~化神 → 灵界 炼虚~渡劫 → 仙界 真仙~道祖
-   炼气分十三层，其余各境 初期 / 中期 / 后期 / 大圆满；道祖为顶，不再分 */
 export const DEFAULT_GRADES = {
   tiers: [
     { key: '凡', label: '凡俗', subs: [] },
@@ -69,11 +29,9 @@ export const DEFAULT_GRADES = {
   ],
   subs: STAGE,
   tierSuffix: '', subSuffix: '',
-  // 旧写法兼容：上一版 凡灵玄地天仙 落到对应境界
   aliases: { 灵: '筑基', 玄: '结丹', 地: '元婴', 天: '化神', 仙: '真仙', 金丹: '结丹', 假丹: '结丹' },
 }
 
-/* 另备一套通用「品」制，想用就 provide(TIP_GRADES, CLASSIC_GRADES) */
 export const CLASSIC_GRADES = {
   tiers: ['凡', { key: '黄', color: 'oklch(0.72 0.05 92)' }, '玄', '地', '天', '圣', '仙', { key: '神', fx: 'glow' }],
   subs: ['下', '中', '上', { key: '极', fx: 'peak' }],
@@ -84,9 +42,6 @@ export const CLASSIC_GRADES = {
 const SEP = /[·・.\-/\s]+/
 const r3 = (x) => Math.round(x * 1000) / 1000
 
-/* 色带（OKLCH 的 L C H），从低到高：灰 → 绿 → 青 → 蓝 → 靛 → 紫 ‖ 金 → 琥珀 → 橙 → 赤 → 红
-   每档色相拉开 20~30°，配合明度起伏，相邻两阶一眼能分开；紫与金之间直接跳，不经过粉红。
-   默认凡人境界刚好 15 阶，一阶落一档；阶数不同时按位置插值。 */
 const RAMP = [
   [0.70, 0.004, 90],   // 凡俗
   [0.76, 0.10, 148],   // 炼气
@@ -104,26 +59,22 @@ const RAMP = [
   [0.66, 0.19, 34],    // 大罗
   [0.60, 0.21, 25],    // 道祖
 ]
-/** 第 i 阶（共 n 阶）的自动底色 */
+
 export function autoTierColor(i, n) {
   const x = n > 1 ? (i / (n - 1)) * (RAMP.length - 1) : 0
   const k = Math.min(Math.floor(x), RAMP.length - 2), f = x - k
   const [a, b] = [RAMP[k], RAMP[k + 1]]
   let L, C, H
-  if (Math.abs(b[2] - a[2]) > 180) [L, C, H] = f < 0.5 ? a : b       // 跨紫→金那一刀，不插值
+  if (Math.abs(b[2] - a[2]) > 180) [L, C, H] = f < 0.5 ? a : b
   else [L, C, H] = a.map((v, j) => v + (b[j] - v) * f)
   return `oklch(${r3(L)} ${r3(C)} ${Math.round(H)})`
 }
 
-/** 把任意写法的品级表规整成 { tiers[], byKey, aliases, total }。
-    patch 可以是新格式（含 tiers / subs，整体替换对应字段），也可以是上一版的 { 玄: { label, color, fx } }：
-    已有的阶按键覆盖，没有的阶追加到最高处。 */
 export function normalizeGrades(...layers) {
   let cfg = { ...DEFAULT_GRADES, tiers: [...DEFAULT_GRADES.tiers], aliases: { ...DEFAULT_GRADES.aliases } }
   for (const L of layers) {
     if (!L) continue
     if (Array.isArray(L.tiers) || Array.isArray(L.subs) || 'tierSuffix' in L || 'subSuffix' in L) {
-      // 换整套阶表时别名也跟着换，免得旧别名指向不存在的阶
       cfg = { ...cfg, ...L, aliases: { ...(L.tiers ? {} : cfg.aliases), ...(L.aliases || {}) } }
       if (L.tiers) cfg.tiers = [...L.tiers]
     } else {
@@ -156,12 +107,10 @@ export function normalizeGrades(...layers) {
 function findSub(tier, s) {
   if (s == null || s === '') return -1
   if (typeof s === 'string' && /^\d+$/.test(s)) s = Number(s)
-  if (typeof s === 'number') return s >= 1 && s <= tier.subs.length ? s - 1 : -1   // 数字：第几等，从 1 数
+  if (typeof s === 'number') return s >= 1 && s <= tier.subs.length ? s - 1 : -1
   return tier.subs.findIndex((x) => x.key === s || x.label === s)
 }
 
-/** 解析品级：'玄' | '玄·上' | '玄上' | '玄阶上品' | { tier: '玄', sub: 3 或 '上' }
-    返回 { key, tier, sub(0 起，-1 为未指定), subCount, label, color, fx, rank }；认不出返回 null */
 export function resolveGrade(g, table = normalizeGrades()) {
   if (g == null || g === '') return null
   const T = table.byKey ? table : normalizeGrades(table)
@@ -176,7 +125,7 @@ export function resolveGrade(g, table = normalizeGrades()) {
     else {
       for (const k of [...T.byKey.keys(), ...Object.keys(T.aliases)].sort((a, b) => b.length - a.length)) {
         if (!s.startsWith(k)) continue
-        const t = tierOf(k); if (!t) continue   // 别名指向的阶可能已被自定义表替换掉
+        const t = tierOf(k); if (!t) continue
         let rest = s.slice(k.length)
         if (t.label.startsWith(k) && rest.startsWith(t.label.slice(k.length))) rest = rest.slice(t.label.length - k.length)
         const j = findSub(t, rest)
@@ -189,19 +138,33 @@ export function resolveGrade(g, table = normalizeGrades()) {
   return {
     key: tier.key, tier, sub, subCount: m,
     label: tier.label + (sx ? sx.label : ''), tierLabel: tier.label, subLabel: sx ? sx.label : '',
-    color: tier.color,                         // 颜色只表示大阶；小等不靠颜色区分
-    stage: sub < 0 || m < 2 ? -1 : sub === m - 1 ? 3 : Math.floor((sub / (m - 1)) * 3),  // 字章形制 0~3
+    color: tier.color,
+    stage: sub < 0 || m < 2 ? -1 : sub === m - 1 ? 3 : Math.floor((sub / (m - 1)) * 3),
     fx: [tier.fx, sx?.fx].filter(Boolean).map((f) => 'fx-' + f).join(' '),
-    rank: tier.offset + Math.max(sub, 0),     // 跨阶可比：玄·极 < 地·下
+    rank: tier.offset + Math.max(sub, 0),
   }
 }
 
-/** 排序用：越大越高；认不出返回 -1。例：items.sort((a, b) => gradeRank(b.grade) - gradeRank(a.grade)) */
 export function gradeRank(g, table) {
   return resolveGrade(g, table)?.rank ?? -1
 }
 
 export const DEFAULT_KINDS = {
+  人物: { glyph: '人', label: '人物' },
+  地点: { glyph: '地', label: '地点' },
+  宗门: { glyph: '宗', label: '宗门' },
+  组织: { glyph: '组', label: '组织' },
+  势力: { glyph: '势', label: '势力' },
+  物品: { glyph: '物', label: '物品' },
+  器物: { glyph: '器', label: '器物' },
+  文献: { glyph: '文', label: '文献' },
+  载具: { glyph: '载', label: '载具' },
+  道具: { glyph: '具', label: '道具' },
+  技能: { glyph: '技', label: '技能' },
+  秘术: { glyph: '术', label: '秘术' },
+  建筑: { glyph: '筑', label: '建筑' },
+  区域: { glyph: '域', label: '区域' },
+  线索: { glyph: '线', label: '线索' },
   丹药: { glyph: '丹', label: '丹药', quoteLabel: '丹方' },
   法宝: { glyph: '宝', label: '法宝', quoteLabel: '铭文' },
   剑:   { glyph: '剑', label: '飞剑', quoteLabel: '剑铭' },
@@ -211,6 +174,32 @@ export const DEFAULT_KINDS = {
   灵兽: { glyph: '兽', label: '灵兽', quoteLabel: '志异' },
   材料: { glyph: '材', label: '天材地宝', quoteLabel: '记载' },
   货币: { glyph: '币', label: '货币' },
+}
+
+const FALLBACK_ITEM_GRADE_RE = /^凡(?:品|俗)?(?:[·・.\s]*(?:下|中|上|极)品?)?$/u
+const NON_ITEM_GRADE_KINDS = new Set(['人物', '地点', '宗门', '组织', '势力', '货币', '建筑', '区域'])
+function isSuppressedGrade(gradeRaw, kind) {
+  const s = gradeRaw == null ? '' : String(gradeRaw).trim()
+  if (!s) return true
+  if (typeof kind === 'string' && NON_ITEM_GRADE_KINDS.has(kind.trim()) && FALLBACK_ITEM_GRADE_RE.test(s)) return true
+  return false
+}
+
+function resolveTone(kind) {
+  if (!kind) return 'misc'
+  const k = String(kind).trim()
+  if (k === '人物') return 'person'
+  if (['法宝', '剑', '丹药', '符箓', '灵兽', '材料', '物品', '装备', '器物', '道具'].includes(k)) return 'artifact'
+  if (['功法', '阵法', '秘术', '技能', '术法', '心法'].includes(k)) return 'art'
+  if (['地点', '宗门', '势力', '组织', '区域', '门派'].includes(k)) return 'place'
+  return 'misc'
+}
+
+function meaningfulGradeColor(g) {
+  if (!g || !g.color) return ''
+  if (g.key === '凡' || g.key === '凡品') return ''
+  if (String(g.color).trim().toLowerCase() === '#a9a59b') return ''
+  return g.color
 }
 </script>
 
@@ -228,13 +217,20 @@ const props = defineProps({
 const slots = useSlots()
 
 const open = ref(false)
-const tipId=useId()
-const prepared=ref(false)
-let generation=0
-let pinned=false
+const mode = ref<'info' | 'image'>('info')
+const tipId = useId()
+const prepared = ref(false)
+let generation = 0
+let pinned = false
+let leaveTimer = null
+let rafId = 0
+let lastTriggerClickAt = 0
+const DOUBLE_CLICK_MS = 320
+
 const flip = ref(false)
 const root = ref(null)
 const pop = ref(null)
+const popPos = ref({})
 const unfurl = ref({})
 const replay = ref(0)
 
@@ -243,7 +239,7 @@ const gInj = inject(TIP_GRADES, null)
 const kInj = inject(TIP_KINDS, null)
 const gradeMap = computed(() => normalizeGrades(gInj, props.grades))
 const kindMap = computed(() => ({ ...DEFAULT_KINDS, ...(kInj || {}), ...(props.kinds || {}) }))
-const gradeOf = (g) => g ? resolveGrade(g, gradeMap.value) : null
+const gradeOf = (g) => (g ? resolveGrade(g, gradeMap.value) : null)
 const kindOf = (k) => (k ? kindMap.value[k] || { label: k } : null)
 
 /* ---------- 内容统一成物品结构 ---------- */
@@ -252,15 +248,27 @@ const item = computed(() => {
   if (typeof c === 'string' || Array.isArray(c)) return { desc: c }
   return c || {}
 })
-const itemGrade = computed(() => gradeOf(item.value.grade))
-const trigGrade = computed(() => gradeOf(props.grade || item.value.grade))
+const itemImage = computed(() => (typeof item.value.image === 'string' ? item.value.image.trim() : ''))
+const hasImage = computed(() => itemImage.value.length > 0)
+watch(hasImage, (ok) => { if (!ok && mode.value === 'image') mode.value = 'info' })
 
-/* 人物预览：图鉴人物卡搬进气泡 —— 字牌作像，只用墨色，不上品级色（显色太多伤美观） */
+const effectiveGradeRaw = computed(() => (isSuppressedGrade(item.value.grade, item.value.kind) ? '' : item.value.grade))
+const itemGrade = computed(() => gradeOf(effectiveGradeRaw.value))
+const trigGrade = computed(() => gradeOf(props.grade || effectiveGradeRaw.value))
+const VALID_TONES = new Set(['person', 'artifact', 'art', 'place', 'misc'])
+const entityTone = computed(() => {
+  const explicit = item.value.tone
+  if (typeof explicit === 'string' && VALID_TONES.has(explicit)) return explicit
+  return resolveTone(item.value.kind)
+})
+const trigColor = computed(() => meaningfulGradeColor(trigGrade.value))
+const cardGradeColor = computed(() => meaningfulGradeColor(itemGrade.value))
+
 const person = computed(() => {
   const it = item.value
-  if (it.kind !== '人物' || !it.name) return null
+  if ((it.kind !== '人物' && entityTone.value !== 'person') || !it.name) return null
   const g = itemGrade.value
-  return { glyph: String(it.name).trim().charAt(0) || '人', color: '', stage: g?.stage ?? -1 }
+  return { glyph: String(it.name).trim().charAt(0) || '人', stage: g?.stage ?? -1 }
 })
 
 /* {文字|品级} / {文字|#色} → 片段 */
@@ -271,7 +279,8 @@ function segs(src) {
   const out = []; let last = 0; const s = String(src)
   for (const m of s.matchAll(MARK)) {
     if (m.index > last) out.push({ t: s.slice(last, m.index) })
-    out.push(gradeOf(m[2]) ? { t: m[1], grade: m[2] } : { t: m[1], color: m[2] })
+    const g = gradeOf(m[2])
+    out.push(g ? { t: m[1], grade: m[2] } : { t: m[1], color: m[2] })
     last = m.index + m[0].length
   }
   if (last < s.length) out.push({ t: s.slice(last) })
@@ -300,7 +309,17 @@ function tokenize(list, ctr) {
   return out
 }
 
-/* 属性值三种：文字 / { level, max } 点阵 / { value, max } 细线刻度 */
+const Toks = (p) => p.list.map((k) => {
+  if (k.sp) return k.t
+  const hasTok = !!k.color && !k.color.startsWith('var(')
+  return h('span', {
+    class: ['tip-rise', k.cls, hasTok ? 'has-tok-color' : ''],
+    style: hasTok
+      ? { '--i': k.i, '--_tok': k.color }
+      : { '--i': k.i, color: k.color },
+  }, k.t)
+})
+
 function statVal(v, ctr) {
   if (v && typeof v === 'object' && !Array.isArray(v)) {
     if ('level' in v) return { type: 'level', level: v.level, max: v.max || 9, i: ctr.n++ }
@@ -310,7 +329,6 @@ function statVal(v, ctr) {
   return { type: 'text', toks: tokenize(segs(v), ctr) }
 }
 
-/* 占位值不显示：没记下来的字段（未记录/未知/不详/暂无/待补/略/同上）不进气泡，免得一屏全是空行 */
 const PLACEHOLDER = /^(未记录|未知|不详|暂无|待补|略|同上)/
 function isPlaceholder(v) {
   if (v == null) return true
@@ -321,20 +339,32 @@ function isPlaceholder(v) {
 
 const view = computed(() => {
   const it = item.value, ctr = { n: 0 }, g = itemGrade.value, k = kindOf(it.kind)
-  // meta：大阶、类别偏暗，小等用正文墨色点出来
-  const metaSegs = [g && { t: g.tierLabel }, g?.subLabel && { t: g.subLabel, color: 'var(--_ink)' },
-    k && { t: (g ? ' · ' : '') + k.label }].filter(Boolean)
+  const rawG = effectiveGradeRaw.value ? String(effectiveGradeRaw.value).trim() : ''
+  const subtitle = typeof it.subtitle === 'string' ? it.subtitle.trim() : ''
+  const metaSegs = []
+  if (g) {
+    metaSegs.push({ t: g.tierLabel })
+    if (g.subLabel) metaSegs.push({ t: g.subLabel, color: 'var(--_ink)' })
+  } else if (rawG) {
+    metaSegs.push({ t: rawG })
+  }
+  if (subtitle && subtitle !== k?.label) metaSegs.push({ t: (metaSegs.length ? ' · ' : '') + subtitle })
+  if (k?.label && k.label !== subtitle) metaSegs.push({ t: (metaSegs.length ? ' · ' : '') + k.label })
   const stats = (Array.isArray(it.stats) ? it.stats : Object.entries(it.stats || {}))
     .filter(([, v]) => !isPlaceholder(typeof v === 'object' ? v.label ?? v.value : v))
+  const glyphChar = (typeof it.glyph === 'string' && it.glyph.trim() ? it.glyph.trim().slice(0, 1) : '') || k?.glyph
+  const qLabel = (typeof it.quoteLabel === 'string' && it.quoteLabel.trim()) || k?.quoteLabel || ''
   return {
-    glyph: k?.glyph ? { t: k.glyph, i: ctr.n++, stage: g?.stage ?? -1 } : null,
+    glyph: glyphChar ? { t: glyphChar, i: ctr.n++, stage: g?.stage ?? -1 } : null,
     subs: g && g.sub >= 0 && g.subCount > 1 ? { n: g.subCount, on: g.sub + 1, i: ctr.n } : null,
-    name: it.name ? tokenize([{ t: it.name }], ctr) : null,
-    meta: metaSegs.length ? tokenize(metaSegs, ctr) : null,
+    name: it.name ? String(it.name) : '',
+    nameToks: it.name ? tokenize([{ t: String(it.name) }], ctr) : null,
+    meta: metaSegs.map((s) => s.t).join(''),
+    metaToks: metaSegs.length ? tokenize(metaSegs, ctr) : null,
     desc: tokenize(segs(it.desc), ctr),
-    tags: (it.tags || []).map((t) => ({ t, i: ctr.n++ })),
-    stats: stats.map(([key, v]) => ({ key: tokenize([{ t: key }], ctr), val: statVal(v, ctr) })),
-    quote: it.quote ? { label: k?.quoteLabel || '', toks: tokenize(segs(it.quote), ctr) } : null,
+    tags: (it.tags || []).filter(Boolean).map((t) => ({ t, i: ctr.n++ })),
+    stats: stats.map(([key, v]) => ({ key: tokenize([{ t: String(key) }], ctr), val: statVal(v, ctr) })),
+    quote: it.quote ? { label: qLabel, toks: tokenize(segs(it.quote), ctr) } : null,
     note: it.note ? tokenize(segs(it.note), ctr) : null,
   }
 })
@@ -345,332 +375,617 @@ const plain = computed(() => {
     .filter(([, v]) => !isPlaceholder(typeof v === 'object' ? v.label ?? v.value : v))
   const sv = (v) => (v && typeof v === 'object' && !Array.isArray(v)
     ? ('level' in v ? `${v.level}/${v.max || 9}` : `${v.label ?? v.value}/${v.max || 100}`) : plainOf(v))
-  return [it.name, itemGrade.value?.label, kindOf(it.kind)?.label, plainOf(it.desc), (it.tags || []).join('、'),
+  return [view.value.name, view.value.meta, plainOf(it.desc), view.value.tags.map((t) => t.t).join('、'),
     ...stats.map(([k, v]) => k + ' ' + sv(v)), plainOf(it.quote), plainOf(it.note)].filter(Boolean).join('，')
 })
 
-/* 一串字：空格原样，其余逐字浮起 */
-const Toks = (p) => p.list.map((k) => (k.sp ? k.t
-  : h('span', { class: ['tip-rise', k.cls], style: { '--i': k.i, color: k.color } }, k.t)))
-
-/* ---------- 定位与开合（v62 修法：滚动容器夹取 + --sx 位移） ---------- */
-function place() {
-  const r = root.value.getBoundingClientRect()
-  const hgt = pop.value.offsetHeight + 14
-  flip.value = props.side === 'bottom' || (props.side === 'auto' && r.top < hgt)
-  /* 纵向夹取：滚动容器上缘比视口更近时按容器算，上头放不下就翻到下面（往下顶可滚动看见，往上顶必被裁） */
-  if (!flip.value && props.side === 'auto') {
-    for (let e = root.value.parentElement; e && e !== document.body; e = e.parentElement) {
-      const s = getComputedStyle(e)
-      if (s.overflowY !== 'visible') {
-        if (r.top - (e.getBoundingClientRect().top + 8) < hgt) flip.value = true
-        break
-      }
-    }
-  }
-  const w = pop.value.offsetWidth, m = 8, vw = document.documentElement.clientWidth
-  let lo = m, hi = vw - m
-  for (let e = root.value.parentElement; e && e !== document.body; e = e.parentElement) {
-    const s = getComputedStyle(e)
-    if (s.overflowX !== 'visible') { const cr = e.getBoundingClientRect(); lo = Math.max(lo, cr.left + m); hi = Math.min(hi, cr.right - m); break }
-  }
-  if (hi - lo < w) { const c = (lo + hi) / 2; lo = c - w / 2; hi = c + w / 2 }
-  pop.value.style.setProperty('--sx', '0px')
-  const base = pop.value.getBoundingClientRect().left
-  const anchor = r.left + r.width / 2
-  const cx = Math.min(Math.max(anchor, lo + w / 2), hi - w / 2)
-  pop.value.style.setProperty('--sx', (cx - w / 2 - base) + 'px')
-  const ax = anchor - cx + w / 2, half = Math.min(r.width, w) / 2
-  unfurl.value = { '--cl': Math.max(0, ax - half) + 'px', '--cr': Math.max(0, w - ax - half) + 'px' }
+/* ---------- Viewport-fixed 定位与可打断状态机 ---------- */
+function clearLeave() {
+  if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null }
 }
-async function show() {
-  if (open.value) return
-  const token=++generation
-  // A long chapter can contain hundreds of references to the same person.
-  // Build the actual card only on first interaction, never while scanning prose.
-  if (!prepared.value) { prepared.value=true; await nextTick() }
-  if (token!==generation || !pop.value || !root.value) return
+
+function place() {
+  if (!root.value || !pop.value) return
+  const r = root.value.getBoundingClientRect()
+  const w = pop.value.offsetWidth
+  const h = pop.value.offsetHeight
+  const vw = document.documentElement.clientWidth
+  const vh = document.documentElement.clientHeight
+  const m = 12
+  const gap = 8
+
+  flip.value = props.side === 'bottom' || (props.side === 'auto' && r.top < h + gap + m && (vh - r.bottom) > r.top)
+
+  const anchor = r.left + r.width / 2
+  const x = Math.min(Math.max(anchor - w / 2, m), Math.max(m, vw - w - m))
+  const y = flip.value ? Math.min(vh - h - m, r.bottom + gap) : Math.max(m, r.top - h - gap)
+  const ax = anchor - x
+  const half = Math.min(r.width, w) / 2
+
+  popPos.value = {
+    '--tx': Math.round(x) + 'px',
+    '--ty': Math.round(y) + 'px',
+  }
+  unfurl.value = {
+    '--cl': Math.max(0, ax - half) + 'px',
+    '--cr': Math.max(0, w - ax - half) + 'px',
+  }
+}
+
+async function show(targetMode: 'info' | 'image' = 'info') {
+  clearLeave()
+  if (activeTooltipHide && activeTooltipHide !== hide) activeTooltipHide()
+  activeTooltipHide = hide
+  const nextMode: 'info' | 'image' = targetMode === 'image' && hasImage.value ? 'image' : 'info'
+  if (open.value) {
+    if (mode.value !== nextMode) setMode(nextMode)
+    return
+  }
+  mode.value = nextMode
+  const token = ++generation
+  if (!prepared.value) {
+    prepared.value = true
+    await nextTick()
+  }
+  if (token !== generation || !pop.value || !root.value) return
   place()
   await nextTick()
-  if (token!==generation || !pop.value) return
+  if (token !== generation || !pop.value || !root.value) return
   void pop.value.offsetWidth
   open.value = true
 }
-function hide() { generation++; pinned=false; open.value = false }
-function onTriggerClick(e) {
-  // Hover may have previewed the card before click. Pin it on that first
-  // click; a second click, Escape or tapping outside dismisses it.
-  if (e.pointerType==='mouse' && !pinned) { pinned=true; void show(); return }
-  toggle()
-}
-function toggle() { open.value ? hide() : show() }
 
-watch(() => props.content, async () => {
-  if (!open.value) return
-  replay.value++
-  await nextTick(); if (open.value && pop.value && root.value) place()
-}, { deep: true })
+function hide() {
+  clearLeave()
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
+  generation++
+  pinned = false
+  open.value = false
+  if (activeTooltipHide === hide) activeTooltipHide = null
+}
+
+function setMode(next: 'info' | 'image') {
+  if (next === 'image' && !hasImage.value) return
+  pinned = true
+  mode.value = next
+  nextTick(() => { if (open.value) place() })
+}
+
+function onTriggerClick() {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const isDouble = now - lastTriggerClickAt <= DOUBLE_CLICK_MS
+  lastTriggerClickAt = now
+
+  if (!open.value || !pinned) {
+    pinned = true
+    void show('info')
+    return
+  }
+  if (isDouble && hasImage.value && mode.value === 'info') {
+    setMode('image')
+    return
+  }
+  lastTriggerClickAt = 0
+  hide()
+}
+
+function onCardClick() {
+  if (!hasImage.value) return
+  const sel = typeof window !== 'undefined' ? window.getSelection?.()?.toString().trim() : ''
+  if (sel) return
+  setMode(mode.value === 'info' ? 'image' : 'info')
+}
+
+function onImageLoad() {
+  if (open.value && mode.value === 'image') place()
+}
+
+function toggle() { open.value ? hide() : void show('info') }
+
+function scheduleLeave() {
+  clearLeave()
+  if (pinned) return
+  leaveTimer = setTimeout(() => {
+    leaveTimer = null
+    if (!pinned) hide()
+  }, 75)
+}
 
 const mouse = (fn) => (e) => { if (e.pointerType === 'mouse') fn() }
-const onEnter = mouse(show)
-const onLeave = mouse(()=>{ if (!pinned) hide() })
-function onDoc(e) { if (open.value && !root.value.contains(e.target)) hide() }
+const onEnter = mouse(() => void show('info'))
+const onLeave = mouse(scheduleLeave)
+const onPopEnter = mouse(clearLeave)
+const onPopLeave = mouse(scheduleLeave)
+
+function onDoc(e) {
+  if (!open.value) return
+  const t = e.target
+  if (root.value?.contains(t) || pop.value?.contains(t)) return
+  hide()
+}
 function onKey(e) { if (e.key === 'Escape') hide() }
 function onTrigKey(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle() } }
 
-watch(open,(visible,_,cleanup)=>{
+function onScrollOrResize() {
+  if (!open.value || rafId) return
+  rafId = requestAnimationFrame(() => {
+    rafId = 0
+    if (!open.value || !root.value) return
+    const r = root.value.getBoundingClientRect()
+    const vh = document.documentElement.clientHeight
+    if (r.bottom < 0 || r.top > vh) { hide(); return }
+    place()
+  })
+}
+
+watch(
+  () => [plain.value, itemImage.value, effectiveGradeRaw.value, item.value.kind],
+  () => {
+    if (!open.value) return
+    replay.value++
+    nextTick(() => { if (open.value && pop.value && root.value) place() })
+  },
+)
+
+watch(open, (visible, _, cleanup) => {
   if (!visible) return
   document.addEventListener('pointerdown', onDoc)
   document.addEventListener('keydown', onKey)
-  cleanup(()=>{
+  window.addEventListener('scroll', onScrollOrResize, { passive: true, capture: true })
+  window.addEventListener('resize', onScrollOrResize, { passive: true })
+  cleanup(() => {
     document.removeEventListener('pointerdown', onDoc)
     document.removeEventListener('keydown', onKey)
+    window.removeEventListener('scroll', onScrollOrResize, { capture: true })
+    window.removeEventListener('resize', onScrollOrResize)
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
   })
 })
-onBeforeUnmount(()=>{ generation++ })
+
+onBeforeUnmount(() => {
+  clearLeave()
+  generation++
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
+  if (activeTooltipHide === hide) activeTooltipHide = null
+})
 
 defineExpose({ show, hide, toggle })
 </script>
 
 <template>
-  <span ref="root" class="tip" :class="{ 'is-open': open }"
-    :style="trigGrade ? { '--_trig': trigGrade.color } : null"
-    @pointerenter="onEnter" @pointerleave="onLeave" @focusout="hide">
+  <span ref="root" class="tip" :class="{ 'is-open': open }" :data-tone="entityTone"
+    :style="trigColor ? { '--_raw-trig': trigColor } : null"
+    @pointerenter="onEnter" @pointerleave="onLeave">
     <span class="tip-trigger" role="button" tabindex="0" :aria-expanded="open" :aria-describedby="open ? tipId : undefined"
       @click.stop="onTriggerClick" @keydown="onTrigKey"><slot /></span>
-    <span v-if="prepared" :id="tipId" ref="pop" class="tip-pop" :class="flip ? 'is-bottom' : 'is-top'"
-      :style="{ ...unfurl, '--_g': itemGrade?.color }" role="tooltip"
-      :aria-label="slots.content ? null : plain" :aria-hidden="!open">
-      <span class="tip-face" :key="replay" :aria-hidden="slots.content ? null : 'true'">
-        <slot name="content" :open="open" :grades="gradeMap" :kinds="kindMap">
+    <Teleport to="body">
+      <div v-if="prepared" :id="tipId" ref="pop" class="tip-pop"
+        :class="[flip ? 'is-bottom' : 'is-top', { 'is-open': open, 'is-image': mode === 'image' && hasImage }]"
+        :data-tone="entityTone"
+        :style="{ ...popPos, ...unfurl, ...(cardGradeColor ? { '--_raw-g': cardGradeColor } : {}) }"
+        role="tooltip"
+        :aria-label="slots.content ? null : plain"
+        :aria-hidden="!open"
+        @pointerenter="onPopEnter"
+        @pointerleave="onPopLeave">
+        <div class="tip-face" :key="replay" :class="{ 'is-flippable': hasImage }" :aria-hidden="slots.content ? null : 'true'" @click.stop="onCardClick">
+          <div v-if="slots.content" class="tip-body">
+            <slot name="content" :open="open" :grades="gradeMap" :kinds="kindMap" />
+          </div>
 
-          <span v-if="person" class="tip-person" :style="person.color ? { '--_pc': person.color } : null" aria-hidden="true">
-            <span class="tip-avatar" :data-stage="person.stage">{{ person.glyph }}</span>
-          </span>
+          <div v-else-if="mode === 'image' && hasImage" class="tip-photo-stage">
+            <img :src="itemImage" :alt="view.name" class="tip-photo" @load="onImageLoad" />
+            <div class="tip-photo-caption">
+              <span v-if="view.name" class="tip-photo-name">{{ view.name }}</span>
+              <span v-if="view.meta" class="tip-photo-meta">{{ view.meta }}</span>
+            </div>
+          </div>
 
-          <span v-if="view.name || view.glyph" class="tip-head">
-            <span class="tip-title">
-              <span v-if="view.glyph" class="tip-glyph tip-rise" :data-stage="view.glyph.stage" :style="{ '--i': view.glyph.i }">{{ view.glyph.t }}</span>
-              <span v-if="view.name" class="tip-name"><Toks :list="view.name" /></span>
-            </span>
-          </span>
+          <div v-else class="tip-info">
+            <div v-if="person || hasImage" class="tip-person" aria-hidden="true">
+              <img v-if="hasImage" :src="itemImage" alt="" class="tip-thumb" />
+              <span v-else class="tip-avatar" :data-stage="person.stage">{{ person.glyph }}</span>
+            </div>
 
-          <span v-if="view.desc.length" class="tip-desc"><Toks :list="view.desc" /></span>
+            <div v-if="view.nameToks || (!person && view.glyph)" class="tip-head">
+              <span v-if="!person && view.glyph" class="tip-glyph tip-rise" :data-stage="view.glyph.stage" :style="{ '--i': view.glyph.i }" aria-hidden="true">{{ view.glyph.t }}</span>
+              <span v-if="view.nameToks" class="tip-name"><Toks :list="view.nameToks" /></span>
+            </div>
 
-          <span v-if="view.tags.length || view.meta" class="tip-tags">
-            <span v-for="tg in view.tags" :key="tg.t" class="tip-tag tip-rise" :style="{ '--i': tg.i }">{{ tg.t }}</span>
-            <span v-if="view.meta" class="tip-meta">
-              <span v-if="view.subs" class="tip-subs" :class="{ dense: view.subs.n > 5 }" :style="{ '--i': view.subs.i }">
-                <span v-for="d in view.subs.n" :key="d" :class="{ on: d <= view.subs.on }" :style="{ '--d': d }" />
+            <p v-if="view.desc.length" class="tip-desc"><Toks :list="view.desc" /></p>
+
+            <div v-if="view.tags.length || view.metaToks || view.subs" class="tip-tags">
+              <span v-for="tg in view.tags" :key="tg.t" class="tip-tag tip-rise" :style="{ '--i': tg.i }">{{ tg.t }}</span>
+              <span v-if="view.metaToks || view.subs" class="tip-meta">
+                <span v-if="view.subs" class="tip-subs" :class="{ dense: view.subs.n > 5 }" :style="{ '--i': view.subs.i }">
+                  <span v-for="d in view.subs.n" :key="d" :class="{ on: d <= view.subs.on }" :style="{ '--d': d }" />
+                </span>
+                <span v-if="view.metaToks"><Toks :list="view.metaToks" /></span>
               </span>
-              <span><Toks :list="view.meta" /></span>
-            </span>
-          </span>
+            </div>
 
-          <span v-if="view.stats.length" class="tip-stats">
-            <template v-for="(s, r) in view.stats" :key="r">
-              <span class="tip-k"><Toks :list="s.key" /></span>
-              <span v-if="s.val.type === 'text'" class="tip-v"><Toks :list="s.val.toks" /></span>
-              <span v-else-if="s.val.type === 'level'" class="tip-v tip-level" :style="{ '--i': s.val.i }"
-                :aria-label="`${s.val.level}/${s.val.max}`">
-                <span v-for="d in s.val.max" :key="d" class="tip-dot" :class="{ on: d <= s.val.level }"
-                  :style="{ '--d': d }" />
-              </span>
-              <span v-else class="tip-v tip-meter">
-                <span class="tip-track" :style="{ '--p': s.val.value / s.val.max, '--i': s.val.i }" />
-                <span class="tip-num"><Toks :list="s.val.text" /></span>
-              </span>
-            </template>
-          </span>
+            <div v-if="view.stats.length" class="tip-stats">
+              <template v-for="(s, r) in view.stats" :key="r">
+                <span class="tip-k"><Toks :list="s.key" /></span>
+                <span v-if="s.val.type === 'text'" class="tip-v"><Toks :list="s.val.toks" /></span>
+                <span v-else-if="s.val.type === 'level'" class="tip-v tip-level" :style="{ '--i': s.val.i }" :aria-label="`${s.val.level}/${s.val.max}`">
+                  <span v-for="d in s.val.max" :key="d" class="tip-dot" :class="{ on: d <= s.val.level }" :style="{ '--d': d }" />
+                </span>
+                <span v-else class="tip-v tip-meter">
+                  <span class="tip-track" :style="{ '--p': s.val.value / s.val.max, '--i': s.val.i }" />
+                  <span class="tip-num"><Toks :list="s.val.text" /></span>
+                </span>
+              </template>
+            </div>
 
-          <span v-if="view.quote" class="tip-quote">
-            <span v-if="view.quote.label" class="tip-qlabel">{{ view.quote.label }}</span>
-            <span class="tip-qtext"><Toks :list="view.quote.toks" /></span>
-          </span>
+            <div v-if="view.quote" class="tip-quote">
+              <span v-if="view.quote.label" class="tip-qlabel">{{ view.quote.label }}</span>
+              <span class="tip-qtext"><Toks :list="view.quote.toks" /></span>
+            </div>
 
-          <span v-if="view.note" class="tip-note"><Toks :list="view.note" /></span>
-        </slot>
-      </span>
-    </span>
+            <p v-if="view.note" class="tip-note"><Toks :list="view.note" /></p>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </span>
 </template>
 
 <style scoped>
 @layer components {
 
+/* ---------- 语义墨色映射（触发词与浮卡共用） ---------- */
+.tip[data-tone="person"], .tip-pop[data-tone="person"] { --_tone: var(--zz-ent-person, #A94824); }
+.tip[data-tone="artifact"], .tip-pop[data-tone="artifact"] { --_tone: var(--zz-ent-artifact, #1F6E5D); }
+.tip[data-tone="art"], .tip-pop[data-tone="art"] { --_tone: var(--zz-ent-art, #3B5482); }
+.tip[data-tone="place"], .tip-pop[data-tone="place"] { --_tone: var(--zz-ent-place, #7D5726); }
+.tip[data-tone="misc"], .tip-pop[data-tone="misc"] { --_tone: var(--zz-ent-misc, #784866); }
+
 .tip {
-  /* 外部覆盖 --tip-*，内部只用 --_* */
-  --_accent: var(--tip-accent, var(--accent, #c9a86a));
-  --_bg: var(--tip-bg, var(--surface, #131f19));
-  --_ink: var(--tip-ink, var(--ink, #f2ead8));
-  --_radius: var(--tip-radius, 10px);
-  --_stagger: var(--tip-stagger, 16ms);
-  --_width: var(--tip-width, 252px);
-  --_serif: var(--tip-serif, "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", serif);
-  --_dim: color-mix(in srgb, var(--_ink) 50%, transparent);
-  --_faint: color-mix(in srgb, var(--_ink) 12%, transparent);
-  position: relative; display: inline;
+  --_trig-ink: color-mix(in srgb, var(--_raw-trig, var(--_tone)) 78%, #141210);
+  position: relative;
+  display: inline;
+}
+:global(:root[data-theme=night]) .tip,
+:global(:root[data-skin=night]) .tip {
+  --_trig-ink: color-mix(in srgb, var(--_raw-trig, var(--_tone)) 88%, #FFFFFF);
 }
 
-/* 触发词 */
+/* ---------- 触发词 ---------- */
 .tip-trigger {
-  color: var(--_trig, var(--_accent)); cursor: help; -webkit-tap-highlight-color: transparent;
-  text-decoration: underline dotted color-mix(in srgb, currentColor 55%, transparent);
-  text-underline-offset: 4px; text-decoration-thickness: 1px;
-  transition: text-decoration-color .3s;
+  color: var(--_trig-ink);
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 2px;
+  margin: 0 -2px;
+  -webkit-tap-highlight-color: transparent;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 48%, transparent);
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+  transition: background-color 120ms ease, text-decoration-color 120ms ease;
 }
-.is-open .tip-trigger { text-decoration-color: currentColor; text-decoration-style: solid; }
-.tip-trigger:focus-visible { outline: 1px solid currentColor; outline-offset: 3px; border-radius: 3px; }
+@media (hover: hover) {
+  .tip-trigger:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    text-decoration-style: solid;
+    text-decoration-color: color-mix(in srgb, currentColor 82%, transparent);
+  }
+}
+.tip.is-open .tip-trigger {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  text-decoration-style: solid;
+  text-decoration-color: color-mix(in srgb, currentColor 82%, transparent);
+}
+.tip-trigger:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, currentColor 75%, transparent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 
-/* 定位与投影（v62 修法：left:0 + --sx 位移，不用 left:50%） */
+/* ---------- 浮卡容器：纯整数 left/top 定位，绝不模糊文字 ---------- */
 .tip-pop {
-  --_gc: var(--_g, var(--_ink));
-  position: absolute; left: 0; z-index: 50;
-  box-sizing: border-box; width: max-content; max-width: min(var(--_width), calc(100vw - 16px));
-  transform: translateX(var(--sx, 0px));
-  opacity: 0; translate: 0 var(--dy); visibility: hidden; pointer-events: none;
-  transition: opacity .18s var(--ease-out), translate .18s var(--ease-out), visibility 0s .18s;
+  --_bg: var(--zz-pop-bg, #FFFFFF);
+  --_border: var(--zz-pop-border, rgba(23, 23, 23, .13));
+  --_shadow: var(--zz-pop-shadow, 0 4px 14px rgba(23, 23, 23, .08), 0 20px 44px -10px rgba(23, 23, 23, .18));
+  --_ink: var(--zz-ink, #171717);
+  --_radius: var(--tip-radius, 12px);
+  --_stagger: var(--tip-stagger, 16ms);
+  --_serif: var(--tip-serif, "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", serif);
+  --_dim: color-mix(in srgb, var(--_ink) 54%, transparent);
+  --_faint: color-mix(in srgb, var(--_ink) 10%, transparent);
+  --_gc: color-mix(in srgb, var(--_raw-g, var(--_tone)) 78%, #141210);
+
+  position: fixed;
+  left: var(--tx, 0px);
+  top: var(--ty, 0px);
+  z-index: 260;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 24px));
+  font-family: var(--sans, system-ui, -apple-system, sans-serif);
+  opacity: 0;
+  translate: 0 var(--dy, 0px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 90ms ease-out, translate 90ms ease-out, visibility 0s 90ms;
 }
-.tip-pop.is-top { bottom: calc(100% + 8px); --dy: 3px; }
-.tip-pop.is-bottom { top: calc(100% + 8px); --dy: -3px; }
-.is-open .tip-pop {
-  opacity: 1; translate: 0; visibility: visible; pointer-events: auto;
-  transition: opacity .12s var(--ease-out), translate .18s var(--ease-out), visibility 0s;
+:global(:root[data-theme=night]) .tip-pop,
+:global(:root[data-skin=night]) .tip-pop {
+  --_gc: color-mix(in srgb, var(--_raw-g, var(--_tone)) 88%, #FFFFFF);
+}
+.tip-pop.is-top { --dy: 3px; }
+.tip-pop.is-bottom { --dy: -3px; }
+.tip-pop.is-open {
+  opacity: 1;
+  translate: none;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 120ms ease-out, translate 120ms ease-out, visibility 0s;
+}
+.tip-pop.is-image {
+  width: min(260px, calc(100vw - 24px));
 }
 
-/* 气泡面：极简纸面浮层，从词宽的一道线展开 */
+/* ---------- 单面卡片：展卷 clip-path 展开、整数定位零模糊、无多余按钮 ---------- */
 .tip-face {
-  display: block; padding: 10px 13px 10px; border-radius: var(--_radius);
-  background: var(--chat-lift, var(--zz-canvas, var(--_bg)));
-  border: 1px solid var(--chat-frame, var(--zz-line));
-  box-shadow: var(--zz-elev-card-hover);
-  color: var(--chat-ink, var(--_ink)); font-size: var(--t-sub); line-height: 1.65; letter-spacing: .01em;
-  white-space: normal; text-align: left; text-wrap: pretty;
-  transition: clip-path 180ms var(--ease-out);
-  text-indent: 0; /* 正文段首缩进不许继承进气泡，逐字跨度会被顶出 2em 空位 */
+  position: relative;
+  display: block;
+  border-radius: var(--_radius);
+  background: var(--_bg);
+  border: 1px solid var(--_border);
+  box-shadow: var(--_shadow);
+  color: var(--_ink);
+  font-size: 13px;
+  line-height: 1.68;
+  letter-spacing: .01em;
+  white-space: normal;
+  text-align: left;
+  text-wrap: pretty;
+  text-indent: 0;
+  overflow: hidden;
+  transition: clip-path 180ms var(--ease-out, cubic-bezier(0, 0, .2, 1));
 }
-.is-top .tip-face { clip-path: inset(calc(100% - 1px) var(--cr, 40%) 0 var(--cl, 40%) round 1px); }
-.is-bottom .tip-face { clip-path: inset(0 var(--cr, 40%) calc(100% - 1px) var(--cl, 40%) round 1px); }
-.is-open .tip-face {
+.tip-pop.is-top .tip-face { clip-path: inset(calc(100% - 1px) var(--cr, 40%) 0 var(--cl, 40%) round 1px); }
+.tip-pop.is-bottom .tip-face { clip-path: inset(0 var(--cr, 40%) calc(100% - 1px) var(--cl, 40%) round 1px); }
+.tip-pop.is-open .tip-face {
   clip-path: inset(0 0 0 0 round var(--_radius));
-  transition: clip-path 220ms var(--ease-out);
+  transition: clip-path 220ms var(--ease-out, cubic-bezier(0, 0, .2, 1));
 }
+.tip-face.is-flippable { cursor: pointer; }
 
-/* 人物预览像：图鉴人物卡的字牌，品级色勾边；最高等实心反白 */
-.tip-person { display: flex; justify-content: center; margin: 2px 0 8px; }
-.tip-avatar {
-  width: 46px; height: 46px; display: grid; place-items: center;
-  font: 500 25px/1 var(--_serif); letter-spacing: 0;
-  color: var(--_pc, var(--_ink));
+/* ---------- 资料态：复刻原本干净克制的书笺排版 ---------- */
+.tip-info {
+  padding: 12px 14px;
+}
+.tip-person {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 8px;
+}
+.tip-thumb {
+  width: 48px;
+  height: 48px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--_pc, var(--_ink)) 9%, transparent);
-  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_pc, var(--_ink)) 50%, transparent);
+  object-fit: cover;
+  box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .12);
+}
+.tip-avatar {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font: 500 24px/1 var(--_serif);
+  color: var(--_gc);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--_gc) 8%, transparent);
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_gc) 42%, transparent);
 }
 .tip-avatar[data-stage="2"] {
-  box-shadow: inset 0 0 0 1px var(--_pc, var(--_ink)), inset 0 0 0 3.5px color-mix(in srgb, var(--_pc, var(--_ink)) 45%, transparent);
+  box-shadow: inset 0 0 0 1px var(--_gc), inset 0 0 0 3px color-mix(in srgb, var(--_gc) 40%, transparent);
   background: none;
 }
-.tip-avatar[data-stage="3"] { background: var(--_pc, var(--_ink)); color: var(--_bg); font-weight: 700; box-shadow: none; }
+.tip-avatar[data-stage="3"] { background: var(--_gc); color: var(--_bg); font-weight: 700; box-shadow: none; }
 
-/* 抬头：字章 + 名字（宋体），只留名字，默认左对齐；品级·类别挪到中间区与标签同排 */
-.tip-head { display: flex; align-items: center; margin-bottom: 4px; }
-.tip-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.tip-glyph {
-  flex: none; width: 17px; height: 17px; display: grid; place-items: center;
-  font: 500 11px/1 var(--_serif); color: var(--_gc);
-  border-radius: 4px; box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_gc) 55%, transparent);
-  background: color-mix(in srgb, var(--_gc) 8%, transparent);
+.tip-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
 }
-.tip-name { font: 600 15px/1.3 var(--_serif); letter-spacing: .06em; white-space: nowrap; }
-.tip-meta { display: flex; align-items: center; margin-left: auto; font-size: var(--t-mini); color: var(--_dim); letter-spacing: .08em; white-space: nowrap; }
-
-/* 阶内第几等：不靠颜色，靠形
-   字章形制：0 细线淡框 → 1 实线框 → 2 双线框 → 3 实心反白（最高等）
-   刻痕：空心是未到，实心是已到，用正文墨色 */
+.tip-glyph {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  font: 500 11px/1 var(--_serif);
+  color: var(--_gc);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--_gc) 8%, transparent);
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_gc) 48%, transparent);
+}
 .tip-glyph[data-stage="0"] { box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_gc) 35%, transparent); background: none; }
 .tip-glyph[data-stage="1"] { box-shadow: inset 0 0 0 1px var(--_gc); background: none; }
 .tip-glyph[data-stage="2"] {
-  box-shadow: inset 0 0 0 1px var(--_gc), inset 0 0 0 2.5px transparent, inset 0 0 0 3px color-mix(in srgb, var(--_gc) 60%, transparent);
+  box-shadow: inset 0 0 0 1px var(--_gc), inset 0 0 0 2.5px transparent, inset 0 0 0 3px color-mix(in srgb, var(--_gc) 55%, transparent);
   background: none;
 }
-.tip-glyph[data-stage="3"] { box-shadow: none; background: var(--_gc); color: var(--_bg); font-weight: 700; }
+.tip-glyph[data-stage="3"] { background: var(--_gc); color: var(--_bg); font-weight: 700; box-shadow: none; }
 
-.tip-subs { display: flex; align-items: center; gap: 2.5px; margin-right: 7px; }
+.tip-name {
+  font: 600 15px/1.3 var(--_serif);
+  letter-spacing: .05em;
+  color: var(--_ink);
+  overflow-wrap: anywhere;
+}
+
+.tip-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.68;
+  color: color-mix(in srgb, var(--_ink) 88%, transparent);
+}
+
+.tip-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+}
+.tip-tag {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--_dim);
+  letter-spacing: .06em;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_ink) 22%, transparent);
+}
+.tip-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--_dim);
+  letter-spacing: .06em;
+  white-space: nowrap;
+}
+.tip-subs { display: flex; align-items: center; gap: 2px; }
 .tip-subs > span {
-  width: 2px; height: 9px; border-radius: 1px;
-  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_ink) 38%, transparent);
+  width: 2px;
+  height: 8px;
+  border-radius: 1px;
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_ink) 35%, transparent);
 }
 .tip-subs.dense { gap: 1.5px; }
-.tip-subs.dense > span { width: 1px; height: 8px; }
-.tip-subs > span.on { background: color-mix(in srgb, var(--_ink) 85%, transparent); box-shadow: none; }
-.is-open .tip-subs > span {
-  animation: tipTick 220ms var(--ease-out) both;
-  animation-delay: calc(30ms + min(var(--i) * var(--_stagger), 150ms) + var(--d) * 20ms);
-}
-@keyframes tipTick { from { opacity: 0; transform: scaleY(.9); } }
+.tip-subs.dense > span { width: 1.5px; height: 7px; }
+.tip-subs > span.on { background: color-mix(in srgb, var(--_ink) 82%, transparent); box-shadow: none; }
 
-.tip-desc { display: block; }
+.tip-body { padding: 12px 14px; }
 
-/* 属性词：细描边小字；品级·类别靠右同排，放不下换行不重叠 */
-.tip-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
-.tip-tag {
-  padding: 0 6px; font-size: var(--t-mini); line-height: 17px; color: var(--_dim); letter-spacing: .08em;
-  border-radius: 4px; box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_ink) 22%, transparent);
-}
-
-/* 属性表 */
 .tip-stats {
-  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 16px;
-  margin-top: 8px; padding-top: 7px; font-size: var(--t-cap);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 3px 16px;
+  margin-top: 8px;
+  padding-top: 7px;
+  font-size: 12px;
   border-top: .5px solid var(--_faint);
 }
-.tip-k { color: var(--_dim); letter-spacing: .06em; }
-.tip-v { justify-self: end; text-align: right; font-variant-numeric: tabular-nums; }
+.tip-k { color: var(--_dim); letter-spacing: .05em; }
+.tip-v { justify-self: end; text-align: right; font-variant-numeric: tabular-nums; color: var(--_ink); }
 
-/* 层数点阵：依次点亮 */
 .tip-level { display: flex; gap: 4px; }
 .tip-dot {
-  width: 5px; height: 5px; border-radius: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
   box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--_ink) 35%, transparent);
 }
 .tip-dot.on { background: var(--_gc); box-shadow: none; }
-.is-open .tip-dot {
-  animation: tipPop 220ms var(--ease-out) both;
-  animation-delay: calc(30ms + min(var(--i) * var(--_stagger), 150ms) + var(--d) * 20ms);
-}
 
-/* 刻度：一根细线从左生长 */
 .tip-meter { display: flex; align-items: center; gap: 8px; }
 .tip-track {
-  position: relative; width: 64px; height: 2px; border-radius: 1px; overflow: hidden;
+  position: relative;
+  width: 64px;
+  height: 2px;
+  border-radius: 1px;
+  overflow: hidden;
   background: var(--_faint);
 }
 .tip-track::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--_gc);
-  transform-origin: left; transform: scaleX(var(--p));
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--_gc);
+  transform-origin: left;
+  transform: scaleX(var(--p));
 }
-.is-open .tip-track::after {
-  animation: tipGrow 220ms var(--ease-out) both;
-  animation-delay: calc(60ms + min(var(--i) * var(--_stagger), 150ms));
+
+.tip-quote {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 8px;
+}
+.tip-qlabel { flex: none; font-size: 11px; color: var(--_dim); letter-spacing: .06em; }
+.tip-qtext { font: 13px/1.6 var(--_serif); color: color-mix(in srgb, var(--_ink) 84%, transparent); letter-spacing: .06em; }
+
+.tip-note {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--_dim);
 }
 
-/* 铭文 / 口诀：宋体，前缀小字 */
-.tip-quote { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
-.tip-qlabel { flex: none; font-size: var(--t-mini); color: var(--_dim); letter-spacing: .08em; }
-.tip-qtext { font: 13px/1.6 var(--_serif); color: color-mix(in srgb, var(--_ink) 82%, transparent); letter-spacing: .08em; }
+/* ---------- 图片态：纯净满幅画框，无按钮 ---------- */
+.tip-photo-stage {
+  position: relative;
+  width: 100%;
+  background: #161412;
+  overflow: hidden;
+}
+.tip-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  max-height: min(280px, 54vh);
+  object-fit: cover;
+}
+.tip-photo-caption {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 26px 13px 11px;
+  background: linear-gradient(to top, rgba(16, 14, 12, .74) 0%, rgba(16, 14, 12, .22) 58%, transparent 100%);
+  color: #FFFFFF;
+  pointer-events: none;
+}
+.tip-photo-name {
+  font: 600 15px/1.3 var(--_serif);
+  letter-spacing: .05em;
+}
+.tip-photo-meta {
+  font-size: 11px;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, .82);
+  letter-spacing: .05em;
+}
 
-.tip-note { display: block; margin-top: 6px; font-size: var(--t-mini); color: var(--_dim); }
+/* ---------- 富文本行内色彩适配 ---------- */
+.tip-face :deep(.has-tok-color) {
+  color: color-mix(in srgb, var(--_tok) 78%, #141210);
+}
+:global(:root[data-theme=night]) .tip-face :deep(.has-tok-color),
+:global(:root[data-skin=night]) .tip-face :deep(.has-tok-color) {
+  color: color-mix(in srgb, var(--_tok) 88%, #FFFFFF);
+}
 
-/* 品级特效挂钩：fx-名字，外部可用 :deep(.fx-xxx) 追加 */
+/* ---------- 展卷浮字与品级动效 ---------- */
+.tip-pop.is-open .tip-subs > span {
+  animation: tipTick 220ms var(--ease-out, cubic-bezier(0, 0, .2, 1)) both;
+  animation-delay: calc(30ms + min(var(--i, 0) * var(--_stagger), 150ms) + var(--d, 0) * 20ms);
+}
+.tip-pop.is-open .tip-dot {
+  animation: tipPop 220ms var(--ease-out, cubic-bezier(0, 0, .2, 1)) both;
+  animation-delay: calc(30ms + min(var(--i, 0) * var(--_stagger), 150ms) + var(--d, 0) * 20ms);
+}
+.tip-pop.is-open .tip-track::after {
+  animation: tipGrow 220ms var(--ease-out, cubic-bezier(0, 0, .2, 1)) both;
+  animation-delay: calc(60ms + min(var(--i, 0) * var(--_stagger), 150ms));
+}
 .tip-face :deep(.fx-glow) { text-shadow: 0 0 10px color-mix(in srgb, currentColor 45%, transparent); }
-/* 阶内最高等：极淡一层光，比 glow 收得更紧 */
 .tip-face :deep(.fx-peak) { text-shadow: 0 0 6px color-mix(in srgb, currentColor 28%, transparent); }
-
-/* 逐字浮起：只动 transform 和 opacity；自定义插槽里加 tip-rise 也生效 */
 .tip-face :deep(.tip-rise) { display: inline-block; }
 .tip-face .tip-glyph { display: grid; }
-.is-open .tip-face :deep(.tip-rise) {
-  animation: tipRise 220ms var(--ease-out) both;
+.tip-pop.is-open .tip-face :deep(.tip-rise) {
+  animation: tipRise 220ms var(--ease-out, cubic-bezier(0, 0, .2, 1)) both;
   animation-delay: calc(30ms + min(var(--i, 0) * var(--_stagger), 150ms));
 }
 @keyframes tipRise {
@@ -678,13 +993,17 @@ defineExpose({ show, hide, toggle })
   35% { opacity: 1; }
   to { opacity: 1; transform: none; }
 }
+@keyframes tipTick { from { opacity: 0; transform: scaleY(.9); } }
 @keyframes tipPop { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: none; } }
 @keyframes tipGrow { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .tip-pop { transition: opacity .12s var(--ease-out), translate .18s var(--ease-out), visibility 0s; }
-  .tip-face, .is-open .tip-face { clip-path: none; transition: none; }
-  .is-open .tip-face :deep(.tip-rise), .is-open .tip-dot, .is-open .tip-track::after, .is-open .tip-subs > span { animation: none; }
+  .tip-pop { transition: opacity 80ms ease, visibility 0s; translate: none; }
+  .tip-face, .tip-pop.is-open .tip-face { clip-path: none; transition: none; }
+  .tip-pop.is-open .tip-face :deep(.tip-rise),
+  .tip-pop.is-open .tip-dot,
+  .tip-pop.is-open .tip-track::after,
+  .tip-pop.is-open .tip-subs > span { animation: none; }
 }
 
 }

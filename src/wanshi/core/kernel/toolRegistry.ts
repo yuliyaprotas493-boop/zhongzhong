@@ -37,7 +37,8 @@ import { searchEvents, renderSearchLine} from '../eventSearch';
 import { booksFor, COMPONENT_SECTIONS, PLOT_SECTIONS, STORY_SECTIONS, WORLD_LOGIC_SECTIONS, chronicleLines} from '../prompt';
 import { browseUnits } from '../sectionSplitter';
 import { readDirectorHandoff} from '../directorHandoff';
-import { ensureTujian, upsertLadder, parseGrade, kindToCategory, TUJIAN_CATEGORIES, TUJIAN_MAX_ENTRIES, archiveEntry, deleteStatus, deleteTask, type TujianGrade, type TujianEntry} from '../tujian';
+import { ensureTujian, upsertLadder, parseGrade, TUJIAN_CATEGORIES, TUJIAN_MAX_ENTRIES, archiveEntry, deleteStatus, deleteTask, type TujianGrade, type TujianEntry} from '../tujian';
+import { applyWorldSchemaPatch, resolveCategoryForKind } from '../worldSchema';
 import { CHARACTER_CORE_LABELS, mergeCharacterCore} from '../tujian';
 import { ensureInspirations, addInspiration, markInspirationUsed, listInspirations, INSPIRATION_MAX_ENTRIES} from '../inspiration';
 import { reactive, toRaw} from 'vue';
@@ -162,7 +163,7 @@ export const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set(['run_code']);
 read_plot、opening_draw、tj_generate_image——是非修仙局不提供的。 */
 export const TOOL_SEARCH_NAME = 'tool_search';
 
-export const genreTools = new Set(['read_world_logic', 'read_chronicle', 'read_history', 'read_cleanup', 'ev_query', 'ev_conflict', 'ev_record', 'ev_close', 'ev_revise', 'tj_upsert_ladder', 'tj_upsert_entry', 'tj_upsert_state', 'tj_delete', 'inspire_list', 'inspire', 'read_components', 'read_skill', 'plan_update', 'get_context_remaining', 'web_search', 'read_link', TOOL_SEARCH_NAME]);
+export const genreTools = new Set(['read_world_logic', 'read_chronicle', 'read_history', 'read_cleanup', 'ev_query', 'ev_conflict', 'ev_record', 'ev_close', 'ev_revise', 'world_define_schema', 'tj_upsert_ladder', 'tj_upsert_entry', 'tj_upsert_state', 'tj_delete', 'inspire_list', 'inspire', 'read_components', 'read_skill', 'plan_update', 'get_context_remaining', 'web_search', 'read_link', TOOL_SEARCH_NAME]);
 
 
 function applyRestrictions(map: Map<string, ToolRegistration>, restrictions: readonly ToolRestriction[]): Map<string, ToolRegistration> {
@@ -568,6 +569,16 @@ function evQuery(st: GameState, args: Record<string, unknown>): string {
 
 /* —— 图鉴注册：与手机端 v60+ 行为一致 —— */
 
+function worldDefineSchemaHandler(st: GameState, args: Record<string, unknown>): WriteResult {
+  try {
+    const reg = ensureTujian(st);
+    const { changed, version } = applyWorldSchemaPatch(reg, args);
+    return { receipt: '已更新世界词表：' + changed.join('；') + '（v' + version + '）' };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : '世界词表格式不正确，未保存' };
+  }
+}
+
 function tjUpsertLadder(st: GameState, args: Record<string, unknown>): WriteResult {
   const reg = ensureTujian(st);
   const category = String(args.category || '').trim();
@@ -607,7 +618,7 @@ function tjUpsertEntry(st: GameState, args: Record<string, unknown>): WriteResul
   e.kind = kind;
   e.grade = grade;
   e.desc = desc;
-  const category = kindToCategory(e.kind);
+  const category = resolveCategoryForKind(reg, e.kind);
   const ladder = reg.ladders[category];
   const pg = parseGrade(e.grade);
   const g = e.grade && ladder ? ladder.find(x => x.name === pg.big) : null;
@@ -1326,8 +1337,9 @@ export const GAME_TOOL_REGISTRATIONS: readonly ToolRegistration[] = [
   { name: 'inspire_list', spec: { description: '【每轮按需】读灵感库全文：未用与已用的灵感、可用在哪、用在哪。未用的每轮已在上下文里列出，不必每轮重读；想看已用的、或核对全文时再读。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: inspireListHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   // —— 落笔集合 ——
   { name: 'ev_record', spec: { description: '登记本轮确已发生的事实，不登记计划、推测或重复事实。钩子工作单用 foreshadow / 3；只在正文会写出的真实变化时登记。', parameters: { type: 'object', properties: { kind: { type: 'string', enum: EVENT_KINDS}, summary: { type: 'string', description: '一句话事实，钩子须写明这条线实际改变了什么或如何了结'}, occurrence: { type: 'string', description: '同轮同简述确属第二次真实发生时才填简短区分词（如“第二次赴约”）；同一事实重报不要填'}, entities: { type: 'array', items: { type: 'string'}}, importance: { type: 'number', enum: [1, 2, 3]}, hook: { type: 'object', properties: { action: { type: 'string', enum: ['开局债', '已亮相硬钩', '有推进', '已兑现', '放弃', '失效']}, ref: { type: 'string', description: '推进或结案必填：工作单原始 E 引用'}, trigger: { type: 'string', description: '新开或推进必填：下一个剧情条件或相对已完成的正文轮数，不报精确游戏日'}}, required: ['action']}}, required: ['kind', 'summary']}}, exposure: 'direct', scope: '写事件，只记正文里已发生的事实', handler: evRecord, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已记|已记过，未重复)：\\s*\\S'}, writes: 'events'},
+  { name: 'world_define_schema', spec: { description: '随时定义或演化本局世界词表：修改六大抽象槽位（person/object/place/group/currency/concept）的展示称谓、字章、阶位轴名（传 null 停用）与层级列表（会自动同步到对应分类），或新增自定义类别映射到指定槽位。每一轮剧情推进时都可按世界观自由更新。', parameters: { type: 'object', properties: { slots: { type: 'object', description: '按槽位键（person/object/place/group/currency/concept，或中文名）增量更新 { label?, glyph?, rankLabel?, tiers? }' }, kinds: { type: 'object', description: '自定义类别映射：{ 类别名: 槽位键 | { slot, label?, glyph?, quoteLabel? } }' }, note: { type: 'string', description: '可选词表说明' } }, required: [] } }, exposure: 'direct', scope: '随时定义或演化本局世界分类称谓、阶位轴与自定义类别', handler: worldDefineSchemaHandler, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^已更新世界词表：\\S' }, writes: 'tujian' },
   { name: 'tj_upsert_ladder', spec: { description: '【落笔集合】图鉴：为某类别立梯子（立品阶梯子，大档+细分层）。条目品级只能引用已立档位。rank 不填取该类别已有最大 rank +1（没有则 1）；color 不填默认 #a9a59b。', parameters: { type: 'object', properties: { category: { type: 'string', enum: [...TUJIAN_CATEGORIES], description: '类别'}, name: { type: 'string', description: '档位名，如 凡品、仙真'}, rank: { type: 'number', description: '位次，数值越大越高；不填取该类别已有最大 rank +1'}, color: { type: 'string', description: '十六进制色，如 #a9a59b；不填默认 #a9a59b'}, tiers: { type: 'array', items: { type: 'string'}, description: '可选细分层，从低到高'}, fx: { type: 'string', enum: ['glow'], description: '可选特效，仅 glow，留给最高档'}}, required: ['category', 'name']}}, exposure: 'deferred', handler: tjUpsertLadder, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^已立档位：\\S[\\s\\S]*·\\S[\\s\\S]*（rank -?\\d+(?:\\.\\d+)?(?:e[+-]\\d+)?）'}, writes: 'tujian'},
-  { name: 'tj_upsert_entry', spec: { description: '【落笔集合】图鉴：注册条目。品级须已立档，否则打回。先写完正文再注册，只注正文里写出的、重要且会再登场的对象。同名沿用正名、别名写进 aliases；内核六项只给主要人物，已知的放 known，未知的放 hidden。人物介绍只写三样：他是谁、长什么样、跟主角什么关系。物品类 desc 写清六样：名字、品级、类型（是什么东西，按题材来）、效果（带数字，写具体数字）、使用条件（要什么才能用）、背景（一两句，哪里来的、有什么来历），缺项打回。组织写清名字、等级、人数、是干嘛的、地点分布、内部关系、主营方向。地点写清名字、是什么地方、跟主角什么关系、有什么特别的。一个东西只注册一次，已注册过的下属、附属不再单独注册。', parameters: { type: 'object', properties: { name: { type: 'string', description: '条目名'}, kind: { type: 'string', description: '类别：按本局世界自拟，如人物/组织/地点/货币/器物/文献/载具；宿主归架，未识别归其他'}, grade: { type: 'string', description: '可选品级，本局确有品级体系才填，形如 凡品 或 凡品·中品'}, desc: { type: 'string', description: '介绍，可用 {文字|品级} 或 {文字|#色值} 上色标记'}, aliases: { type: 'array', items: { type: 'string'}, description: '可选别名，正文里别名同样点亮'}, tags: { type: 'array', items: { type: 'string'}, description: '可选标签'}, stats: { type: 'array', items: { type: 'array'}, description: '可选数值项，格式见图鉴注册册'}, quote: { type: 'string', description: '可选引言'}, note: { type: 'string', description: '可选备注'}, core: characterCoreSchema, confirm_similarity: { type: 'boolean', description: '相似名确认：回执提示疑似重复后，确属新对象则带本参数重发'}}, required: ['name', 'kind', 'desc']}}, exposure: 'direct', scope: '写图鉴，正文写完后才注册，只注重要且会再登场的', handler: tjUpsertEntry, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已注册|已更新)：\\S[\\s\\S]*（\\S+[\\s\\S]*）'}, writes: 'tujian'},
+  { name: 'tj_upsert_entry', spec: { description: '【落笔集合】图鉴：注册条目。品级须已立档，否则打回。先写完正文再注册，只注正文里写出的、重要且会再登场的对象。同名沿用正名、别名写进 aliases；内核六项只给主要人物，已知的放 known，未知的放 hidden。人物介绍只写三样：他是谁、长什么样、跟主角什么关系。物品类 desc 写清六样：名字、品级、类型（是什么东西，按题材来）、效果（带数字，写具体数字）、使用条件（要什么才能用）、背景（一两句，哪里来的、有什么来历），缺项打回。组织写清名字、等级、人数、是干嘛的、地点分布、内部关系、主营方向。地点写清名字、是什么地方、跟主角什么关系、有什么特别的。一个东西只注册一次，已注册过的下属、附属不再单独注册。', parameters: { type: 'object', properties: { name: { type: 'string', description: '条目名'}, kind: { type: 'string', description: '类别：按本局世界自拟，如人物/组织/地点/货币/器物/文献/载具；宿主归架，未识别归其他'}, grade: { type: 'string', description: '可选阶位/品级，仅当该对象在本局世界确有明确等级、境界或品级时才填（人物、地点、组织与日常物品默认留空，不要给人物或普通物件填「凡品」）'}, desc: { type: 'string', description: '介绍，可用 {文字|品级} 或 {文字|#色值} 上色标记'}, aliases: { type: 'array', items: { type: 'string'}, description: '可选别名，正文里别名同样点亮'}, tags: { type: 'array', items: { type: 'string'}, description: '可选标签'}, stats: { type: 'array', items: { type: 'array'}, description: '可选数值项，格式见图鉴注册册'}, quote: { type: 'string', description: '可选引言'}, note: { type: 'string', description: '可选备注'}, core: characterCoreSchema, confirm_similarity: { type: 'boolean', description: '相似名确认：回执提示疑似重复后，确属新对象则带本参数重发'}}, required: ['name', 'kind', 'desc']}}, exposure: 'direct', scope: '写图鉴，正文写完后才注册，只注重要且会再登场的', handler: tjUpsertEntry, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已注册|已更新)：\\S[\\s\\S]*（\\S+[\\s\\S]*）'}, writes: 'tujian'},
   { name: 'tj_delete', spec: { description: '【落笔集合】图鉴下架：人物退场、物品耗损易主、任务完结时调用。条目移入归档区（数据保留可查，图鉴主货架不再显示，重新注册同名即回架）；状态与任务直接删除。', parameters: { type: 'object', properties: { name: { type: 'string', description: '要下架的名字（条目名/状态名/任务名）'}, type: { type: 'string', enum: ['条目', '状态', '任务'], description: '下架对象类型'}}, required: ['name', 'type']}}, exposure: 'deferred', handler: tjDelete, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已下架归档：\\S[\\s\\S]*（数据保留，|已删除(?:状态|任务)：\\S)'}, writes: 'tujian'},
   // v1.3.67：tj_upsert_state 简化——只两个字段（name、value），只登修行页上有的项（五维、境界、寿元、年岁），写到 stats/cultivation；灵石走 [账]，任务不再走这个工具
   { name: 'tj_upsert_state', spec: { description: '【落笔集合】修行：登记修行页上的值，登完修行页上立刻看得见。同名即更新。只两个字段：name 项名，value 值。只登这 8 项：五维（身体、财产、心性、见识、关系，填数字）；境界（填文字如 筑基·中期）；寿元（填数字年数或文字说明）；年岁（填数字）。灵石余额由 [账] 记，不走这个工具；任务（修行目标、悬念）不再走这个工具。', parameters: { type: 'object', properties: { name: { type: 'string', description: '项名：身体/财产/心性/见识/关系/境界/寿元/年岁'}, value: { type: 'string', description: '当前值：数字（如 62）或文字（如 筑基·中期）'}}, required: ['name', 'value']}}, exposure: 'direct', scope: '写修行页的值，只登修行页上有的项', handler: tjUpsertState, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^已登记：\\S[\\s\\S]* = \\S'}, writes: 'cultivation'},

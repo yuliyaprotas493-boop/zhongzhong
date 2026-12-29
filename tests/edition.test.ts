@@ -356,7 +356,14 @@ test('正文人名和图鉴共用角色身份；不把默认修仙品级或内�
   assert.equal(e.grade,'凡品')
   assert.equal(e.desc,'主角：苏芮')
   assert.equal(publicEntryTip({...e,name:'林岚',desc:'馆长'},st).desc,'馆长')
-  assert.equal(publicEntryTip(e,{...st,genre:'xianxia'}).grade,'凡品')
+  assert.ok(!('grade' in publicEntryTip(e,{...st,genre:'xianxia'})))
+  assert.equal(publicEntryTip({...e,grade:'筑基·初期'},{...st,genre:'xianxia'}).grade,'筑基·初期')
+  const artifact={name:'青冥剑',kind:'法宝',grade:'凡品·上品',desc:'旧剑'}
+  assert.equal(publicEntryTip(artifact,{...st,genre:'xianxia'}).grade,'凡品·上品')
+  assert.ok(!('grade' in publicEntryTip(artifact,st)))
+  const org={name:'城西警局',kind:'宗门',grade:'凡品',desc:'分署'}
+  assert.equal(publicEntryTip(org,st).kind,'机构')
+  assert.equal(publicEntryTip(org,{...st,genre:'xianxia'}).kind,'宗门')
 })
 
 test('全局检索：正文末尾、中文时刻与登记簿可定位到同一原文，不能把意图和脚本当成事实',()=>{

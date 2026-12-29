@@ -14,6 +14,7 @@ import { playerChronicleNotes } from '../../core/playerNotes';
 import { defaultCurrencyFor, ledgerCurrencyNames, readLedgerAccount } from '../../core/ledger';
 import { parseGrade } from '../../core/tujian';
 import { resolveGrade } from '../Tooltip.vue';
+import { visibleGrade } from '../../core/entryPresentation';
 import AdaptiveList from '../AdaptiveList.vue';
 
 import { chapterRangeLabel, readChapters } from '../../core/chapters';
@@ -157,7 +158,8 @@ function gradeColorOf(grade: string): string {
 }
 const bagItems = computed(() => (props.state.dash?.items || []).map((it, i) => {
   const qty = typeof it.qty === 'number' && isFinite(it.qty) ? it.qty : 1;
-  const grade = it.grade || props.state.tujian?.entries?.[it.name]?.grade || '';
+  const rawGrade = it.grade || props.state.tujian?.entries?.[it.name]?.grade || '';
+  const grade = visibleGrade({ kind: '物品', grade: rawGrade }, props.state) ? rawGrade : '';
   const color = grade ? gradeColorOf(grade) : '';
   return {
     key: (it.name || '无名') + '#' + i,
@@ -391,7 +393,7 @@ function scrollToBag() {
                   <span class="xx-bag-name">{{ it.name }}</span>
                   <span v-if="it.qty !== 1" class="xx-bag-qty">×{{ it.qty }}</span>
                 </div>
-                <div class="xx-bag-grade" :class="{ empty: !it.grade }" :style="it.gradeKnown ? { '--gc': it.gradeColor } : {}">{{ it.grade || '未定品' }}</div>
+                <div v-if="it.grade" class="xx-bag-grade" :style="it.gradeKnown ? { '--gc': it.gradeColor } : {}">{{ it.grade }}</div>
                 <p v-if="it.desc" class="xx-bag-desc">{{ it.desc }}</p>
               </div>
             </div>

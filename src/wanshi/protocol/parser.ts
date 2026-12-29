@@ -8,6 +8,7 @@ import { BASE_STATS, STAT_META } from '../text/statsMeta';
 import { appendEvent } from '../core/eventLog';
 import { markPendingHistory, recordUnverifiedTimeSpan, rollbackPendingHistory, type PendingHistoryMark } from '../core/history/pending';
 import { ensureTujian, findGrade, peekTujian, upsertEntry } from '../core/tujian';
+import { applyWorldSchemaPatch, parseInlineSchemaLine } from '../core/worldSchema';
 import { extractUnitPrice } from '../core/itemPrice';
 import { cappedExcerpt } from '../core/mind/omittedNote';
 import { parseDayCount, parseDurationDays } from '../core/chineseNumber';
@@ -245,7 +246,7 @@ function dialogueLine(line: string) {
 
 const HIDDEN_NARRATIVE_MARKER = /^\[(?:摘要|悬钩|悬钩册|险|果|界)\]/u;
 // 已知内部协议标记（只读面剥离）；不在名单内的未知标记放开时保全为可见正文。
-const KNOWN_PROTOCOL_MARKER = /^\[(?:章|思|状|选|问|账|背包|关系|卷宗|卷宗删|卡片|终|角色|境|计|报|密|场|事实|言|谣|期|期取消|诺|诺结|诺改|诺免|欲|欲足|承|物|物转|输入|多选|单选|下拉|滑块|按钮|定|表格|任务|抉择|错误|图集|时|勘误|货币|正文|叙事|故事)\]/u;
+const KNOWN_PROTOCOL_MARKER = /^\[(?:章|思|状|选|问|账|背包|关系|卷宗|卷宗删|卡片|终|角色|境|计|报|密|场|事实|言|谣|期|期取消|诺|诺结|诺改|诺免|欲|欲足|承|物|物转|输入|多选|单选|下拉|滑块|按钮|定|表格|任务|抉择|错误|图集|时|勘误|货币|词表|正文|叙事|故事)\]/u;
 // [报] 结算行原文（登场|人名|身份、交易|…、决定/承诺/钩子|…）不是正文：
 // 阅卷等只读面整行剥离，形状与 settlement.parseReportLines 同口径；
 // 正文里带“登场”等词的寻常句子不带竖线形状，不误吞。
@@ -441,7 +442,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
   const s = stripMindSettlementText(line.trim()).replace(WIRE_LIST_PREFIX, '');
   if (!s || s === '>') return;
   const st = ctx.state;
-  if (ctx.replayTurn !== undefined && ctx.replayTurn <= (st.timeline?.boundary || -1) && /^\[(?:角色|卷宗|卷宗删|背包|关系|账|时|境|勘误|货币)\]/u.test(s)) return;
+  if (ctx.replayTurn !== undefined && ctx.replayTurn <= (st.timeline?.boundary || -1) && /^\[(?:角色|卷宗|卷宗删|背包|关系|账|时|境|勘误|货币|词表)\]/u.test(s)) return;
 
   // 过滤泄漏的残缺 [计] 计划行（如行首裸 `:: ` 或含“主角所知：”的后台计划行）与裸悬钩追踪行（#1 ...（...，3轮内））
   if (/^::\s+\S/.test(s) || (/^(?:经营|篇幅|人物|主角所知)\s*(?:::|：|:)/.test(s) && s.includes('主角所知'))) {
@@ -725,6 +726,13 @@ export function parseLine(line: string, ctx: ParseCtx) {
       appendLedgerRow(ctx, t);
     } else appendLedgerRow(ctx, t + '（已核销）');
     st.decisions.push({ type: 'ledger', text: t, at: Date.now() });
+    return;
+  }
+  if (s.startsWith('[词表]')) {
+    const patch = parseInlineSchemaLine(s.slice(4).trim());
+    if (patch) {
+      try { applyWorldSchemaPatch(ensureTujian(ctx.state), patch); } catch { /* ignore invalid inline schema */ }
+    }
     return;
   }
   if (s.startsWith('[货币]')) {

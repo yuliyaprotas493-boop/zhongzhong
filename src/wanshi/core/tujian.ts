@@ -4,6 +4,7 @@ import type { GameState } from '../types';
 import type { CharacterRegistry } from './characters/identity';
 import { createRegistry } from './characters/identity';
 import { isCharacterId, type CharacterId } from './characters/ids';
+import type { WorldSchema } from './worldSchema';
 
 /* ---------- 类型 ---------- */
 
@@ -139,6 +140,8 @@ export interface TujianEntry {
 export interface TujianRegistry {
   ladders: Record<string, TujianGrade[]>;
   entries: Record<string, TujianEntry>;
+  /** 可每轮演化的世界词表（槽位称谓、字章、阶位轴与自定义类别；缺省按题材种子派生） */
+  schema?: WorldSchema;
   /** 状态条目：五维、灵石、境界等修行页状态条内容，含与人物/物品的关系 */
   status?: Record<string, TujianStatus>;
   /** 任务条目：进行/完成/失败，含关联 */
@@ -240,6 +243,7 @@ export function ensureTujian(state: GameState): TujianRegistry {
     }
     if (!plain(t.status)) t.status = {};
     if (!plain(t.tasks)) t.tasks = {};
+    if (t.schema !== undefined && !plain(t.schema)) delete t.schema;
     seedDefaultLadders(t);
     return t;
   }
@@ -358,7 +362,10 @@ export function upsertLadder(reg: TujianRegistry, category: string, g: TujianGra
  * 直接打回（同名不同人）；新条目没带 personId 时保留旧绑定，不剥离身份；非人物条目带 personId 打回。 */
 export function upsertEntry(reg: TujianRegistry, e: TujianEntry): void {
   if (!e.name || !e.kind || !e.desc) throw new Error('条目缺少名字、类别或介绍');
-  const category = kindToCategory(e.kind);
+  const mappedSlot = reg.schema?.kinds?.[e.kind]?.slot;
+  const category = mappedSlot
+    ? ({ person: '人物', object: '物品', place: '地点', group: '宗门', currency: '货币', concept: '其他' } as const)[mappedSlot]
+    : kindToCategory(e.kind);
   if (e.grade && !findGrade(reg, category, e.grade)) {
     throw new Error(`品级「${e.grade}」未在「${category}」架上立档，请先立梯子`);
   }
@@ -460,5 +467,6 @@ export function entryToTip(e: TujianEntry): Record<string, unknown> {
   }
   if (e.quote) tip.quote = e.quote;
   if (e.note) tip.note = e.note;
+  if (e.image) tip.image = e.image;
   return tip;
 }

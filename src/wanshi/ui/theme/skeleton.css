@@ -40,9 +40,30 @@
   --zz-elev-keycap-pressed: inset 0 1.5px 3px rgba(0, 0, 0, .32), 0 0 0 1px rgba(0, 0, 0, .20);
   --zz-elev-recessed: inset 0 1px 2px rgba(0, 0, 0, .06);
   --zz-elev-canvas: 0 0 0 1px rgba(0, 0, 0, .065), 0 2px 10px -4px rgba(0, 0, 0, .05);
+
+  /* 5. 正文图鉴实体语义墨色与浮层卡面（素纸 / 夜读高对比度适配） */
+  --zz-ent-person: #A94824;    /* 人物：朱赭 */
+  --zz-ent-artifact: #1F6E5D;  /* 法宝/器物/丹药/物品：松青 */
+  --zz-ent-art: #3B5482;       /* 功法/阵法/秘术：黛青 */
+  --zz-ent-place: #7D5726;     /* 地点/宗门/势力：古铜 */
+  --zz-ent-misc: #784866;      /* 货币/线索/其他：藕紫 */
+  --zz-pop-bg: #FFFFFF;
+  --zz-pop-head-bg: #FAF9F6;
+  --zz-pop-border: rgba(23, 23, 23, .14);
+  --zz-pop-shadow: 0 4px 12px rgba(23, 23, 23, .08), 0 18px 40px -8px rgba(23, 23, 23, .18), inset 0 1px 0 rgba(255, 255, 255, .85);
 }
 
-:root[data-theme=night] {
+:root[data-theme=night],
+:root[data-skin=night] {
+  --zz-ent-person: #E39474;
+  --zz-ent-artifact: #6EC4B0;
+  --zz-ent-art: #8FA9D6;
+  --zz-ent-place: #D1A86E;
+  --zz-ent-misc: #CD9CB9;
+  --zz-pop-bg: #262421;
+  --zz-pop-head-bg: #2E2B27;
+  --zz-pop-border: rgba(240, 236, 228, .17);
+  --zz-pop-shadow: 0 8px 24px rgba(0, 0, 0, .54), 0 22px 48px -10px rgba(0, 0, 0, .70), inset 0 1px 0 rgba(255, 255, 255, .08);
   --zz-elev-card: 0 1px 2px rgba(0, 0, 0, .36), 0 6px 14px -6px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .07);
   --zz-elev-card-hover: 0 2px 6px rgba(0, 0, 0, .44), 0 12px 24px -8px rgba(0, 0, 0, .62), inset 0 1px 0 rgba(255, 255, 255, .11);
   --zz-elev-tray: 0 2px 4px rgba(0, 0, 0, .4), 0 12px 28px -10px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
@@ -218,7 +239,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .app .edition .story-desk .feed .prose .prose-para {
-    animation: zz-ink-settle 160ms var(--zz-ease) both;
+    animation: zz-ink-settle 160ms var(--zz-ease) backwards;
   }
 }
 @media (prefers-reduced-motion: reduce) {

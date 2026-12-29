@@ -5,6 +5,7 @@ import vue from '@vitejs/plugin-vue'
 
 const suites = [
   'edition.test.ts',
+  'worldSchema.test.ts',
   'readingFlow.test.ts',
   'widgetLease.test.ts',
   'timeline.test.ts',

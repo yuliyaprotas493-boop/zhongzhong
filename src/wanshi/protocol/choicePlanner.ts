@@ -23,6 +23,8 @@ const TACTICAL_RULES: readonly [RegExp, string][] = [
   [/退|等|缓|避|先不|暂|拖|观望|抽身|沉默|装作|周旋|收手/u, '周旋'],
   [/劝|安抚|拉拢|谈|道谢|道歉|信任|结交|示好|坦白|答应|拒绝|表态|解释/u, '人情'],
   [/追|冲|拦|夺|逼|质问|揭穿|当面|直接|动手|抢先|硬闯|立刻|强行/u, '推进'],
+  [/暗|藏|调包|偷|潜|绕后|借势|设局|假装/u, '暗手'],
+  [/留|记|备|带走|收好|写下|备份|抄录|存证|标记/u, '备策'],
 ];
 
 function stripArtifacts(raw: string): string {
@@ -90,9 +92,9 @@ function splitRunOn(title: string, detail: string): { title: string; detail: str
  * Deterministic Layer-2 organizer for model-emitted `[选]` items:
  * strips markdown/protocol noise, splits run-on titles, drops filler open rows,
  * deduplicates near-identical options, assigns crisp 2-char tactical axis tags,
- * and caps the displayed sheet at 5 entries while preserving exact sourceIndex.
+ * and caps the displayed sheet at 7 entries while preserving exact sourceIndex.
  */
-export function planChoices(items: readonly ChoiceItem[], maxItems = 5): PlannedChoice[] {
+export function planChoices(items: readonly ChoiceItem[], maxItems = 7): PlannedChoice[] {
   const planned: PlannedChoice[] = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];

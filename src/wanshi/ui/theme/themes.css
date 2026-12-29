@@ -89,11 +89,6 @@
   border-color: var(--glass-panel-border);
   box-shadow: var(--glass-panel-shadow);
 }
-.theme-liquid .tip-pop {
-  filter: none;
-  border-radius: var(--_radius);
-  box-shadow: var(--glass-panel-shadow);
-}
 .theme-liquid .ustack-viewer {
   -webkit-backdrop-filter: var(--glass-panel-blur);
   backdrop-filter: var(--glass-panel-blur);

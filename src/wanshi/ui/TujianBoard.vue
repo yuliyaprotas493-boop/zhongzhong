@@ -14,7 +14,11 @@ import { completedWidgets } from '../protocol/widgetFence';
 import { narrativeLines } from '../core/loopRecall';
 import { readCharacter } from '../core/character';
 import { passageMatcher } from '../core/storyIndex'
-import { heroEntry, onlyHeroName, identityLine, profileFacts, personalPassages, matchesPublicEntry } from '../core/entryPresentation'
+import {
+  heroEntry, onlyHeroName, identityLine, profileFacts, personalPassages, matchesPublicEntry,
+  visibleGrade, displayCategory, displayKind, personRole, slotRankLabel,
+} from '../core/entryPresentation'
+import { resolveCategoryForKind } from '../core/worldSchema'
 import { storyCast, encounterText, encounters } from '../core/nameLinks'
 import type { SceneSource } from '../core/sceneSearch'
 import { documentGroups, objectRecords } from '../core/objectRecords'
@@ -23,18 +27,18 @@ import SceneShelf, { type Mention } from './edition/SceneShelf.vue';
 import type { SidebarCategory } from '../genui/art-policy/sidebar';
 import { EV_KIND_LABELS, expandEntityTerm } from '../core/eventLog';
 import {
-  TUJIAN_CATEGORIES, findGrade, kindToCategory, knownCharacterCoreRows, type TujianRelation,
+  TUJIAN_CATEGORIES, findGrade, knownCharacterCoreRows, type TujianRelation,
   type TujianRegistry, type TujianEntry, type TujianGrade,
 } from '../core/tujian';
 
-import { isXianxia } from '../text/genreMeta';
 import { chapterRangeLabel, readChapters } from '../core/chapters';
 
 const props = defineProps<{ state: GameState; focusCategory?: { category: SidebarCategory|'全部'; name?:string; revision: number } }>();
 const chapterTurns = computed(() => readChapters(props.state).turns);
+const personRankTitle = computed(() => slotRankLabel('人物', props.state));
 
 const query = ref('');
-const showGrade = (grade?: string) => !!grade && (isXianxia(props.state.genre) || grade !== '凡品');
+const showGrade = (entry?: TujianEntry | null) => !!entry && visibleGrade(entry, props.state);
 const q = computed(() => query.value.trim());
 const finder = ref<HTMLInputElement>();
 function clearSearch() {
@@ -46,7 +50,7 @@ const isHero = (item:TujianEntry) => heroEntry(item,props.state)
 const isNameOnly = (item:TujianEntry) => onlyHeroName(item,props.state)
 function cardDescription(item:TujianEntry) {
   if (isNameOnly(item)) return identityLine(props.state)
-  if (item.kind==='人物') {
+  if (resolveCategoryForKind(reg.value, item.kind) === '人物') {
     const current=props.state.dash?.people.find(p=>p.name===item.name)
     if (current && automaticBio(item,current.role)) return current.note || current.role
   }
@@ -85,7 +89,7 @@ interface Shelf { cat: string; rows: TierRow[]; count: number; hasLadder: boolea
 const shelves = computed<Shelf[]>(() => {
   return TUJIAN_CATEGORIES.map(cat => {
     const ladder = reg.value.ladders[cat] || [];
-    const entries = Object.values(reg.value.entries).filter(e => kindToCategory(e.kind) === cat && onShelf(e));
+    const entries = Object.values(reg.value.entries).filter(e => resolveCategoryForKind(reg.value, e.kind) === cat && onShelf(e));
     // 档位从高到低；条目按品级归组，未立档的兜底进「未立档」
     const rows: TierRow[] = ladder.map(g => ({
       grade: g,
@@ -157,7 +161,7 @@ const searchShelf = computed(() => {
 const counts = computed(() => {
   const result = new Map<string,number>()
   const add = (cat:string, n = 1) => result.set(cat, (result.get(cat) || 0) + n)
-  for (const entry of matches.value) add(kindToCategory(entry.kind))
+  for (const entry of matches.value) add(resolveCategoryForKind(reg.value, entry.kind))
   for (const mention of searchShelf.value.mentions) add(sceneCategory(mention))
   add('夹页', searchShelf.value.widgets.length)
   return result
@@ -169,10 +173,10 @@ const chips = computed(() => ['全部', ...[...catOrder,'见闻','夹页'].filte
 const collator = new Intl.Collator('zh',{numeric:true})
 const accepts = (cat:string) => activeCat.value==='全部' || activeCat.value===cat
 const picked = computed(() => {
-  const list = matches.value.filter(e => accepts(kindToCategory(e.kind)))
+  const list = matches.value.filter(e => accepts(resolveCategoryForKind(reg.value, e.kind)))
   return list.sort((a,b) =>
     Number(isHero(b))-Number(isHero(a)) ||
-    catOrder.indexOf(kindToCategory(a.kind)) - catOrder.indexOf(kindToCategory(b.kind)) ||
+    catOrder.indexOf(resolveCategoryForKind(reg.value, a.kind)) - catOrder.indexOf(resolveCategoryForKind(reg.value, b.kind)) ||
     gradeOf(b).rank - gradeOf(a).rank || collator.compare(a.name,b.name))
 })
 const visibleShelf = computed(() => ({
@@ -248,7 +252,7 @@ function panelPointerEnd(e: PointerEvent) {
   d.el.style.transform = '';
   if (e.type !== 'pointercancel' && (dx > 80 || (dx > 24 && d.vx > 0.5))) d.close();
 }
-const hasPeople = computed(() => matches.value.some(e=>kindToCategory(e.kind)==='人物'));
+const hasPeople = computed(() => matches.value.some(e=>resolveCategoryForKind(reg.value, e.kind)==='人物'));
 
 
 const openMap = ref<Record<string, boolean>>({});
@@ -297,7 +301,7 @@ const knownCore = computed(() => detail.value ? knownCharacterCoreRows(reg.value
 
 const personDetail = computed(() => {
   const entry = detail.value;
-  if (!entry || kindToCategory(entry.kind) !== '人物') return null;
+  if (!entry || resolveCategoryForKind(reg.value, entry.kind) !== '人物') return null;
   const names = new Set([...expandEntityTerm(reg.value, entry.name), ...(entry.aliases || [])]);
   const matches = (name: string) => names.has(name);
   const events = (props.state.eventLog?.events || []).filter(event =>
@@ -341,7 +345,7 @@ function briefOf(e: TujianEntry): string {
   return i > 0 ? e.desc.slice(0, i + 1) : e.desc;
 }
 function gradeOf(e: TujianEntry): TujianGrade {
-  const cat = kindToCategory(e.kind);
+  const cat = resolveCategoryForKind(reg.value, e.kind);
   const ladder = reg.value.ladders[cat] || [];
   return ladder.find(g => e.grade === g.name || e.grade.startsWith(g.name + '·'))
     || { name: e.grade, rank: 0, color: '#a9a59b' };
@@ -385,7 +389,7 @@ watch(() => props.focusCategory, target => {
       @locate="$emit('locate',$event)" @quote="(index,text)=>$emit('quote',index,text)"/>
   </article>
   <div v-else class="tj-board">
-    <header v-if="!detailOpen && !showGallery && (archivedCount || (hasPeople && isXianxia(state.genre)))" class="tj-head">
+    <header v-if="!detailOpen && !showGallery && (archivedCount || (hasPeople && personRankTitle))" class="tj-head">
       <div class="tj-head-main">
         <h2 class="tj-title">相识与发现</h2>
       </div>
@@ -393,15 +397,15 @@ watch(() => props.focusCategory, target => {
         <button v-if="archivedCount" type="button" class="tj-ghost" :class="{ on: showArchived }" :aria-pressed="showArchived" @click="showArchived = !showArchived">
           归档 {{ archivedCount }}
         </button>
-        <button v-if="hasPeople && isXianxia(state.genre)" type="button" class="tj-ghost" @click="openGallery()">
-          <Layers aria-hidden="true" />按等级陈列
+        <button v-if="hasPeople && personRankTitle" type="button" class="tj-ghost" @click="openGallery()">
+          <Layers aria-hidden="true" />按{{ personRankTitle }}陈列
         </button>
       </div>
     </header>
     <template v-if="!isEmpty">
       <nav v-if="!detailOpen && !showGallery && (chips.length > 2 || activeCat !== '全部')" v-horizontal-pan class="tj-chips" aria-label="图鉴分类">
         <button v-for="cat in chips" :key="cat" type="button" class="tj-chip" :class="{ on: activeCat === cat }" :aria-pressed="activeCat === cat" @click="activeCat = cat">
-          <span class="tj-chip-name">{{ cat }}</span>
+          <span class="tj-chip-name">{{ displayCategory(cat, state) }}</span>
           <span class="tj-chip-num">{{ catCount(cat) }}</span>
         </button>
       </nav>
@@ -415,7 +419,7 @@ watch(() => props.focusCategory, target => {
                   <span class="tj-seal" aria-hidden="true"><i>{{ sealChar(e) }}</i></span>
                   <h3 class="tj-name">{{ e.name }}</h3>
                 </div>
-                <p class="tj-meta"><span>{{ isHero(e) ? '主角' : kindToCategory(e.kind) }}</span><template v-if="showGrade(e.grade)"><span class="tj-dot">·</span><span>{{ e.grade }}</span></template></p>
+                <p class="tj-meta"><span>{{ isHero(e) ? '主角' : (personRole(e, state) || displayCategory(resolveCategoryForKind(reg, e.kind), state)) }}</span><template v-if="showGrade(e)"><span class="tj-dot">·</span><span>{{ e.grade }}</span></template></p>
                 <p v-if="cardDescription(e)" class="tj-desc">{{ cardDescription(e) }}</p>
                 <div class="tj-foot">
                   <span class="tj-more">查看详情</span>
@@ -437,14 +441,14 @@ watch(() => props.focusCategory, target => {
         <div v-if="galleryMounted" class="tj-gallery" :class="{ open: galleryOpen }" @pointerdown="panelPointerDown($event, closeGallery)" @pointermove="panelPointerMove" @pointerup="panelPointerEnd" @pointercancel="panelPointerEnd">
           <div class="tj-panel-head">
             <button type="button" class="backbtn" aria-label="返回名录" @click="closeGallery"><ChevronLeft aria-hidden="true"/></button>
-            <div class="tj-panel-title">人物 · 按等级</div>
+            <div class="tj-panel-title">人物 · 按{{ personRankTitle || '阶位' }}</div>
             <div class="tj-panel-spacer"></div>
           </div>
           <div class="tj-gal-scroll">
             <section v-for="row in (personShelf?.rows || [])" :key="row.grade.name" class="tj-group" :class="{ closed: !galOpen(row) }">
               <button type="button" class="ghead" @click="toggleGal(row)">
                 <span class="gl">
-                  <span class="gname">{{ row.grade.name }}</span>
+                  <span class="gname">{{ row.grade.name === '凡品' ? '凡俗' : row.grade.name }}</span>
                   <span class="gcount">{{ row.entries.length }} 位</span>
                 </span>
                 <span class="chev">▾</span>
@@ -457,7 +461,7 @@ watch(() => props.focusCategory, target => {
                     </div>
                     <div class="pc-caption">
                       <span class="pc-nm">{{ e.name }}</span>
-                      <span class="grade" :style="{ '--gc': row.grade.color }">{{ e.grade }}</span>
+                      <span v-if="showGrade(e)" class="grade" :style="{ '--gc': row.grade.color }">{{ e.grade }}</span>
                     </div>
                   </div>
                 </div>
@@ -476,7 +480,7 @@ watch(() => props.focusCategory, target => {
               </div>
               <div class="pc-caption">
                 <span class="pc-nm">{{ zoomEntry.name }}</span>
-                <span class="grade-lg" :style="{ '--gc': gradeOf(zoomEntry).color }">{{ zoomEntry.grade }}</span>
+                <span v-if="showGrade(zoomEntry)" class="grade-lg" :style="{ '--gc': gradeOf(zoomEntry).color }">{{ zoomEntry.grade }}</span>
                 <span class="brief">{{ briefOf(zoomEntry) }}</span>
               </div>
             </div>
@@ -494,9 +498,9 @@ watch(() => props.focusCategory, target => {
               <div class="tj-panel-spacer"></div>
             </div>
             <div class="tj-detail-scroll">
-              <p v-if="showGrade(detail.grade) && !personDetail" class="entry-grade">{{ detail.grade }}</p>
+              <p v-if="showGrade(detail) && !personDetail" class="entry-grade">{{ detail.grade }}</p>
               <p v-if="description" class="entry-description">{{ description }}</p>
-              <div class="dcat">{{ isHero(detail) ? ['主角',identityLine(state)].filter(Boolean).join(' · ') : contact?.role || detail.kind }}<template v-if="detail.aliases?.length"> · 别名 {{ detail.aliases.join(' · ') }}</template></div>
+              <div class="dcat">{{ isHero(detail) ? ['主角',identityLine(state)].filter(Boolean).join(' · ') : contact?.role || displayKind(detail.kind, state) }}<template v-if="detail.aliases?.length"> · 别名 {{ detail.aliases.join(' · ') }}</template></div>
               <div v-if="profile?.facts.length" class="profile-facts">
                 <p v-for="fact in profile.facts" :key="fact.label"><small>{{fact.label}}</small>{{fact.text}}</p>
               </div>
@@ -509,10 +513,10 @@ watch(() => props.focusCategory, target => {
               <p v-if="detail.quote" class="dquote">{{ detail.quote }}</p>
               <p v-if="detail.note" class="dnote">{{ detail.note }}</p>
               <div v-if="personDetail" class="tj-person-record">
-                <section v-if="showGrade(detail.grade) || detail.tags?.length">
-                  <h3>品阶</h3>
-                  <p v-if="showGrade(detail.grade)">{{ detail.grade }}</p>
-                  <p v-if="showGrade(detail.grade) && personDetail.grade?.desc" class="record-meta">{{ personDetail.grade.desc }}</p>
+                <section v-if="showGrade(detail) || detail.tags?.length">
+                  <h3>{{ showGrade(detail) ? (detail.tags?.length ? `${personRankTitle || '阶位'}与标签` : (personRankTitle || '阶位')) : '标签' }}</h3>
+                  <p v-if="showGrade(detail)">{{ detail.grade }}</p>
+                  <p v-if="showGrade(detail) && personDetail.grade?.desc" class="record-meta">{{ personDetail.grade.desc }}</p>
                   <p v-if="detail.tags?.length" class="record-meta">{{ detail.tags.join(' · ') }}</p>
                 </section>
                 <section v-if="knownCore.length">
@@ -575,7 +579,7 @@ watch(() => props.focusCategory, target => {
                   <h3>同场条目</h3>
                   <ul>
                     <li v-for="entry in personDetail.relatedEntries" :key="entry.name">
-                      <p><component :is="iconOf(entry.kind)" class="record-kind" :size="14" :stroke-width="1.7" aria-hidden="true" />{{ entry.name }} <span class="record-meta">{{ entry.kind }} · {{ entry.grade }}</span></p>
+                      <p><component :is="iconOf(entry.kind)" class="record-kind" :size="14" :stroke-width="1.7" aria-hidden="true" />{{ entry.name }} <span class="record-meta">{{ displayKind(entry.kind, state) }}<template v-if="showGrade(entry)"> · {{ entry.grade }}</template></span></p>
                       <p class="record-meta">{{ briefOf(entry) }}</p>
                     </li>
                   </ul>

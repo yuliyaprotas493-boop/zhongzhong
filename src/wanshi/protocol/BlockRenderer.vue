@@ -20,8 +20,9 @@ import {speechRanges, voiceParts} from '../ui/edition/storyType';
 import '../ui/theme/pages/story-type.css';
 import { type SpiritRootSelection } from './spiritRoot';
 import { scanProse, parseProse, indexSnapshot } from './tujianScan';
-import { publicEntryTip } from '../core/entryPresentation'
-import { registryGrades, findGrade, kindToCategory, type TujianRegistry, type TujianEntry } from '../core/tujian';
+import { publicEntryTip, visibleGrade, displayKind } from '../core/entryPresentation'
+import { resolveCategoryForKind } from '../core/worldSchema';
+import { registryGrades, findGrade, type TujianRegistry, type TujianEntry } from '../core/tujian';
 import { splitProse, createStreamSplitter } from '../ui/prose';
 import { ttsReady, speakingId, speakTts, stopTts } from '../core/tts';
 import { onBeforeUnmount, onMounted, watch } from 'vue';
@@ -298,7 +299,7 @@ const card = computed(() => {
   const key = Object.keys(reg.entries).find(k => k === want || k.trim() === want || k.replace(/\s+/g, '') === wN);
   const e = key ? reg.entries[key] : null;
   if (!e) return { miss: want };
-  const color = findGrade(reg, kindToCategory(e.kind), e.grade)?.color || '';
+  const color = findGrade(reg, resolveCategoryForKind(reg, e.kind), e.grade)?.color || '';
   return { entry: e, color, segs: parseProse(e.desc || '', reg, mapGrade) };
 });
 /* 标记里的品级写法 → 档位颜色（详情卡内高亮用） */
@@ -591,9 +592,9 @@ function stageBack() {
   <div v-else-if="block.type === 'card'" class="tj-card block story-record">
     <template v-if="card && card.entry">
       <div class="tj-card-head">
-        <span class="tj-card-grade" :style="card.color ? { '--gc': card.color } : null">{{ card.entry.grade }}</span>
+        <span v-if="visibleGrade(card.entry, state)" class="tj-card-grade" :style="card.color ? { '--gc': card.color } : null">{{ card.entry.grade }}</span>
         <span class="tj-card-name">{{ card.entry.name }}</span>
-        <span class="tj-card-kind">{{ card.entry.kind }}</span>
+        <span class="tj-card-kind">{{ displayKind(card.entry.kind, state) }}</span>
       </div>
       <p class="tj-card-desc"><template v-for="(seg, i) in card.segs" :key="i"><Tooltip v-if="seg.entry" :content="publicEntryTip(seg.entry,state)" :grades="tipGrades"><strong v-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></Tooltip><span v-else-if="seg.grade" class="tj-card-hl" :style="gradeColor(seg.grade) ? { color: gradeColor(seg.grade) } : null">{{ seg.t }}</span><span v-else-if="seg.color" :style="{ color: seg.color }">{{ seg.t }}</span><strong v-else-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></template></p>
       <div v-if="card.entry.tags && card.entry.tags.length" class="tj-card-tags"><span v-for="tg in card.entry.tags" :key="tg" class="tj-card-tag">{{ tg }}</span></div>

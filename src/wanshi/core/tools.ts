@@ -119,9 +119,10 @@ function stageWrite(state: GameState, writes: WriteSlice) {
   const draft = { ...state };
   const originalRegistry = writes === 'tujian' || writes === 'both' ? state.tujian : undefined;
   if (originalRegistry && typeof originalRegistry === 'object') {
-    const { ladders, entries, status, tasks } = originalRegistry;
+    const { ladders, entries, status, tasks, schema } = originalRegistry;
     draft.tujian = {
       ...originalRegistry,
+      ...(schema ? { schema: safeClone(schema) } : {}),
       ladders: ladders && Object.fromEntries(Object.entries(ladders).map(([key, ladder]) => [key, Array.isArray(ladder) ? ladder.map(g => safeClone(g)) : ladder])),
       entries: entries && Object.fromEntries(Object.entries(entries).map(([key, entry]) => [key, safeClone(entry)])),
       status: status && Object.fromEntries(Object.entries(status).map(([key, value]) => [key, safeClone(value)])),

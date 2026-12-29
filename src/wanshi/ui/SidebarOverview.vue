@@ -5,7 +5,9 @@ import { computed, ref, watch } from 'vue';
 import { User, Package, Coins, MountainSnow, MapPin, Layers, SlidersHorizontal, Check } from './icons';
 import { store } from '../core/storage';
 import { SIDEBAR_OVERVIEW_PREF_PREFIX } from '../text/storageKeys';
-import { kindToCategory, peekTujian } from '../core/tujian';
+import { peekTujian } from '../core/tujian';
+import { resolveCategoryForKind } from '../core/worldSchema';
+import { displayCategory } from '../core/entryPresentation';
 import type { GameState } from '../types';
 import { SIDEBAR_TYPES, sidebarMetrics, sidebarView, parseSidebarPreference, serializeSidebarPreference, toggleSidebarType, type SidebarType, type SidebarCategory } from '../genui/art-policy/sidebar';
 const props = defineProps<{ state:GameState; open:boolean; slotId:string }>();
@@ -14,9 +16,10 @@ const icons = { 人物:User, 物品:Package, 货币:Coins, 宗门:MountainSnow, 
 // Same shelf predicate as TujianBoard's normal (non-archived, no search) view.
 const current = computed(()=>{
   const counts:Partial<Record<SidebarCategory,number>>={};
-  for(const e of Object.values(peekTujian(props.state).entries)){
+  const reg = peekTujian(props.state);
+  for(const e of Object.values(reg.entries)){
     if(e.archived)continue;
-    const cat=kindToCategory(e.kind);counts[cat]=(counts[cat]??0)+1;
+    const cat=resolveCategoryForKind(reg, e.kind);counts[cat]=(counts[cat]??0)+1;
   }
   return sidebarMetrics(counts);
 });
@@ -53,11 +56,11 @@ function toggle(id:SidebarType){
       <button type="button" class="pb-overview-manage" :aria-expanded="editing" :aria-label="editing ? '完成概览设置' : '调整概览显示'" @click="editing=!editing"><component :is="editing ? Check : SlidersHorizontal" aria-hidden="true"/><span>{{ editing ? '完成' : '展示' }}</span></button>
     </div>
     <div v-if="view.visible.length" class="pb-category-field" :style="{ '--columns': columns }">
-      <button v-for="c in view.visible" :key="c.id" type="button" class="pb-category" :data-mark="c.mark" :aria-label="`${c.cat} ${c.count} 项，打开分类`" @click="emit('open-category',c.cat)"><component :is="icons[c.cat]" aria-hidden="true"/><strong>{{ c.count }}</strong><span>{{ c.cat }}</span></button>
+      <button v-for="c in view.visible" :key="c.id" type="button" class="pb-category" :data-mark="c.mark" :aria-label="`${displayCategory(c.cat, state)} ${c.count} 项，打开分类`" @click="emit('open-category',c.cat)"><component :is="icons[c.cat]" aria-hidden="true"/><strong>{{ c.count }}</strong><span>{{ displayCategory(c.cat, state) }}</span></button>
     </div>
     <button v-if="view.pending && !editing" class="update-categories" type="button" @click="openingIds = current.map(c => c.id)">显示新增分类</button>
     <div v-if="editing" class="pb-overview-options" aria-label="概览展示偏好">
-      <button v-for="[cat,id] in manageable" :key="id" type="button" :aria-pressed="!hidden.includes(id)" @click="toggle(id)">{{ cat }}<Check v-if="!hidden.includes(id)" aria-hidden="true"/></button>
+      <button v-for="[cat,id] in manageable" :key="id" type="button" :aria-pressed="!hidden.includes(id)" @click="toggle(id)">{{ displayCategory(cat, state) }}<Check v-if="!hidden.includes(id)" aria-hidden="true"/></button>
       <p>只改变侧栏展示，图鉴与小说记录不受影响。</p>
     </div>
     <p v-if="saveFailed" role="status" class="pb-overview-warning">无法保存展示偏好，本次会话有效。</p>
