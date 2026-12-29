@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
-import { ChevronDown, PanelLeft, Settings } from '../icons'
+import { ChevronDown, PanelLeft } from '../icons'
 
 const props = defineProps<{
   title:string
@@ -10,7 +10,7 @@ const props = defineProps<{
   chat?:boolean
   model?:string
 }>()
-const emit = defineEmits<{ list:[]; settings:[]; model:[] }>()
+const emit = defineEmits<{ list:[]; model:[] }>()
 const menuButton = useTemplateRef<HTMLButtonElement>('menuButton')
 const heading = computed(() => props.chat && /^对话存档(?:\s*[·.\d（）() ]+)?$/.test(props.title) ? '种种' : props.title)
 defineExpose({menuButton})
@@ -20,8 +20,7 @@ defineExpose({menuButton})
   <header class="chat-top" :class="{'story-mast':mobile && !welcome && !chat}">
     <button v-if="showMenu" ref="menuButton" type="button" class="top-icon"
       :aria-label="mobile ? '打开导航' : '展开侧栏'" @click="emit('list')">
-      <svg v-if="mobile" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3.5 8h17M3.5 15.5h11.5"/></svg>
-      <PanelLeft v-else/>
+      <PanelLeft/>
     </button>
     <h1 v-if="mobile && !welcome" class="top-title">
       <strong :title="heading" tabindex="0">{{heading}}</strong>
@@ -31,7 +30,6 @@ defineExpose({menuButton})
     </button>
     <div class="top-actions">
       <slot/>
-      <button v-if="welcome && showMenu" type="button" class="top-icon" aria-label="设置" @click="emit('settings')"><Settings/></button>
     </div>
   </header>
 </template>
@@ -39,33 +37,34 @@ defineExpose({menuButton})
 <style scoped>
 .chat-top {
   position:relative;display:flex;flex:none;align-items:center;min-width:0;
-  min-height:64px;padding:10px clamp(14px,1.7vw,24px);gap:6px;
+  min-height:46px;padding:4px 16px;gap:6px;
+  border-bottom:1px solid var(--chat-rim);
   color:var(--chat-ink);box-sizing:border-box;z-index:3;
 }
 .chat-top button {
   display:inline-flex;align-items:center;justify-content:center;flex:none;
-  height:44px;border:0;border-radius:50px;padding:0;margin:0;min-width:0;
-  background:none;color:inherit;font:500 14px/1.4 var(--sans);cursor:pointer;
+  height:34px;border:0;border-radius:8px;padding:0;margin:0;min-width:0;
+  background:none;color:inherit;font:500 13.5px/1.4 var(--sans);cursor:pointer;
   transition:background .16s,transform .16s var(--chat-ease),color .16s
 }
-.top-icon {width:44px}
-.top-icon svg {width:21px;height:21px;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.top-icon {width:34px;height:34px;border-radius:9px}
+.top-icon svg {width:18px;height:18px;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .chat-top .top-title {
-  display:flex;align-items:center;margin:0;flex:0 1 auto;gap:6px;min-width:0;padding-inline:12px 10px;border-radius:16px;
+  display:flex;align-items:center;margin:0;flex:0 1 auto;gap:6px;min-width:0;
+  height:32px;padding-inline:11px 9px;border-radius:9px;
   max-width:min(62%,520px);letter-spacing:0
 }
-.top-title strong {font:560 16px/1.45 var(--sans);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.top-title svg {width:16px;height:16px;color:var(--chat-quiet);flex:none;stroke-width:1.8}
+.chat-top button.top-title {
+  background:var(--chat-lift);border:1px solid var(--chat-frame);box-shadow:var(--zz-elev-card)
+}
+.top-title strong {font:500 14px/1.45 var(--sans);color:var(--chat-quiet);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:color 150ms var(--zz-ease)}
+@media(hover:hover) {.chat-top .top-title:hover strong {color:var(--chat-ink)}}
+.top-title svg {width:16px;height:16px;color:var(--chat-quiet);flex:none;stroke-width:1.8;transition:transform 200ms cubic-bezier(.4,0,.2,1)}
 .top-actions {margin-inline-start:auto;display:flex;align-items:center;flex:none;gap:2px}
 .top-actions:empty {display:none}
-.top-actions :slotted(.ed-jump) {
-  width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:50%;
-  background:none;color:var(--chat-leaf);cursor:pointer
-}
-.top-actions :deep(.ed-jump svg) {width:18px;height:18px}
 .top-actions .top-icon:last-child {margin-left:2px}
 @media(hover:hover) {.chat-top button:hover {background:var(--chat-hover);color:var(--chat-ink)}}
-.chat-top button:active,.chat-top button[aria-expanded=true] {background:var(--chat-pressed);transform:scale(.97)}
+.chat-top button:active,.chat-top button[aria-expanded=true] {background:var(--chat-pressed)}
 @media(max-width:959px) {
   .chat-top {
     min-height:64px;padding:10px 14px;
@@ -76,9 +75,8 @@ defineExpose({menuButton})
     border-radius:22px;
   }
   .top-title strong {font-size:15px;letter-spacing:.002em}
-  .chat-top > .top-icon,.chat-top .top-actions {
-    background:var(--chat-glass);backdrop-filter:saturate(1.14) blur(14px);
-    box-shadow:0 0 0 1px var(--chat-rim),var(--chat-subtle);border-radius:30px
+  .chat-top .top-actions {
+    background:transparent;box-shadow:none;border-radius:12px
   }
   .top-actions {grid-column:3;justify-self:end;margin:0;gap:0}
   .top-actions .top-icon:last-child {margin:0}
@@ -106,13 +104,12 @@ defineExpose({menuButton})
   .story-mast h1.top-title strong {
     color:var(--chat-ink); font:600 18px/1.5 var(--chat-serif); letter-spacing:.045em
   }
-  .chat-top > .top-icon,.chat-top .top-actions {
-    background:color-mix(in srgb,var(--chat-you) 70%,transparent); box-shadow:none;
-    backdrop-filter:saturate(150%) blur(10px); -webkit-backdrop-filter:saturate(150%) blur(10px)
+  .chat-top .top-actions {
+    background:transparent;box-shadow:none;
+    backdrop-filter:none;-webkit-backdrop-filter:none
   }
   .chat-top :is(button,.top-actions){touch-action:manipulation}
-  .top-actions :slotted(.ed-jump) {color:var(--chat-leaf)}
-  .chat-top button:active {background:var(--chat-pressed); transform:scale(.93)}
+  .chat-top button:active {background:var(--chat-pressed)}
 }
 @media(max-height:500px) and (max-width:959px) {
   .chat-top {padding-block:1px; min-height:46px}

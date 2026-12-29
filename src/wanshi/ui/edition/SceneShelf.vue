@@ -56,13 +56,18 @@ section:first-child{margin-top:18px}
 h3 {font:600 16px/1.5 var(--sans);color:var(--ink);margin:0 0 6px}
 .shelf-row,.ed-object{border-bottom:1px solid var(--line)}
 button{background:none;border:0;cursor:pointer;color:var(--ink);padding:0;text-align:left}
-.entry {display:flex;width:100%;align-items:center;gap:10px;min-height:52px;font:15px/1.6 var(--sans)}
+.entry {display:flex;width:100%;align-items:center;gap:10px;min-height:48px;padding:0 4px;border-radius:8px;font:14.5px/1.6 var(--sans);transition:background 150ms var(--zz-ease)}
+.entry:hover {background:var(--chat-hover)}
 .entry b {font-weight:500;overflow-wrap:anywhere}
 .entry span {margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
-.entry svg {width:16px;height:16px;color:var(--muted);flex:none}
+.entry svg {width:16px;height:16px;color:var(--muted);flex:none;transition:transform 200ms cubic-bezier(.22,1,.36,1)}
 .entry[aria-expanded=true] svg {transform:rotate(180deg)}
 .entry em {font:13px var(--sans);color:var(--muted)}
 .excerpts{padding-bottom:10px}
+@media(prefers-reduced-motion:no-preference) {
+  .excerpts {animation:shelf-reveal 180ms cubic-bezier(.22,1,.36,1)}
+  @keyframes shelf-reveal {from {opacity:0;transform:translateY(-4px)}}
+}
 .more {min-height:44px;font:14px/1.5 var(--sans);color:var(--muted)}
 .person-note {font:15px/1.8 var(--ed-prose);overflow-wrap:anywhere;margin:0 0 12px}
 .ed-object {padding:2px 0}

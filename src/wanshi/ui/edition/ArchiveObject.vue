@@ -2,6 +2,7 @@
 // No iframe, WASM download, message listener, or model call just for listing
 // a document. The isolated object is only instantiated by an explicit tap.
 import { computed, defineAsyncComponent, nextTick, ref } from 'vue'
+import { ChevronDown, FileText } from '../icons'
 import type { DocumentGroup } from '../../core/objectRecords'
 const Widget = defineAsyncComponent(()=>import('../../protocol/WidgetBlock.vue'))
 const props=defineProps<{ group:DocumentGroup; scenes:Map<number,number>; leaf?:boolean }>()
@@ -34,20 +35,36 @@ function close(){
       @collapse="close" @quote="line=>$emit('quote',current.index,line)"/>
   </template>
   <button v-else ref="button" type="button" class="bound-object" @click="opened=true">
-    <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" aria-hidden="true">
-      <path d="m4 5 11-2 3 14-11 2z"/><path d="m8 9 6-1m-5.5 4 4.5-.75" stroke-linecap="round"/>
-    </svg>
-    <span>{{group.title}}</span><small>{{group.copies.length>1 ? group.copies.length+' 处' : leaf ? '展开' : '回看'}}</small>
+    <FileText class="bound-glyph" aria-hidden="true"/>
+    <span class="bound-title">{{group.title}}</span>
+    <span class="bound-action">{{group.copies.length>1 ? group.copies.length+' 处' : leaf ? '展开' : '回看'}}<ChevronDown aria-hidden="true"/></span>
   </button>
 </template>
 <style scoped>
 .document-versions{display:flex;align-items:center;gap:6px;margin:6px 0;overflow:auto;scrollbar-width:thin}
-.document-versions button{min-height:44px;flex:none;padding:0 13px;background:none;color:var(--muted);font:14px/1.4 var(--sans);border:0;border-radius:22px;cursor:pointer}
-.document-versions button[aria-pressed=true]{color:var(--ink);background:var(--chrome);font-weight:550}
-.bound-object {display:flex;align-items:center;gap:10px;width:100%;min-height:48px;box-sizing:border-box;cursor:pointer;
-  margin:0;text-align:left;padding:4px 0;color:var(--ink);background:none;border:none;border-radius:0;font:15px/1.55 var(--sans)}
-.bound-object small {color:var(--muted);margin-left:auto;font-size:13px;white-space:nowrap}
-.bound-object span {overflow-wrap:anywhere;min-width:0}
-.bound-object svg {flex:none;width:18px;height:18px;color:var(--muted)}
-.bound-object:hover small,.bound-object:active span {color:var(--accent)}
+.document-versions button{min-height:36px;flex:none;padding:0 12px;background:none;color:var(--chat-quiet,var(--muted));font:13px/1.4 var(--sans);border:1px solid transparent;border-radius:8px;cursor:pointer;transition:background 150ms,color 150ms}
+.document-versions button[aria-pressed=true]{color:var(--chat-ink,var(--ink));background:var(--chat-lift,var(--surface));border-color:var(--chat-frame,var(--line));box-shadow:var(--zz-elev-card);font-weight:560}
+.bound-object {
+  display:flex;align-items:center;gap:10px;width:100%;min-height:42px;box-sizing:border-box;cursor:pointer;
+  margin:4px 0;text-align:left;padding:6px 8px 6px 14px;color:var(--chat-ink,var(--ink));
+  background:var(--chat-you,var(--surface-2));border:1px solid var(--chat-frame,var(--line));border-radius:12px;
+  font:500 13.5px/1.4 var(--sans);transition:border-color 150ms var(--zz-ease),background 150ms var(--zz-ease)
+}
+.bound-title {flex:1;overflow-wrap:anywhere;min-width:0}
+.bound-glyph {flex:none;width:16px;height:16px;color:var(--chat-leaf,var(--ink));stroke-width:1.7}
+.bound-action {
+  display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;flex:none;
+  border-radius:8px;background:var(--chat-lift,var(--surface));border:1px solid var(--chat-frame,var(--line));
+  box-shadow:var(--zz-elev-card);font:500 12.5px/1 var(--sans);color:var(--chat-ink,var(--ink));
+  transition:transform 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease)
+}
+.bound-action svg {width:13px;height:13px;color:var(--chat-quiet,var(--muted));transition:transform 180ms cubic-bezier(.22,1,.36,1)}
+.bound-object:hover {border-color:rgba(0,0,0,.14)}
+.bound-object:hover .bound-action {box-shadow:var(--zz-elev-card-hover);transform:translateY(-0.5px)}
+.bound-object:hover .bound-action svg {transform:translateY(1.5px)}
+.bound-object:active .bound-action {box-shadow:var(--zz-elev-recessed);transform:translateY(0.5px)}
+@media(prefers-reduced-motion:no-preference) {
+  .bound-object {animation:obj-settle 180ms cubic-bezier(.22,1,.36,1)}
+  @keyframes obj-settle {from {opacity:.65;transform:translateY(-3px)}}
+}
 </style>

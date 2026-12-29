@@ -6,6 +6,7 @@ import { vSelectionGlide } from '../ui/selectionGlide';
 import { optionMeasure } from '../genui/art-policy/presentation';
 import type { ChoiceSubmission, GameBlock, GameState } from '../types';
 import { legacyDraftOptions } from './compatDraft';
+import { planChoices } from './choicePlanner';
 import { collectForm, decisionSummary, hasLaterAssistant, interactiveOrdinal, isInteractiveBlock, isLatestReceipt, receiptOf, restoreDecision } from './forms';
 import StoryGallery from '../ui/StoryGallery.vue';
 import WidgetReceipt from './WidgetReceipt.vue'
@@ -380,6 +381,7 @@ function cancelDecisionEdit() { editingDecision.value = false; }
 const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 const writeButton = ref<HTMLButtonElement>();
 const recoveredOptions = computed(() => legacyDraftOptions(props.block));
+const plannedChoices = computed(() => props.block.type === 'choices' ? planChoices(props.block.items) : []);
 const openItem = computed(() => props.block.type === 'choices' ? props.block.items.find(item => item.opens) : undefined);
 const choiceLocked = computed(() => locked.value || (!editingDecision.value && props.state.phase === 'life' && !props.choiceActive));
 // 允许原有的留空推进，但「继续剧情」本身不是发送授权。确认只属于当前这张卡。
@@ -660,19 +662,70 @@ function stageBack() {
     </template>
   </div>
 
-  <!-- Compatibility projection: draft only, not a restored legacy capability. -->
-  <div v-if="block.type === 'choices'" class="legacy-choices prose block">
-    <template v-if="!compatibilityDraft">
-      <p v-for="(item, i) in block.items.filter(it => !it.opens)" :key="i">{{ CN_NUM[i] ?? i + 1 }}. {{ item.title }}<span v-if="item.detail"> —— {{ item.detail }}</span></p>
-      <p v-if="openItem"><em>{{ openItem.title }}<span v-if="openItem.detail">：{{ openItem.detail }}</span></em></p>
-    </template>
-    <template v-else>
-    <div v-for="(item, i) in recoveredOptions" :key="i" class="compat-option">
-      <button v-if="item.draft" type="button" class="u-btn u-btn-secondary compat-draft" @click="emit('compatibility-draft', i)">{{ item.label }}</button>
-      <span v-else>{{ item.label }}</span><span v-if="item.detail"> —— {{ item.detail }}</span>
+  <!-- 选项卡（统一极简多选单 + 自定义补充栏） -->
+  <div v-if="block.type === 'choices'" class="zz-choices block" :class="{ 'is-decided': decided, 'is-ready': choiceReady }">
+    <div v-if="decided" class="decision-line">
+      <span class="decision-mark" aria-hidden="true">✓</span>
+      <span class="decision-text">{{ decisionText }}</span>
+      <span v-if="decisionRevised" class="decision-revised">已修改</span>
+      <button v-if="canEditDecision" type="button" class="decision-edit" @click="startDecisionEdit">修改</button>
     </div>
+    <template v-else>
+      <div v-if="editingDecision" class="decision-editing">
+        <span>修改本轮决定</span>
+        <button type="button" class="decision-cancel" @click="cancelDecisionEdit">取消</button>
+      </div>
+      <div class="zz-choices-head">
+        <span>行动抉择</span>
+        <span class="zz-choices-meta" :class="{ 'has-pick': block.picked.length }">{{ block.picked.length ? '已选 ' + block.picked.length + ' 项' : '可多选 · 可补充' }}</span>
+      </div>
+      <div class="zz-choices-rows" role="group" aria-label="行动选项">
+        <button
+          v-for="opt in plannedChoices"
+          :key="opt.sourceIndex"
+          type="button"
+          class="zz-choice-row"
+          :class="{ 'is-on': block.picked.includes(opt.sourceIndex) }"
+          :aria-pressed="block.picked.includes(opt.sourceIndex)"
+          :disabled="choiceLocked"
+          @click="toggleChoice(opt.sourceIndex)"
+        >
+          <span class="zz-choice-box" aria-hidden="true">
+            <svg v-if="block.picked.includes(opt.sourceIndex)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 10-10"/></svg>
+          </span>
+          <span class="zz-choice-body">
+            <span class="zz-choice-top">
+              <span class="zz-choice-title">{{ opt.title }}</span>
+              <span v-if="opt.tag" class="zz-choice-tag">{{ opt.tag }}</span>
+            </span>
+            <span v-if="opt.detail" class="zz-choice-desc">{{ opt.detail }}</span>
+          </span>
+        </button>
+      </div>
+      <div class="zz-choice-bar">
+        <input
+          v-model="block.freeText"
+          type="text"
+          class="zz-choice-input"
+          placeholder="补充说明，或直接输入其他打算…"
+          :aria-label="openItem?.title || '补充说明'"
+          :disabled="choiceLocked"
+          @keydown.enter.prevent="!choiceLocked && choiceReady && commitChoices($event as unknown as MouseEvent)"
+        />
+        <button
+          v-if="!choiceLocked && (block.picked.length || block.freeText.trim())"
+          type="button"
+          class="zz-choice-clear"
+          @click="cancelChoice"
+        >清空</button>
+        <button
+          type="button"
+          class="zz-choice-send"
+          :disabled="choiceLocked || !choiceReady"
+          @click="commitChoices($event)"
+        >{{ block.picked.length ? '发送 · ' + block.picked.length : '发送' }}</button>
+      </div>
     </template>
-    <small v-if="compatibilityDraft && recoveredOptions.some(item => item.draft)">点选填入输入栏，发送前可编辑。</small>
   </div>
   <!-- 动态表格 -->
   <div v-else-if="block.type === 'dtable'" class="dtable block composition-rail" data-rail-kind="comparison">
@@ -908,4 +961,169 @@ function stageBack() {
 <style scoped>
 .compat-option { overflow-wrap: anywhere; margin-block: .35em; }
 .compat-draft { max-inline-size: 100%; white-space: normal; text-align: start; min-block-size: 2.5rem; }
+.zz-choices {
+  margin-top: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--chat-frame, var(--zz-line));
+  background: var(--chat-lift, var(--zz-canvas));
+  box-shadow: var(--zz-elev-card);
+  overflow: hidden;
+}
+.zz-choices.is-decided {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.zz-choices-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--chat-rim, rgba(0,0,0,.06));
+  font: 500 12px/1.3 var(--sans);
+  letter-spacing: .04em;
+  color: var(--chat-quiet, var(--zz-ink-soft));
+}
+.zz-choices-meta.has-pick {
+  color: var(--chat-leaf, #B4532A);
+  font-weight: 560;
+}
+.zz-choices-rows {
+  display: flex;
+  flex-direction: column;
+}
+.zz-choice-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.zz-choice-tag {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--zz-wash);
+  color: var(--chat-quiet, var(--zz-ink-soft));
+  font: 500 11.5px/1.2 var(--sans);
+  letter-spacing: .02em;
+}
+.zz-choice-row.is-on .zz-choice-tag {
+  background: color-mix(in srgb, var(--chat-leaf, #B4532A) 12%, transparent);
+  color: var(--chat-leaf, #B4532A);
+}
+.zz-choice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 13px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--chat-rim, rgba(0,0,0,.06));
+  border-radius: 0;
+  background: transparent;
+  color: var(--chat-ink, var(--zz-ink));
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms var(--zz-ease);
+}
+.zz-choice-row:last-child { border-bottom: 0; }
+@media (hover: hover) {
+  .zz-choice-row:hover:not(:disabled) { background: var(--zz-wash); }
+}
+.zz-choice-row.is-on {
+  background: color-mix(in srgb, var(--chat-leaf, #B4532A) 5%, var(--chat-lift, #FFFFFF));
+}
+.zz-choice-row:disabled { opacity: .55; cursor: default; }
+.zz-choice-box {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  border-radius: 4px;
+  border: 1.5px solid var(--chat-faint, var(--zz-line-strong));
+  background: var(--chat-paper, var(--zz-canvas));
+  color: var(--chat-on-send, #FFFFFF);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  transition: background-color 140ms var(--zz-ease), border-color 140ms var(--zz-ease);
+}
+.zz-choice-box svg { width: 11px; height: 11px; }
+.zz-choice-row.is-on .zz-choice-box {
+  background: var(--chat-send, #18181B);
+  border-color: var(--chat-send, #18181B);
+}
+.zz-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.zz-choice-title {
+  font: 500 14.5px/1.42 var(--sans);
+  color: var(--chat-ink, var(--zz-ink));
+}
+.zz-choice-row.is-on .zz-choice-title { font-weight: 560; }
+.zz-choice-desc {
+  font: 400 12.5px/1.5 var(--sans);
+  color: var(--chat-quiet, var(--zz-ink-soft));
+}
+.zz-choice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+  border-top: 1px solid var(--chat-frame, var(--zz-line));
+  background: color-mix(in srgb, var(--zz-wash) 70%, var(--chat-lift, #FFFFFF));
+}
+.zz-choice-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--chat-ink, var(--zz-ink));
+  font: 400 13.5px/1.4 var(--sans);
+  outline: none;
+}
+.zz-choice-input::placeholder { color: var(--chat-faint, var(--zz-ink-faint)); }
+.zz-choice-clear {
+  flex: none;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--chat-quiet, var(--zz-ink-soft));
+  font: 450 12.5px/1 var(--sans);
+  cursor: pointer;
+}
+.zz-choice-clear:hover { color: var(--chat-ink); background: var(--zz-wash-strong); }
+.zz-choice-send {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--chat-send, #18181B);
+  color: var(--chat-on-send, #FFFFFF);
+  box-shadow: var(--zz-elev-keycap);
+  font: 520 13px/1 var(--sans);
+  cursor: pointer;
+  transition: transform 140ms var(--zz-ease), box-shadow 140ms var(--zz-ease), opacity 140ms var(--zz-ease);
+}
+.zz-choice-send:hover:not(:disabled) { transform: translateY(-0.5px); }
+.zz-choice-send:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--zz-elev-keycap-pressed); }
+.zz-choice-send:disabled {
+  background: transparent;
+  color: var(--chat-faint, var(--zz-ink-faint));
+  border: 1px solid var(--chat-frame, var(--zz-line));
+  box-shadow: var(--zz-elev-recessed);
+  cursor: default;
+}
 </style>

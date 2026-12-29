@@ -9,7 +9,7 @@ import { narrativeLines, precedingAction } from '../../core/loopRecall'
 import { readBookmarks } from '../../core/messageRef'
 import type { GameState, StoryMark } from '../../types'
 import type { SceneSource } from '../../core/sceneSearch'
-import { CLUE_LIMIT, passageAt, storyMarks, type Passage, type Kept } from '../../core/storyMarks'
+import { passageAt, storyMarks, type Passage, type Kept } from '../../core/storyMarks'
 
 const props = defineProps<{ state: GameState; slotId: string; markVersion: number; turns:Map<number, {first:number;last:number}> }>()
 defineEmits<{ mark:[index:number,passage:Passage,kind:StoryMark['kind']]; locate:[source:SceneSource]; quote: [index: number, text: string] }>()
@@ -17,7 +17,6 @@ const query = ref('')
 const marked = ref(false)
 const limit = ref(14)
 const saved = computed(()=>storyMarks(props.state))
-const pins = computed(()=>saved.value.filter(m=>m.kind==='clue').length)
 const old = computed(() => {
   void props.markVersion
   return readBookmarks(props.slotId).sort((a,b) => b.at - a.at)
@@ -110,7 +109,6 @@ watch([query,marked], () => { limit.value = 14 })
         <button class="compare-quote" type="button" @click="$emit('quote',pair.before.index,pair.before.excerpt+'　／　'+pair.after.excerpt)">引用这两处 <ArrowUp/></button>
       </details>
     </details>
-    <p v-if="marked && !query && saved.length" class="mark-help">线索 {{ pins }} / {{ CLUE_LIMIT }} · 随下一幕给模型参考。收藏只留给你。</p>
     <h2 v-if="results.length">{{ marked ? '线索与收藏' : query ? '相关原文' : '走过的片段' }}</h2>
     <details v-for="row in results.slice(0,limit)" :key="row.id" class="journal-entry">
       <summary>
@@ -144,13 +142,16 @@ watch([query,marked], () => { limit.value = 14 })
 .journal {max-width:680px;margin:auto;padding:6px var(--ed-gutter) 44px;line-height:1.7}
 .journal button {display:flex;align-items:center;gap:8px;color:inherit;background:none;border:0;cursor:pointer;text-align:start;padding:0;font:inherit}
 .journal-tools {display:flex;align-items:center;gap:12px;margin:12px 0 28px}
-.journal-tools label {display:flex;align-items:center;gap:10px;padding:0 16px;min-width:0;height:48px;background:var(--ed-wash);border-radius:18px;color:var(--muted);flex:1}
+.journal-tools label {display:flex;align-items:center;gap:10px;padding:0 16px;min-width:0;height:46px;background:var(--chat-lift,#FFFFFF);border:1px solid var(--chat-frame,rgba(22,21,19,.14));box-shadow:var(--zz-elev-recessed);border-radius:12px;color:var(--chat-quiet,var(--muted));flex:1;transition:border-color 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease)}
 .journal-tools input {flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--ink);font:16px var(--sans);padding:0}
-.journal-tools label:focus-within{outline:1px solid var(--muted)}
+.journal-tools label:focus-within{border-color:color-mix(in srgb,var(--chat-leaf,#B4532A) 55%,var(--chat-ink,#161513));box-shadow:var(--zz-elev-tray-focus)}
 .journal-tools input::-webkit-search-cancel-button {display:none}
 .journal svg{width:17px;height:17px;flex:none}
-.journal .marks{color:var(--muted);font-size:14px;min-height:44px}
-.marks[aria-pressed=true] {color:var(--ink);font-weight:600}
+.journal .marks{color:var(--chat-ink,var(--muted));font-size:14px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--chat-frame,rgba(22,21,19,.14));background:var(--chat-lift,#FFFFFF);box-shadow:var(--zz-elev-card);transition:transform 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease),background 150ms}
+@media(hover:hover){.journal .marks:hover{transform:translateY(-1px);box-shadow:var(--zz-elev-card-hover)}}
+.journal .marks:active{transform:translateY(1px);box-shadow:var(--zz-elev-recessed)}
+.marks[aria-pressed=true] {background:var(--chat-send,#181715);color:var(--chat-on-send,#FFFFFF);border-color:transparent;box-shadow:var(--zz-elev-keycap);font-weight:560}
+.marks[aria-pressed=true]:active{box-shadow:var(--zz-elev-keycap-pressed)}
 .marks[aria-pressed=true] svg {fill:currentColor}
 .journal h2 {font:580 17px/1.5 var(--sans);margin:26px 0 6px;color:var(--ink)}
 .parallel {margin:0 0 22px}
@@ -165,7 +166,8 @@ watch([query,marked], () => { limit.value = 14 })
 .compare-quote svg {width:15px;transform:rotate(45deg)}
 .journal-action{color:var(--ink);background:var(--ed-wash);padding:10px 15px 13px;border-radius:16px 16px 4px 16px;margin:0 0 8px 6%;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.7 var(--sans)}
 .journal-entry {border-bottom:1px solid var(--line)}
-.journal-entry summary {display:flex;justify-content:space-between;align-items:center;gap:18px;list-style:none;cursor:pointer;padding:17px 0}
+.journal-entry summary {display:flex;justify-content:space-between;align-items:center;gap:18px;list-style:none;cursor:pointer;padding:15px 6px;border-radius:10px;transition:background 150ms var(--zz-ease)}
+.journal-entry summary:hover {background:var(--chat-hover)}
 summary::-webkit-details-marker {display:none}
 summary>span>span {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 summary>svg {transition:transform .2s;color:var(--muted)}
@@ -174,12 +176,18 @@ details[open] summary>span>span {display:none}
 .journal small {display:block;color:var(--muted);font:normal 12px/1.8 var(--sans);letter-spacing:.05em;flex:none}
 .journal .memory-index button,.journal-text button {justify-content:space-between;width:100%;gap:12px;padding:12px 0;font-size:15px;overflow-wrap:anywhere}
 .memory-index button {border-bottom:1px solid var(--line)}
-.memory-index svg,.journal .quote-arrow {margin-left:auto;color:var(--muted);flex:none;width:16px;height:16px;transform:rotate(40deg)}
+.memory-index svg,.journal .quote-arrow {margin-left:auto;color:var(--muted);flex:none;width:16px;height:16px;transform:rotate(40deg);transition:transform 180ms cubic-bezier(.22,1,.36,1),color 150ms}
+.memory-index button:hover svg,.journal-text button:hover .quote-arrow {transform:rotate(40deg) translateY(-2px);color:var(--chat-leaf,var(--accent))}
 .memory-index button span {line-height:1.85;font-family:var(--ed-prose);text-wrap:pretty;letter-spacing:.005em}
-.journal-text {padding:0 0 10px}
+.journal-text {padding:4px 6px 12px}
+@media(prefers-reduced-motion:no-preference) {
+  .journal-entry[open] .journal-text {animation:journal-reveal 180ms cubic-bezier(.22,1,.36,1)}
+  @keyframes journal-reveal {from {opacity:0;transform:translateY(-4px)}}
+}
 .journal-text button {padding:8px 0;line-height:1.85}
 .journal-text button:hover span,.memory-index button:hover span {text-decoration:underline;text-underline-offset:4px}
-.journal .journal-next{margin:20px auto;min-height:44px;color:var(--muted)}
+.journal .journal-next{margin:20px auto;min-height:40px;padding:0 18px;border-radius:10px;border:1px solid var(--chat-frame);background:var(--chat-lift);box-shadow:var(--zz-elev-card);color:var(--chat-ink);font-size:13.5px;transition:transform 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease)}
+@media(hover:hover){.journal .journal-next:hover{transform:translateY(-1px);box-shadow:var(--zz-elev-card-hover)}}
 .journal-none {margin-top:40px;color:var(--muted);font-size:14px}
 .mark-help {margin:14px 0 0;color:var(--ed-dim);font:13px/1.7 var(--sans)}
 .journal-return {display:flex;gap:18px;justify-content:space-between}

@@ -1,10 +1,9 @@
 /* 移动端本章进度与单手翻页共用一个底栏，目录和选区工具仍用原有避让变量。 */
-.edition .reader-page .rd-progress {display:none}
+.edition .reader-page .rd-progress {display:none!important}
 @media(min-width:1280px) {
   .edition .reader-page:not(.reader-one-hand) .reader-paging {display:none}
 }
 @media(max-width:1279px) {
-  .edition .reader-page.rd-has-progress {--reader-paging-height:48px}
   .edition .reader-page .reader-scroll {scrollbar-width:none;touch-action:pan-y pinch-zoom}
   .edition .reader-page .reader-scroll::-webkit-scrollbar {display:none}
   .edition .reader-page .reader-paging {
@@ -16,27 +15,6 @@
     flex:0 0 auto;min-width:64px;height:44px;padding:0;border-radius:22px;white-space:nowrap
   }
   .edition .reader-page.reader-one-hand .reader-paging {padding-inline:8px;gap:6px}
-  .edition .reader-page .rd-progress {
-    display:flex;align-items:center;flex:auto;gap:12px;max-width:638px;min-width:0;
-    font:500 13px/1.5 var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;
-    --rd-ink:color-mix(in srgb,var(--chat-leaf) var(--reader-brightness),black)
-  }
-  .edition .reader-page .rd-progress span:last-child {width:3em;text-align:right}
-  .edition .reader-page .rd-progress input {
-    appearance:none;flex:1;min-width:0;width:100%;height:44px;box-sizing:border-box;
-    border:0;border-radius:0;margin:0;padding:0;cursor:pointer;touch-action:pan-y pinch-zoom;
-    background:linear-gradient(90deg,var(--rd-ink) var(--rd-covered,0%),var(--reader-line) 0)
-      center/100% 3px no-repeat
-  }
-  .edition .reader-page .rd-progress input::-webkit-slider-thumb {
-    appearance:none;width:16px;height:16px;border-radius:50%;background:var(--rd-ink)
-  }
-  .edition .reader-page .rd-progress input::-moz-range-thumb {
-    width:16px;height:16px;border-radius:50%;border:none;background:var(--rd-ink)
-  }
-  .edition .reader-page .rd-progress input:active::-webkit-slider-thumb {transform:scale(1.2)}
-  .edition .reader-page .rd-progress input:active::-moz-range-thumb {transform:scale(1.2)}
-  .edition .reader-page .rd-progress input:focus-visible {outline:2px solid var(--rd-ink);outline-offset:-2px}
   /* 工具条不截断正文。渐变仅在滚动区边缘，不能接管点按或选文。 */
   .edition .reader-page .reader-chrome::after,
   .edition .reader-page .reader-paging::before,

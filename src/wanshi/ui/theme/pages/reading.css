@@ -22,7 +22,7 @@
 .reader-page .rd-selection {
   position:absolute;z-index:2;inset-inline:0;margin-inline:auto;bottom:calc(var(--reader-bottom-clearance) + 16px);
   width:fit-content;display:flex;align-items:center;gap:2px;padding:4px;
-  border-radius:999px;border:1px solid var(--reader-line);box-shadow:var(--chat-float);
+  border-radius:999px;border:1px solid var(--reader-line);box-shadow:var(--zz-elev-card-hover);
   background:var(--reader-surface);color:var(--reader-ink)
 }
 .reader-page .rd-selection.above {bottom:auto;top:calc(var(--reader-top-clearance) + 12px)}
@@ -39,14 +39,14 @@
 }
 .reader-page .rd-selection button:last-child {padding:0;color:var(--reader-muted)}
 .reader-page .rd-selection button:active {background:var(--reader-line)}
-.reader-page .rd-selection .rd-quote {background:var(--chat-send);color:var(--chat-on-send)}
+.reader-page .rd-selection .rd-quote {background:var(--chat-send);color:var(--chat-on-send);box-shadow:var(--zz-elev-keycap)}
 .reader-page .rd-selection svg {height:18px;width:18px}
 @media(max-width:1279px){
   .app .book-frame.edition .reader-page {--reader-edge-top:6px;--reader-control-size:44px}
   .app .edition .reader-page .reader-toolbar {display:flex;align-items:center;gap:0;justify-content:start;box-sizing:border-box;
     padding-inline:clamp(8px,3vw,20px);height:44px;width:min(100%,680px);max-width:100%;margin:0 auto;background:var(--reader-paper)}
   .edition .reader-toolbar .ed-toolbar-space {flex:1}
-  .edition .reader-page .reader-toolbar .reader-control {width:44px;height:44px;padding:0;border-radius:50%;border:none;background:transparent;color:var(--reader-ink)}
+  .edition .reader-page .reader-toolbar .reader-control {width:36px;height:36px;min-width:36px;min-height:36px;padding:0;border-radius:9px;border:1px solid var(--chat-frame,var(--reader-line));background:var(--chat-lift,var(--reader-surface));box-shadow:var(--zz-elev-card);color:var(--chat-quiet,var(--reader-ink))}
   .edition .reader-page .reader-toolbar .reader-control:disabled{opacity:.3}
   .edition .reader-page .reader-toolbar .reader-control svg {width:20px;height:20px}
   .edition .reader-page .reader-toolbar .reader-control.reader-marked svg{fill:currentColor}
@@ -71,7 +71,7 @@
 .rd-adjust button,.rd-adjust output{display:grid;place-items:center;min-width:44px;width:clamp(44px,15vw,62px);font:14px/1.2 var(--sans);color:var(--reader-ink);background:none;border:0;font-variant-numeric:tabular-nums}
 .rd-adjust button{cursor:pointer;min-height:44px;border-radius:16px;padding:0}
 .rd-adjust button svg{width:19px;height:19px}
-.rd-adjust button[aria-pressed=true]{background:color-mix(in srgb,var(--reader-ink) 7%,transparent);font-weight:600}
+.rd-adjust button[aria-pressed=true]{background:var(--chat-lift,var(--reader-surface));box-shadow:var(--zz-elev-card);font-weight:600}
 .rd-adjust button:disabled{opacity:.3}
 .rd-adjust button:active{background:var(--reader-line)}
 .rd-adjust output{font-size:16px}
@@ -98,7 +98,7 @@
 .edition .reader-page .ed-index-shade{display:none}
 .edition .reader-page .rd-index.expanded{
   box-sizing:border-box;background:var(--reader-paper);border:1px solid var(--reader-line);
-  border-radius:20px;box-shadow:0 14px 40px #17141114;padding:15px 14px;
+  border-radius:14px;box-shadow:var(--zz-elev-canvas);padding:15px 14px;
 }
 .edition .reader-page .rd-index .rd-index-head{margin:2px 6px 9px}
 .edition .reader-page .ed-count{

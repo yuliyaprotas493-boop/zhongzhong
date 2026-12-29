@@ -1,0 +1,289 @@
+/* 《种种》前端骨架顶层契约（唯一最终生效的视觉 Token 与基础原语规则）
+ * 权威顺序：skeleton.css > edition.css > 历史主题层
+ * 规则：新组件一律只引用 --zz-* 令牌，禁止硬编码颜色/圆角/阴影/渐变/毛玻璃泡。
+ */
+
+:root {
+  /* 1. 色彩层级（自动随 素纸 / 夜读 / 雾面 主题令牌切换） */
+  --zz-chrome: var(--chrome, #F4F3F0);
+  --zz-canvas: var(--canvas, #FFFFFF);
+  --zz-ink: var(--ink, #171717);
+  --zz-accent: var(--chat-leaf, #B4532A);
+  --zz-ink-soft: color-mix(in srgb, var(--zz-ink) 64%, var(--zz-canvas));
+  --zz-ink-faint: color-mix(in srgb, var(--zz-ink) 42%, var(--zz-canvas));
+  --zz-wash: color-mix(in srgb, var(--zz-ink) 5%, var(--zz-canvas));
+  --zz-wash-strong: color-mix(in srgb, var(--zz-ink) 9%, var(--zz-canvas));
+  --zz-line: var(--line, color-mix(in srgb, var(--zz-ink) 12%, transparent));
+  --zz-line-strong: color-mix(in srgb, var(--zz-ink) 22%, transparent);
+
+  /* 2. 圆角阶梯（全站仅用这 6 档） */
+  --zz-r-xs: 8px;
+  --zz-r-sm: 12px;
+  --zz-r-md: 16px;
+  --zz-r-lg: 20px;
+  --zz-r-xl: 24px;
+  --zz-r-pill: 999px;
+
+  /* 3. 统一动效（无弹簧曲线） */
+  --zz-ease: cubic-bezier(.4, 0, .2, 1);
+  --zz-dur-fast: 150ms;
+  --zz-dur-base: 200ms;
+  --zz-dur-slow: 300ms;
+
+  /* 4. 多层物理材质与接触阴影（零彩色阴影、零光晕） */
+  --zz-shadow-float: 0 2px 8px color-mix(in srgb, var(--zz-ink) 7%, transparent);
+  --zz-elev-card: 0 1px 2px rgba(0, 0, 0, .04), inset 0 1px 0 rgba(255, 255, 255, .9);
+  --zz-elev-card-hover: 0 2px 6px rgba(0, 0, 0, .06), 0 6px 16px -6px rgba(0, 0, 0, .07), inset 0 1px 0 rgba(255, 255, 255, .95);
+  --zz-elev-tray: 0 1px 3px rgba(0, 0, 0, .05), 0 4px 14px -4px rgba(0, 0, 0, .06);
+  --zz-elev-tray-focus: 0 1px 3px rgba(0, 0, 0, .06), 0 6px 18px -4px rgba(0, 0, 0, .09);
+  --zz-elev-keycap: inset 0 1px 0 rgba(255, 255, 255, .20), inset 0 -1px 0 rgba(0, 0, 0, .20), 0 1px 2px rgba(0, 0, 0, .16);
+  --zz-elev-keycap-pressed: inset 0 1.5px 3px rgba(0, 0, 0, .32), 0 0 0 1px rgba(0, 0, 0, .20);
+  --zz-elev-recessed: inset 0 1px 2px rgba(0, 0, 0, .06);
+  --zz-elev-canvas: 0 0 0 1px rgba(0, 0, 0, .065), 0 2px 10px -4px rgba(0, 0, 0, .05);
+}
+
+:root[data-theme=night] {
+  --zz-elev-card: 0 1px 2px rgba(0, 0, 0, .36), 0 6px 14px -6px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .07);
+  --zz-elev-card-hover: 0 2px 6px rgba(0, 0, 0, .44), 0 12px 24px -8px rgba(0, 0, 0, .62), inset 0 1px 0 rgba(255, 255, 255, .11);
+  --zz-elev-tray: 0 2px 4px rgba(0, 0, 0, .4), 0 12px 28px -10px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
+  --zz-elev-tray-focus: 0 0 0 3px color-mix(in srgb, var(--zz-accent) 22%, transparent), 0 10px 24px -8px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .12);
+  --zz-elev-keycap: inset 0 1px 0 rgba(255, 255, 255, .36), inset 0 -1px 0 rgba(0, 0, 0, .28), 0 1px 3px rgba(0, 0, 0, .48), 0 4px 10px -2px rgba(0, 0, 0, .42);
+  --zz-elev-keycap-pressed: inset 0 1.5px 3px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .14);
+  --zz-elev-recessed: inset 0 1px 3px rgba(0, 0, 0, .42);
+  --zz-elev-canvas: 0 0 0 1px rgba(255, 255, 255, .08), 0 4px 12px rgba(0, 0, 0, .4), 0 20px 44px -14px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+
+/* 顶栏：平贴纸面，无 ChatGPT 式毛玻璃气泡 */
+.app .edition {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* 全站统一羽化滚动（Feathered Scroll Edges） */
+.app .edition .story-desk > .feed {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 calc(100% - 28px), transparent 100%);
+}
+.app .edition .story-desk > .feed > .feed-inner {
+  padding-top: 20px;
+  padding-bottom: 36px;
+}
+.app .edition :is(
+  .save-nav .nav-scroll,
+  .tj-scroll,
+  .tj-gal-scroll,
+  .tj-detail-scroll,
+  .reader-page .reader-scroll
+),
+.app .ed-settings .settings-page .settings-body:not(.is-playground),
+.catalog-dialog .results {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12px, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 12px, #000 calc(100% - 18px), transparent 100%);
+}
+
+/* 细静滚动条 */
+.app .edition ::-webkit-scrollbar,
+.app .ed-settings ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.app .edition ::-webkit-scrollbar-track,
+.app .ed-settings ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.app .edition ::-webkit-scrollbar-thumb,
+.app .ed-settings ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--zz-ink) 14%, transparent);
+  border-radius: 999px;
+}
+.app .edition ::-webkit-scrollbar-thumb:hover,
+.app .ed-settings ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--zz-ink) 26%, transparent);
+}
+
+/* 全站统一 9px 圆角方键帽图标按钮原语 */
+.app .edition :is(
+  .chat-top > .top-icon,
+  .nav-heading button,
+  .chat-back button,
+  .tj-panel-head .backbtn,
+  .reader-page .reader-toolbar .reader-control
+),
+.app .ed-settings .settings-page .settings-nav .icon-btn {
+  border-radius: 9px;
+  border: 1px solid var(--chat-frame, var(--zz-line));
+  background: var(--chat-lift, var(--zz-canvas));
+  box-shadow: var(--zz-elev-card);
+  color: var(--chat-quiet, var(--zz-ink-soft));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition:
+    background var(--zz-dur-fast) var(--zz-ease),
+    border-color var(--zz-dur-fast) var(--zz-ease),
+    box-shadow var(--zz-dur-fast) var(--zz-ease),
+    color var(--zz-dur-fast) var(--zz-ease),
+    transform var(--zz-dur-fast) var(--zz-ease);
+}
+@media (hover: hover) {
+  .app .edition :is(
+    .chat-top > .top-icon,
+    .nav-heading button,
+    .chat-back button,
+    .tj-panel-head .backbtn,
+    .reader-page .reader-toolbar .reader-control
+  ):not(:disabled):hover,
+  .app .ed-settings .settings-page .settings-nav .icon-btn:not(:disabled):hover {
+    color: var(--chat-ink, var(--zz-ink));
+    border-color: var(--zz-line-strong);
+    box-shadow: var(--zz-elev-card-hover);
+    transform: translateY(-0.5px);
+  }
+}
+.app .edition :is(
+  .chat-top > .top-icon,
+  .nav-heading button,
+  .chat-back button,
+  .tj-panel-head .backbtn,
+  .reader-page .reader-toolbar .reader-control
+):not(:disabled):active,
+.app .ed-settings .settings-page .settings-nav .icon-btn:not(:disabled):active {
+  box-shadow: var(--zz-elev-recessed);
+  transform: translateY(1px);
+}
+.app .edition .chat-top .top-actions {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 9px;
+}
+
+/* 胶囊按钮原语：雕刻纸面键帽质感 */
+.app .edition .u-btn {
+  border-radius: var(--zz-r-pill);
+  border: 1px solid var(--zz-line);
+  background: var(--chat-lift, var(--zz-canvas));
+  color: var(--zz-ink);
+  box-shadow: var(--zz-elev-card);
+  transition:
+    background var(--zz-dur-fast) var(--zz-ease),
+    border-color var(--zz-dur-fast) var(--zz-ease),
+    box-shadow var(--zz-dur-fast) var(--zz-ease),
+    transform var(--zz-dur-fast) var(--zz-ease);
+}
+
+@media (hover: hover) {
+  .app .edition .u-btn:not(:disabled):hover {
+    background: var(--chat-lift, var(--zz-canvas));
+    border-color: var(--zz-line-strong);
+    box-shadow: var(--zz-elev-card-hover);
+    transform: translateY(-1px);
+  }
+}
+
+.app .edition .u-btn:not(:disabled):active {
+  background: var(--zz-wash);
+  box-shadow: var(--zz-elev-recessed);
+  transform: translateY(1px);
+}
+
+/* 玩家消息气泡：圆角 18px，无阴影 */
+.app .edition .story-desk .feed .user-message {
+  border-radius: 18px;
+  background: var(--zz-wash);
+  color: var(--zz-ink);
+  box-shadow: none;
+}
+
+/* 思考/等待状态条：克制细线纸面 + 赭石单点呼吸 */
+.app .edition .generation-status {
+  color: var(--chat-quiet, var(--zz-ink-soft));
+  font: 450 13px/1.5 var(--sans);
+}
+.app .edition .story-desk .feed .generation-status .writing-wait i {
+  background: var(--chat-leaf, #B4532A);
+  border-radius: 50%;
+  animation: zz-ochre-breath 1.4s var(--zz-ease) infinite;
+}
+@keyframes zz-ochre-breath {
+  0%, 100% { opacity: .28; transform: scale(.85); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+
+/* 正文段落落墨显影：160ms 克制淡入微落 */
+@keyframes zz-ink-settle {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app .edition .story-desk .feed .prose .prose-para {
+    animation: zz-ink-settle 160ms var(--zz-ease) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app .edition .story-desk .feed .generation-status .writing-wait i {
+    animation: none;
+  }
+}
+.app .edition .thinking-peek {
+  border-radius: var(--zz-r-sm);
+  border: 1px solid var(--chat-frame, var(--zz-line));
+  background: var(--chat-lift, var(--zz-canvas));
+  box-shadow: var(--zz-elev-card);
+}
+
+/* 全局 Toast 轻提示：哑光墨色胶囊 */
+.app .toast {
+  background: var(--chat-send, #18181B);
+  color: var(--chat-on-send, #FFFFFF);
+  border: 0;
+  border-radius: var(--zz-r-pill);
+  box-shadow: var(--zz-elev-keycap);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  font: 500 13.5px/1.4 var(--sans);
+  padding: 9px 16px;
+}
+
+/* 回到底部浮钮：固定在输入框右上方，单手可触达 */
+.app .edition .story-jump-dock .ed-jump {
+  border-radius: var(--zz-r-pill);
+  border: 1px solid var(--zz-line);
+  background: var(--chat-lift, var(--zz-canvas));
+  color: var(--zz-ink);
+  box-shadow: var(--zz-elev-card);
+  transition:
+    background var(--zz-dur-fast) var(--zz-ease),
+    border-color var(--zz-dur-fast) var(--zz-ease),
+    box-shadow var(--zz-dur-fast) var(--zz-ease),
+    transform var(--zz-dur-fast) var(--zz-ease);
+}
+
+.app .edition .story-jump-dock .ed-jump svg {
+  transition: transform 180ms cubic-bezier(.22, 1, .36, 1);
+}
+
+@media (hover: hover) {
+  .app .edition .story-jump-dock .ed-jump:hover {
+    background: var(--chat-lift, var(--zz-canvas));
+    border-color: var(--zz-line-strong);
+    box-shadow: var(--zz-elev-card-hover);
+    transform: translateY(1px);
+  }
+  .app .edition .story-jump-dock .ed-jump:hover svg {
+    transform: translateY(2px);
+  }
+}
+
+.app .edition .story-jump-dock .ed-jump:active {
+  box-shadow: var(--zz-elev-recessed);
+  transform: translateY(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app .edition .u-btn,
+  .app .edition .story-jump-dock .ed-jump {
+    transition: none;
+  }
+}

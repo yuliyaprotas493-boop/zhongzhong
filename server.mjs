@@ -45,7 +45,7 @@ createServer({requestTimeout:30000,headersTimeout:15000},async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   res.setHeader('X-Frame-Options','DENY')
   const path=req.url.split('?')[0]
-  if(req.method==='GET'&&(auditAssets.has(path)||/^\/(?:index\.html|version\.json|assets\/[\w.-]+\.(?:css|js))?$/.test(path))){
+  if(req.method==='GET'&&(auditAssets.has(path)||/^\/(?:index\.html|version\.json|assets\/[\w.-]+\.(?:css|js|wasm)|wasm\/[\w.-]+\.wasm)?$/.test(path))){
    const file=path==='/'?'index.html':path.slice(1)
    let data=await readFile(new URL(file,base))
    if(file==='index.html')data=data.toString().replace('<head>','<head><meta name="zz-model" content="'+MODEL_NAME+'">')

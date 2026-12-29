@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
-import { ArrowDownToLine, Expand, Keyboard, Plus, Type, X } from '../icons'
+import { ArrowDownToLine, Expand, Keyboard, Plus, X } from '../icons'
 import SeedPlate from './SeedPlate.vue'
 import { createChoiceGuard } from '../choiceWriter'
 import { canSubmit, type WritingPhase } from '../../shell/writingPhase'
@@ -26,7 +26,27 @@ const emit = defineEmits<{
 const editor = useTemplateRef<HTMLTextAreaElement>('editor')
 const tools = useTemplateRef<HTMLElement>('tools')
 const menuOpen = ref(false)
+const focused = ref(false)
 const tallDraft = ref(false)
+function onFocusOut(e: FocusEvent) {
+  const form = e.currentTarget as HTMLElement | null
+  if (e.relatedTarget instanceof Node && form?.contains(e.relatedTarget)) return
+  focused.value = false
+}
+const isCompact = computed(() =>
+  !props.welcome &&
+  !props.opening &&
+  !focused.value &&
+  !menuOpen.value &&
+  !text.value.trim() &&
+  !props.choice &&
+  props.phase === 'idle'
+)
+function expandFromPill(e: MouseEvent) {
+  if (!isCompact.value) return
+  if (e.target instanceof Element && e.target.closest('button')) return
+  editor.value?.focus({ preventScroll: true })
+}
 // 只有输入区已经占满三行，左侧才有空间再放一个独立的触点。
 watch(editor, (el,_,clean) => {
   tallDraft.value = false
@@ -38,6 +58,8 @@ watch(editor, (el,_,clean) => {
 const guard = createChoiceGuard()
 const streaming = computed(() => props.phase === 'running' || props.phase === 'paused')
 const allowed = computed(() => canSubmit(props.phase,text.value,props.choice?.picked ?? props.continueAction))
+const hasTools = computed(() => (!props.choice && (props.hasHistory || !!text.value.trim())) || !!(props.chat && props.latest && text.value.trim()))
+watch(hasTools, v => { if (!v) menuOpen.value = false })
 // Reuse the idle send position. A detached arrow in the middle of a
 // transcript can cover the primary control of an inline component.
 const returnToEnd = computed(() => props.chat && props.latest && !props.welcome && !text.value.trim() && props.phase==='idle')
@@ -46,7 +68,7 @@ const sendLabel = computed(() => props.choice
 const stopLabel = computed(() => props.phase === 'saving'
   ? '正在保存本轮，完成前请勿刷新' : props.phase === 'preparing' ? '取消准备发送' : '停止生成')
 const prompt = computed(() => props.choice ? '补充消息' : props.welcome ? '想聊点什么？' :
-  props.chat || props.creating ? '给种种发消息' : '说话，或写下行动')
+  props.chat || props.creating ? (isCompact.value ? '输入消息…' : '') : '说话，或写下行动')
 
 function closeTools() { menuOpen.value = false }
 watch(menuOpen,(open,_,clean) => {
@@ -90,7 +112,8 @@ defineExpose({ editor,closeTools })
 </script>
 
 <template>
-  <form v-if="!opening || phase!=='idle'" :class="{'composer opening-controls':opening,'chat-compose':!opening,'chat-welcome':welcome,'chat-line':!welcome && !opening}"
+  <form v-if="!opening || phase!=='idle'" :class="{'composer opening-controls':opening,'chat-compose':!opening,'chat-welcome':welcome,'chat-line':!welcome && !opening,'is-compact':isCompact}"
+    @focusin="focused=true" @focusout="onFocusOut" @click="expandFromPill"
     @submit.prevent="allowed && emit('submit')">
     <span v-if="opening" class="opening-caption" role="status">
       {{ phase==='saving' ? '正在保存' : phase==='paused' ? '已暂停' : '故事正在展开…' }}
@@ -99,22 +122,20 @@ defineExpose({ editor,closeTools })
       <button v-if="welcome && !text.trim()" type="button" class="start-story" :disabled="phase!=='idle'" @click="emit('explore')"><SeedPlate sprout/>开始互动故事</button>
       <button v-if="tallDraft && phase==='idle' && !welcome && !menuOpen" type="button" class="draft-expand"
         aria-label="展开长草稿" @mousedown.prevent @click="emit('expand')"><Expand aria-hidden="true"/></button>
-      <span v-if="!welcome" ref="tools" class="chat-more" @keydown.esc.stop="closeTools">
+      <span v-if="!welcome && hasTools" ref="tools" class="chat-more" @keydown.esc.stop="closeTools">
         <button type="button" class="chat-plus" :aria-label="menuOpen?'收起工具':'更多工具'" :aria-expanded="menuOpen"
           :disabled="phase!=='idle'" @mousedown.prevent @click="menuOpen=!menuOpen"><Plus/></button>
         <Transition name="dock-tools">
           <span v-if="menuOpen" class="chat-menu" @click="closeTools">
             <button v-if="chat && latest && text.trim()" type="button" @click="emit('jump')"><ArrowDownToLine/>回到底部</button>
-            <button type="button" @click="emit('expand')"><Expand/>展开编辑</button>
             <button v-if="!choice && hasHistory" type="button" @click="emit('history')"><Keyboard/>历史输入</button>
             <button v-if="!choice && text.trim()" type="button" @click="emit('clear')"><X/>清空输入</button>
-            <button v-if="!chat" type="button" @click="emit('typography')"><Type/>正文排版</button>
           </span>
         </Transition>
       </span>
       <span class="chat-field">
         <textarea id="story-action" ref="editor" v-model="text" rows="1" :maxlength="choice ? undefined : limit"
-          :placeholder="prompt" :readonly="welcome && phase!=='idle'" autocapitalize="sentences" :aria-label="choice ? '补充：'+choice.label : '给种种发消息'"
+          :placeholder="prompt" :readonly="welcome && phase!=='idle'" autocapitalize="sentences" :aria-label="choice ? '补充：'+choice.label : '输入内容'"
           @compositionstart="emit('compositionStart')" @compositionend="emit('compositionEnd')" @keydown="emit('key',$event)"/>
       </span>
     </template>
@@ -144,14 +165,25 @@ defineExpose({ editor,closeTools })
 /* Keep the opening/retry controls independent. Every editable conversation
    shares the dock and tool menu, including stories from earlier archives. */
 .book-frame .chat-compose {
-  display:flex;position:relative;align-items:flex-end;flex-wrap:wrap;gap:8px 4px;
-  box-sizing:border-box;min-width:0;width:100%;margin:0;padding:9px 11px 10px 12px;
-  border-radius:28px;background:var(--chat-lift);border:1px solid var(--chat-frame);
-  box-shadow:var(--chat-shadow);color:var(--chat-ink);
-  transition:border-color .2s var(--chat-ease),box-shadow .22s var(--chat-ease)
+  display:flex;position:relative;align-items:center;flex-wrap:wrap;gap:4px 6px;
+  box-sizing:border-box;min-width:0;width:100%;margin:0;padding:8px 10px;
+  border-radius:16px;background:var(--chat-lift, var(--zz-canvas));border:1px solid var(--chat-frame);
+  box-shadow:0 0 0 5px rgba(0,0,0,.034),0 0 0 6px rgba(0,0,0,.048),var(--zz-elev-tray);
+  color:var(--zz-ink, var(--chat-ink));
+  transition:border-color 150ms var(--zz-ease),box-shadow 180ms var(--zz-ease)
 }
-.book-frame .chat-compose.chat-welcome {padding:13px 13px 12px;gap:15px 4px;border-radius:30px}
-.book-frame .chat-compose:focus-within {border-color:var(--chat-focus);box-shadow:var(--chat-float)}
+:root[data-theme=night] .book-frame .chat-compose {
+  box-shadow:0 0 0 5px rgba(255,255,255,.04),0 0 0 6px rgba(255,255,255,.07),var(--zz-elev-tray);
+}
+.book-frame .chat-compose.chat-welcome {padding:10px 12px;gap:8px 6px;border-radius:16px}
+.book-frame .chat-compose:focus-within {
+  border-color:rgba(0,0,0,.18);
+  box-shadow:0 0 0 5px rgba(0,0,0,.048),0 0 0 6px rgba(0,0,0,.075),var(--zz-elev-tray-focus);
+}
+:root[data-theme=night] .book-frame .chat-compose:focus-within {
+  border-color:rgba(255,255,255,.22);
+  box-shadow:0 0 0 5px rgba(255,255,255,.06),0 0 0 6px rgba(255,255,255,.10),var(--zz-elev-tray-focus);
+}
 .chat-compose button {
   box-sizing:border-box;background:none;border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;
   flex:none;cursor:pointer;color:var(--chat-ink);min-width:0;width:auto;min-height:0;height:42px;border-radius:22px;
@@ -159,55 +191,72 @@ defineExpose({ editor,closeTools })
   transition:color .18s,background-color .18s,transform .17s var(--chat-ease),box-shadow .17s var(--chat-ease);
 }
 .chat-compose button svg {width:20px;height:20px;flex:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.chat-compose .chat-more {position:static;display:block;flex:none;height:42px;padding:0;margin:0}
-.chat-compose .chat-plus {width:42px;padding:0}
-.chat-compose .chat-plus svg {width:23px;height:23px}
-.chat-compose .chat-field {display:block;order:-1;flex:0 0 100%;min-width:0;margin:0;padding:0;min-height:42px}
+.chat-compose .chat-more {position:static;display:block;flex:none;height:32px;padding:0;margin:0}
+.chat-compose .chat-plus {
+  width:32px;height:32px;border-radius:9px;padding:0;
+  background:var(--chat-lift, var(--zz-canvas));border:1px solid var(--chat-frame, var(--zz-line));
+  box-shadow:var(--zz-elev-card);color:var(--chat-quiet)
+}
+.chat-compose .chat-plus svg {width:18px;height:18px;transition:transform var(--zz-dur-fast, .15s) var(--zz-ease, var(--chat-ease))}
+.chat-compose .chat-plus[aria-expanded=true] svg {transform:rotate(45deg)}
+.chat-compose .chat-field {display:block;order:-1;flex:0 0 100%;min-width:0;margin:0;padding:0;min-height:36px}
 .book-frame .chat-compose .chat-field #story-action {
-  display:block;field-sizing:content;resize:none;min-width:0;min-height:42px;max-height:min(26dvh,192px);
+  display:block;field-sizing:content;resize:none;min-width:0;min-height:36px;max-height:min(26dvh,192px);
   width:100%;height:auto;box-sizing:border-box;background:none;border:0;border-radius:0;box-shadow:none;outline:0;
-  margin:0;padding:9px 9px;overflow:auto;overscroll-behavior:contain;transition:none;
-  color:var(--chat-ink);caret-color:var(--chat-leaf);font:400 16px/24px var(--sans);letter-spacing:.006em
+  margin:0;padding:6px 6px 4px;overflow:auto;overscroll-behavior:contain;transition:none;
+  color:var(--chat-ink);caret-color:var(--chat-leaf);font:400 15px/23px var(--sans);letter-spacing:.004em
 }
 .book-frame .chat-compose .chat-field #story-action::placeholder {color:var(--chat-faint);opacity:1}
 .chat-compose .chat-menu {
   position:absolute;box-sizing:border-box;display:grid;inset:auto auto calc(100% + 10px) 0;z-index:6;
   width:206px;max-width:min(260px,80vw);padding:7px;gap:2px;
   max-height:min(370px,50dvh);overflow:auto;overscroll-behavior:contain;
-  background:var(--chat-glass);backdrop-filter:blur(22px) saturate(1.2);box-shadow:var(--chat-float);border-radius:21px;
-  transform-origin:16px bottom;animation:chat-tools-in .18s var(--chat-ease)
+  background:var(--zz-canvas, var(--chat-lift));border:1px solid var(--zz-line, var(--chat-frame));
+  backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:var(--zz-shadow-float, var(--chat-subtle));border-radius:var(--zz-r-md, 16px);
+  transform-origin:16px bottom;animation:chat-tools-in .18s var(--zz-ease, var(--chat-ease))
 }
 @keyframes chat-tools-in {from {transform:translateY(4px) scale(.97);opacity:0}}
-.chat-compose .chat-menu button {justify-content:flex-start;width:100%;min-height:44px;border-radius:14px;gap:12px;font-weight:450}
+.chat-compose .chat-menu button {
+  justify-content:flex-start;width:100%;min-height:44px;border-radius:10px;gap:12px;font-weight:450;
+  animation:chat-tool-item 180ms cubic-bezier(.22,1,.36,1) backwards
+}
+.chat-compose .chat-menu button:nth-child(2) {animation-delay:25ms}
+.chat-compose .chat-menu button:nth-child(3) {animation-delay:50ms}
+.chat-compose .chat-menu button:nth-child(4) {animation-delay:75ms}
+.chat-compose .chat-menu button:nth-child(5) {animation-delay:100ms}
+@keyframes chat-tool-item {from {opacity:0;transform:translateY(5px)}}
 .chat-compose .chat-menu button svg {width:19px;height:19px;color:var(--chat-quiet)}
 .chat-compose button[aria-expanded=true] {background:var(--chat-hover)}
 .chat-compose.chat-welcome :is(.chat-send,.chat-pause,.chat-stop):not(.chat-pause + .chat-stop) {margin-inline-start:auto}
 .chat-compose .chat-send,.chat-compose .chat-pause,.chat-compose .chat-stop {
-  flex:none;width:42px;min-width:42px;height:42px;border-radius:50%;
+  flex:none;width:32px;min-width:32px;height:32px;border-radius:999px;
   color:var(--chat-on-send);background:var(--chat-send);padding:0;
+  box-shadow:var(--zz-elev-keycap);margin-inline-start:auto;
 }
 .chat-compose .chat-stop.is-saving {width:auto;padding:0 12px;border-radius:24px}
-.chat-compose .chat-send svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2.2}
+.chat-compose .chat-send svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;transition:transform 180ms cubic-bezier(.22,1,.36,1)}
 .chat-compose :is(.chat-stop,.chat-pause) svg {fill:currentColor}
 .book-frame .chat-compose.chat-line {
-  padding:6px 7px;flex-wrap:nowrap;gap:4px;align-items:flex-end
+  padding:8px 10px;flex-wrap:wrap;gap:4px 6px;align-items:center
 }
-.chat-compose.chat-line .chat-field {flex:1;order:0}
-.book-frame .chat-compose.chat-line .chat-field #story-action {padding-inline:3px}
+.chat-compose.chat-line .chat-field {flex:0 0 100%;order:-1}
+.book-frame .chat-compose.chat-line .chat-field #story-action {padding:6px 6px 4px}
 .book-frame .chat-compose.chat-line .chat-send.chat-continue {
   width:auto;min-width:62px;padding-inline:14px;border-radius:24px;white-space:nowrap
 }
 .chat-compose .chat-send.chat-jump {background:var(--chat-you);color:var(--chat-leaf)}
 .chat-compose .chat-send.chat-jump svg {width:19px;height:19px;stroke-width:1.75}
-.chat-compose .chat-send:disabled {background:var(--chat-you);color:var(--chat-faint);opacity:1}
-.chat-compose .chat-pause {background:var(--chat-hover);color:var(--chat-quiet)}
+.chat-compose .chat-send:disabled {background:transparent;border:1px solid var(--chat-frame);box-shadow:var(--zz-elev-recessed);color:var(--chat-faint);opacity:1}
+.chat-compose .chat-pause {background:var(--chat-hover);color:var(--chat-quiet);box-shadow:none}
 .chat-compose button:disabled {cursor:default}
 .chat-compose .chat-plus:disabled {color:var(--chat-quiet);opacity:.48}
 @media(hover:hover) {
   .chat-compose .chat-plus:hover,.chat-compose .chat-menu button:hover {background:var(--chat-hover);color:var(--chat-ink)}
-  .chat-compose .chat-send:enabled:hover {color:var(--chat-on-send);background:var(--chat-send);transform:translateY(-1px);box-shadow:var(--chat-subtle)}
+  .chat-compose .chat-send:enabled:hover {color:var(--chat-on-send);background:var(--chat-send);transform:translateY(-1px);box-shadow:var(--zz-elev-keycap)}
+  .chat-compose .chat-send:enabled:hover svg {transform:translateY(-2px)}
 }
-.chat-compose button:enabled:active {transform:scale(.94);background:var(--chat-pressed);color:var(--chat-ink)}
+.chat-compose button:enabled:active {background:var(--chat-pressed);color:var(--chat-ink)}
+.chat-compose .chat-send:enabled:active {transform:translateY(1px);box-shadow:var(--zz-elev-keycap-pressed);background:var(--chat-send);color:var(--chat-on-send)}
 .chat-compose .start-story {margin-inline-end:auto;background:var(--chat-select);color:var(--chat-leaf);font-weight:520}
 .chat-compose .start-story .seed-mark {width:22px;height:22px}
 @media(hover:hover){.chat-compose .start-story:hover {box-shadow:inset 0 0 0 1px var(--chat-focus)}}
@@ -220,27 +269,25 @@ defineExpose({ editor,closeTools })
 }
 @media(max-width:700px), (max-height:550px) {
   .book-frame .chat-compose:not(.chat-welcome) {
-    --tools-space:55px;
-    flex-wrap:nowrap;gap:4px;min-height:54px;padding:5px 4px 5px 13px;
-    width:calc(100% - var(--tools-space));margin-left:var(--tools-space);border-radius:27px;box-shadow:var(--chat-shadow)
+    flex-wrap:wrap;gap:4px 6px;min-height:auto;padding:8px 10px;
+    width:100%;margin-left:0;border-radius:16px;
   }
-  /* Keep the trigger still. The whole composer, not the plus, anchors the
-     tool row so it never covers a multiline draft or the last story line. */
-  .chat-compose.chat-line .chat-more {display:contents}
+  .chat-compose.chat-line .chat-more {position:static;display:block;flex:none;height:32px}
   .chat-compose.chat-line .chat-plus {
-    position:absolute;bottom:3px;left:calc(-1px - var(--tools-space));
-    width:46px;height:46px;border-radius:50%;box-shadow:var(--chat-subtle);
-    background:var(--chat-lift);border:1px solid var(--chat-frame);
+    position:static;width:32px;height:32px;border-radius:9px;
+    background:var(--chat-lift, var(--zz-canvas));border:1px solid var(--chat-frame, var(--zz-line));
+    box-shadow:var(--zz-elev-card);
   }
   .book-frame .chat-compose.chat-line:has(.chat-menu) {
     --tools-height:66px;
     margin-top:calc(var(--tools-height) + 8px)
   }
   .chat-compose.chat-line .chat-menu {
-    inset:auto -1px calc(100% + 9px) calc(-1px - var(--tools-space));
+    inset:auto 0 calc(100% + 8px) 0;
     width:auto;max-width:none;max-height:var(--tools-height);padding:5px;
-    grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--chat-lift);
-    border:1px solid var(--chat-frame);box-shadow:var(--chat-subtle);
+    grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--zz-canvas, var(--chat-lift));
+    border:1px solid var(--zz-line, var(--chat-frame));box-shadow:var(--zz-shadow-float, var(--chat-subtle));
+    border-radius:12px;
     animation:chat-rail-in .15s var(--chat-ease)
   }
   .chat-compose.chat-line .chat-menu button {
@@ -249,16 +296,16 @@ defineExpose({ editor,closeTools })
   }
   @keyframes chat-rail-in {from{transform:translateY(4px);opacity:0}}
   .chat-compose:not(.chat-welcome) .chat-plus[aria-expanded=true] {background:var(--chat-you)}
-  .chat-compose:not(.chat-welcome) .chat-field {order:0;flex:1;min-width:0}
+  .chat-compose:not(.chat-welcome) .chat-field {order:-1;flex:0 0 100%;min-width:0}
   .book-frame .chat-compose:not(.chat-welcome) .chat-field #story-action {
-    padding-inline:3px;max-height:186px;scroll-padding-block:4px
+    padding:6px 6px 4px;max-height:186px;scroll-padding-block:4px
   }
   .chat-compose.chat-line :is(.chat-send,.chat-pause,.chat-stop) {
-    height:44px;min-width:44px;width:44px;margin-block:-1px
+    height:34px;min-width:34px;width:34px;margin-block:0;border-radius:999px;margin-inline-start:auto
   }
-  .chat-compose.chat-line .chat-pause + .chat-stop {margin-left:4px}
+  .chat-compose.chat-line .chat-pause + .chat-stop {margin-left:6px}
   .chat-compose.chat-line button:enabled:active {transform:none}
-  .chat-compose.chat-line button:enabled:active svg {transform:scale(.92)}
+  .chat-compose.chat-line button:enabled:active svg {transform:none}
   .chat-compose.chat-line button svg {transition:transform .15s var(--chat-ease)}
   .chat-compose .chat-stop.is-saving span {font-size:11px;white-space:nowrap}
 }
@@ -286,35 +333,44 @@ defineExpose({ editor,closeTools })
 .chat-compose .draft-expand {display:none}
 @media(max-width:700px) {
   .book-frame .chat-compose.chat-welcome,.book-frame .chat-compose.chat-line {
-    background:var(--chat-lift); border-color:var(--chat-frame); box-shadow:none;
-    transition:border-color .2s var(--chat-ease)
+    background:var(--chat-lift, var(--zz-canvas)); border-color:var(--chat-frame);
+    box-shadow:0 0 0 5px rgba(0,0,0,.034),0 0 0 6px rgba(0,0,0,.048),var(--zz-elev-tray);
+    transition:border-color .2s var(--chat-ease),box-shadow .18s var(--zz-ease)
   }
-  .book-frame .chat-compose.chat-welcome {padding:12px; gap:12px 6px; border-radius:26px}
-  .book-frame .chat-compose.chat-welcome .chat-field #story-action {font-size:17px; min-height:44px}
-  .chat-compose.chat-welcome button {height:46px; min-width:46px}
-  .chat-compose.chat-welcome .start-story {padding-inline:16px; font-size:15px}
+  .book-frame .chat-compose.chat-welcome {padding:10px 12px; gap:8px 6px; border-radius:16px}
+  .book-frame .chat-compose.chat-welcome .chat-field #story-action {font-size:16px; min-height:40px}
+  .chat-compose.chat-welcome button {height:42px; min-width:42px}
+  .chat-compose.chat-welcome .start-story {padding-inline:14px; font-size:14.5px}
   .book-frame .chat-compose.chat-line:focus-within,.book-frame .chat-compose.chat-welcome:focus-within {
-    border-color:var(--chat-focus); box-shadow:none
+    border-color:rgba(0,0,0,.18);
+    box-shadow:0 0 0 5px rgba(0,0,0,.048),0 0 0 6px rgba(0,0,0,.075),var(--zz-elev-tray-focus)
   }
   .book-frame .chat-compose.chat-line .chat-field #story-action {
-    scrollbar-width:none; padding-inline:2px; font:400 16px/24px var(--sans);
-    scroll-padding-block:3px; min-height:44px
+    scrollbar-width:none; padding-inline:4px; font:400 16px/24px var(--sans);
+    scroll-padding-block:3px; min-height:40px
   }
   .chat-compose #story-action::-webkit-scrollbar {display:none}
-  .book-frame .chat-compose.chat-line {padding:4px 5px 4px 13px}
+  .book-frame .chat-compose.chat-line {padding:8px 10px;border-radius:16px}
   .book-frame .chat-compose.chat-line :is(.chat-send,.chat-pause,.chat-stop) {margin-block:0}
-  .chat-compose.chat-line .chat-plus,.chat-compose.chat-line .draft-expand {
-    border:none; background:var(--chat-you); color:var(--chat-leaf); box-shadow:none
+  .chat-compose.chat-line .chat-plus {
+    width:32px;height:32px;border-radius:9px;
+    background:var(--chat-lift, var(--zz-canvas));border:1px solid var(--chat-frame, var(--zz-line));
+    box-shadow:var(--zz-elev-card);color:var(--chat-quiet)
   }
   .chat-compose.chat-line .draft-expand {
-    position:absolute; bottom:54px; left:calc(0px - var(--tools-space)); display:grid;
-    place-items:center; padding:0; height:44px; width:44px; border-radius:50%
+    position:absolute; bottom:calc(100% + 8px); right:0; display:grid;
+    place-items:center; padding:0; height:34px; width:34px; border-radius:9px;
+    background:var(--zz-canvas, var(--chat-lift)); border:1px solid var(--zz-line, var(--chat-frame));
+    box-shadow:var(--zz-elev-card); color:var(--chat-quiet)
   }
-  .chat-compose.chat-line .draft-expand svg {width:18px; height:18px}
-  .chat-compose.chat-line:has(.draft-expand) {border-radius:20px}
-  .chat-compose.chat-line .chat-plus[aria-expanded=true] {background:var(--chat-send);color:var(--chat-on-send)}
+  .chat-compose.chat-line .draft-expand svg {width:17px; height:17px}
+  .chat-compose.chat-line:has(.draft-expand) {border-radius:16px}
+  .chat-compose.chat-line .chat-plus[aria-expanded=true] {background:var(--chat-send);color:var(--chat-on-send);border-color:transparent}
   .chat-compose.chat-line .chat-plus[aria-expanded=true] svg {transform:rotate(45deg)}
-  .chat-compose.chat-line .chat-menu {box-shadow:none; background:var(--chat-panel); border-color:transparent}
+  .chat-compose.chat-line .chat-menu {
+    background:var(--zz-canvas, var(--chat-lift)); border:1px solid var(--zz-line, var(--chat-frame));
+    box-shadow:var(--zz-shadow-float, var(--chat-subtle)); border-radius:12px
+  }
   .chat-compose.chat-line .chat-menu button svg {color:var(--chat-leaf)}
   .chat-compose.chat-line .chat-menu button:active {background:var(--chat-pressed)}
   .chat-compose.chat-line .chat-field #story-action::placeholder {font-size:15px}
@@ -324,5 +380,47 @@ defineExpose({ editor,closeTools })
 }
 @media(prefers-reduced-motion:reduce) {
   .book-frame .chat-compose.chat-welcome,.book-frame .chat-compose.chat-line {transition:none}
+}
+
+/* 前沿自适应折叠输入栏：阅读时收拢为轻盈单行胶囊，聚焦/输入时展开为完整双排托盘 */
+.book-frame .chat-compose.chat-line {
+  max-width:100%; margin-inline:auto;
+  transition:max-width 240ms cubic-bezier(.22,1,.36,1), border-radius 220ms var(--zz-ease), padding 200ms var(--zz-ease), border-color 150ms var(--zz-ease), box-shadow 220ms var(--zz-ease), opacity 180ms var(--zz-ease);
+}
+.book-frame .chat-compose.chat-line.is-compact {
+  max-width:min(100%, 340px); padding:4px 6px 4px 16px;
+  flex-wrap:nowrap; gap:6px; border-radius:999px; opacity:.94;
+  box-shadow:0 1px 4px rgba(0,0,0,.06), 0 4px 14px -4px rgba(0,0,0,.07);
+}
+:root[data-theme=night] .book-frame .chat-compose.chat-line.is-compact {
+  box-shadow:0 2px 10px rgba(0,0,0,.42);
+}
+@media(hover:hover) {
+  .book-frame .chat-compose.chat-line.is-compact:hover {
+    opacity:1; border-color:var(--zz-line-strong); box-shadow:var(--zz-elev-card-hover); cursor:text;
+  }
+}
+.book-frame .chat-compose.chat-line.is-compact .chat-more { display:none }
+.book-frame .chat-compose.chat-line.is-compact .chat-field { order:0; flex:1 1 auto; min-height:32px }
+.book-frame .chat-compose.chat-line.is-compact .chat-field #story-action {
+  min-height:32px; max-height:32px; padding:5px 0; border-block:0;
+  font-size:14px; line-height:22px; overflow:hidden; white-space:nowrap; cursor:text;
+}
+.book-frame .chat-compose.chat-line.is-compact .chat-send {
+  width:30px; min-width:30px; height:30px; margin-inline-start:0;
+}
+.book-frame .chat-compose.chat-line.is-compact .chat-send.chat-continue {
+  height:30px; min-width:54px; padding-inline:12px; font-size:13px;
+}
+.book-frame .story-desk .action-strip:has(.chat-compose.is-compact) {
+  padding-top:2px; padding-bottom:max(12px, var(--chat-safe));
+}
+@media(max-width:700px) {
+  .book-frame .chat-compose.chat-line.is-compact {
+    max-width:min(100%, 272px); padding:4px 5px 4px 14px;
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  .book-frame .chat-compose.chat-line { transition:none }
 }
 </style>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowRight, Bookmark, ChevronRight, Search } from '../icons'
+import { ArrowRight, Bookmark, Search } from '../icons'
 import type { GameState } from '../../types'
 import { storyMarks } from '../../core/storyMarks'
 import type { SceneSource } from '../../core/sceneSearch'
@@ -22,7 +22,7 @@ const matches = computed(() => {
   <template v-if="compact">
     <button v-if="hasBookmarks || current" type="button" class="shelf-item"
       :aria-current="current ? 'page' : undefined" @click="emit('catalog')">
-      <Bookmark/><span>收藏</span><ChevronRight class="shelf-next"/>
+      <Bookmark/><span>收藏</span>
     </button>
   </template>
   <section v-else class="chat-index" aria-label="收藏">

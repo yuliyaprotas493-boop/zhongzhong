@@ -14,21 +14,20 @@
   --pref-heading:var(--chat-serif);
   inset:0;position:fixed;display:flex;justify-content:center;align-items:flex-end;
   padding:0;min-width:0;min-height:0;overflow:clip;
-  background:rgba(20,30,25,.24);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+  background:rgba(22,21,19,.36);-webkit-backdrop-filter:none;backdrop-filter:none;
   color:var(--chat-ink);font-family:var(--sans);accent-color:var(--chat-leaf);-webkit-tap-highlight-color:transparent;
 }
 .app .ed-settings.settings-view::before,.app .ed-settings.settings-view::after {display:none}
 :root[data-theme=night] .app .ed-settings.settings-view {background:#0007}
 :root[data-skin=mist] .app .ed-settings.settings-view {
-  --pref-surface:linear-gradient(154deg,color-mix(in srgb,var(--mist-2) 40%,white),var(--mist-glow) 61%,color-mix(in srgb,var(--mist-3) 50%,white));
-  --pref-card:#ffffffad;--chat-leaf:#244f46;--chat-ink:#192523;--chat-quiet:#53615d;--chat-you:var(--mist-glow);
-  --canvas:var(--mist-glow);--ink:var(--chat-ink)
+  --pref-surface:var(--chat-panel);
+  --pref-card:var(--chat-lift);
 }
 .app .ed-settings .settings-viewport {
   flex:none;position:relative;inset:auto;margin:0;padding:0;min-width:0;width:min(100%,540px);
   height:min(var(--sheet-height,100%),calc(100% - 14px - var(--safe-top,0px)));
   max-height:100%;min-height:0;isolation:isolate;box-sizing:border-box;
-  overflow:clip;touch-action:pan-y pinch-zoom;border:0;border-radius:28px 28px 0 0;
+  overflow:clip;touch-action:pan-y pinch-zoom;border:0;border-radius:16px 16px 0 0;
   color:var(--chat-ink);background:var(--pref-surface);box-shadow:var(--chat-float);
   transition:height .28s var(--pref-ease),translate .22s var(--pref-ease)
 }
@@ -57,15 +56,10 @@
   color:var(--chat-ink);font:600 18px/1.4 var(--sans);overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap;user-select:none;outline:0;pointer-events:none
 }
-.app .ed-settings .settings-page[data-setting=root] .settings-nav {height:108px}
+.app .ed-settings .settings-page[data-setting=root] .settings-nav {height:64px}
 .app .ed-settings .settings-page[data-setting=root] .settings-nav h2 {
-  font:560 25px/1.32 var(--chat-serif);letter-spacing:.09em;-webkit-text-stroke:.3px
+  font:600 21px/1.35 var(--chat-serif);letter-spacing:.05em
 }
-.settings-water {
-  position:absolute;isolation:isolate;z-index:-1;inset:0 7% 0 0;pointer-events:auto;
-  mask-image:linear-gradient(90deg,transparent 18%,#000a 47%,#000 80%,transparent 100%)
-}
-.settings-water .waterline {background-color:var(--chat-panel)}
 .app .ed-settings .settings-page:not([data-setting=root]) .settings-nav {
   display:grid;grid-template-columns:44px minmax(0,1fr) 44px;grid-template-rows:44px;align-content:center
 }
@@ -75,16 +69,19 @@
 .app .ed-settings .settings-page .settings-nav .icon-btn.settings-back {grid-column:1;grid-row:1;justify-self:center}
 .app .ed-settings .settings-page .settings-nav .icon-btn.settings-close {grid-column:3;grid-row:1;justify-self:center}
 .app .ed-settings .settings-page .settings-nav .icon-btn {
-  position:relative;display:grid;place-items:center;width:44px;height:44px;flex:none;padding:0;
-  border:0;border-radius:50%;background:none;cursor:pointer;color:var(--chat-ink)
+  position:relative;display:grid;place-items:center;width:34px;height:34px;flex:none;padding:0;
+  border:1px solid var(--chat-frame);border-radius:9px;background:var(--chat-lift);
+  box-shadow:var(--zz-elev-card);cursor:pointer;color:var(--chat-quiet);
+  transition:color 150ms var(--zz-ease),border-color 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease),transform 150ms var(--zz-ease)
 }
-.app .ed-settings .settings-page .settings-nav .icon-btn::before {
-  content:"";position:absolute;z-index:-1;inset:5px;border-radius:50%;transition:background .16s,transform .16s var(--pref-ease)
+.app .ed-settings .settings-page .settings-nav .icon-btn::before {display:none}
+.app .ed-settings .settings-page .settings-nav .settings-close svg {width:16px;height:16px;transition:transform 180ms cubic-bezier(.22,1,.36,1)}
+.app .ed-settings .settings-page .settings-nav .settings-back svg {width:17px;height:17px;transition:transform 180ms cubic-bezier(.22,1,.36,1)}
+@media(hover:hover) {
+  .app .ed-settings .settings-page .settings-nav .settings-close:hover svg {transform:rotate(90deg)}
+  .app .ed-settings .settings-page .settings-nav .settings-back:hover svg {transform:translateX(-2px)}
 }
-.app .ed-settings .settings-page .settings-nav .settings-close::before {background:var(--pref-card);box-shadow:var(--chat-subtle)}
-.app .ed-settings .settings-page .settings-nav .icon-btn:active::before {background:var(--chat-pressed);transform:scale(.94)}
-.app .ed-settings .settings-page .settings-nav svg {width:21px;height:21px;stroke-width:1.7}
-.app .ed-settings .settings-page .settings-nav .settings-close svg {width:18px;height:18px}
+.app .ed-settings .settings-page .settings-nav svg {width:17px;height:17px;stroke-width:1.7}
 .app .ed-settings .settings-page .settings-body:not(.is-playground) {
   flex:1;min-height:0;min-width:0;width:100%;max-width:none;box-sizing:border-box;
   display:block;padding:0;margin:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
@@ -103,11 +100,26 @@
   transition:color .17s,background-color .17s,opacity .17s,transform .21s var(--pref-ease)
 }
 .ed-settings .settings-body :is(.ed-setting,.pref-primary,.ed-skin,.pref-choice,.ed-api-main,button.sd-row):not(:disabled):active {
-  background-color:var(--chat-pressed);transform:scale(.986);transition-duration:60ms
+  background-color:var(--chat-pressed);transition-duration:60ms
+}
+.ed-settings .settings-body .pref-primary {
+  box-shadow:var(--zz-elev-keycap);
+  transition:transform 160ms var(--pref-ease),box-shadow 160ms var(--pref-ease),background-color 150ms;
+}
+@media(hover:hover) {
+  .ed-settings .settings-body .pref-primary:not(:disabled):hover {
+    transform:translateY(-1px);
+  }
+  .ed-settings .settings-body .ed-skin:not(:disabled):hover {
+    transform:translateY(-2px);box-shadow:var(--zz-elev-card-hover);
+  }
+}
+.ed-settings .settings-body .pref-primary:not(:disabled):active {
+  transform:translateY(1px);box-shadow:var(--zz-elev-keycap-pressed);
 }
 .ed-settings .pref-card {
-  display:block;min-width:0;margin:0;padding:0;border:0;border-radius:20px;
-  background:var(--pref-card);box-shadow:0 0 0 1px var(--chat-rim),var(--chat-subtle);
+  display:block;min-width:0;margin:0;padding:0;border:1px solid var(--chat-frame);border-radius:12px;
+  background:var(--chat-lift);box-shadow:var(--zz-elev-card);
   color:var(--chat-ink)
 }
 .ed-settings .pref-card+.pref-card,.ed-settings .ed-find+.pref-card {margin-top:var(--pref-gap)}
@@ -134,7 +146,8 @@
   position:absolute;content:"";pointer-events:none;bottom:0;height:1px;left:var(--row-pad);right:var(--row-pad);background:var(--chat-rim)
 }
 .ed-settings .pref-card>.ed-setting:not(:last-child)::after {left:calc(var(--row-pad) + 34px)}
-.ed-setting svg {width:20px;height:20px;stroke-width:1.65;justify-self:center}
+.ed-setting svg {width:18px;height:18px;stroke-width:1.75;color:var(--chat-quiet);justify-self:center}
+.ed-setting[aria-current] svg:first-child {color:var(--chat-leaf)}
 .ed-setting svg:last-child,.ed-api-main>svg {width:16px;height:16px;color:var(--chat-faint);opacity:.76;justify-self:end}
 .ed-setting b {font-weight:500}
 .ed-setting span {color:var(--pref-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font:400 14px/1.5 var(--sans)}
@@ -152,10 +165,12 @@
 .ed-settings .pref-choice[aria-pressed=true] {color:var(--chat-leaf);font-weight:570}
 .ed-settings .model-branch h3 {font:500 13px/1.5 var(--sans);color:var(--pref-dim);padding:16px var(--row-pad) 0;overflow-wrap:anywhere;margin:0}
 .ed-settings .ed-find {
-  display:flex;align-items:center;gap:9px;padding:0 13px;min-height:46px;width:100%;
-  background:var(--pref-card);color:var(--pref-dim);border-radius:15px;box-sizing:border-box
+  display:flex;align-items:center;gap:9px;padding:0 13px;min-height:44px;width:100%;
+  background:var(--chat-lift);color:var(--pref-dim);border:1px solid var(--chat-frame);
+  border-radius:10px;box-shadow:var(--zz-elev-recessed);box-sizing:border-box;
+  transition:border-color 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease)
 }
-.ed-find:focus-within {outline:1px solid var(--pref-dim)}
+.ed-find:focus-within {border-color:color-mix(in srgb,var(--chat-leaf) 55%,var(--chat-ink));box-shadow:var(--zz-elev-tray-focus)}
 .ed-find svg {width:18px;height:18px;flex:none}
 .app .ed-settings .settings-body .ed-find input {min-width:0;flex:1;background:transparent;color:var(--chat-ink);border:0;outline:0;margin:0;padding:8px 0;font:16px/1.4 var(--sans);appearance:none}
 .ed-find input::-webkit-search-cancel-button {display:none}
@@ -166,12 +181,12 @@
 }
 .app .ed-settings .settings-page .sd-note-line:first-child {margin-top:0}
 .app .ed-settings .settings-page .sd-note-line:last-child {margin-bottom:0}
-.ed-settings .pref-statement {position:relative;padding:var(--row-pad);background:var(--pref-card);border-radius:20px;box-shadow:var(--chat-subtle)}
+.ed-settings .pref-statement {position:relative;padding:var(--row-pad);background:var(--chat-lift);border:1px solid var(--chat-frame);border-radius:12px;box-shadow:var(--zz-elev-card)}
 .pref-statement>svg {color:var(--pref-river);width:25px;height:25px;stroke-width:1.6}
 .pref-statement h3 {margin:10px 0 7px;color:var(--chat-ink);font:560 17px/1.5 var(--sans);overflow-wrap:anywhere}
 .ed-settings .pref-statement p {margin:0}
 .app .ed-settings .ed-clear {display:block;color:var(--red);text-align:left;padding:4px 0;background:none;font:14px var(--sans);border:0;min-height:44px;cursor:pointer}
-.app .ed-settings .settings-page :is(.sd-group,.saves-embedded) {margin:0 0 var(--pref-gap);padding:0 var(--row-pad);background:var(--pref-card);box-shadow:var(--chat-subtle);border:0;border-radius:19px}
+.app .ed-settings .settings-page :is(.sd-group,.saves-embedded) {margin:0 0 var(--pref-gap);padding:0 var(--row-pad);background:var(--chat-lift);box-shadow:var(--zz-elev-card);border:1px solid var(--chat-frame);border-radius:12px}
 .app .ed-settings .settings-page .sd-row {min-height:54px;padding:10px 0;gap:10px;min-width:0;width:100%;
   background:transparent;color:var(--chat-ink);border-bottom:1px solid var(--chat-rim);border-radius:0}
 .app .ed-settings .settings-page .sd-row:last-child {border-bottom:none}
@@ -179,16 +194,16 @@
 .app .ed-settings .settings-page .sd-value {font-size:14px;text-overflow:ellipsis;min-width:0;overflow:hidden}
 .app .ed-settings .settings-page button.sd-row[aria-pressed=true] {color:var(--pref-river)}
 .app .ed-settings .settings-page button.sd-row[aria-pressed=true] .sd-arrow {margin-left:auto;width:19px;height:19px;color:inherit}
-.ed-settings .pref-primary {display:flex;align-items:center;gap:8px;min-height:46px;background:var(--chat-send);color:var(--chat-on-send);
-  border:0;border-radius:24px;font:500 15px/1.45 var(--sans);margin:14px 0;padding:10px 20px;cursor:pointer;justify-content:center}
+.ed-settings .pref-primary {display:flex;align-items:center;gap:8px;min-height:44px;background:var(--chat-send);color:var(--chat-on-send);
+  border:0;border-radius:10px;font:500 14px/1.45 var(--sans);margin:14px 0;padding:10px 18px;cursor:pointer;justify-content:center}
 .pref-primary svg {width:18px;height:18px}
 .pref-note {display:flex;flex-direction:column;gap:9px;font:500 15px/1.5 var(--sans);color:var(--chat-ink);margin-top:14px}
 .pref-note small {font-weight:400;color:var(--pref-dim)}
-.app .ed-settings .pref-note .sd-textarea {width:100%;padding:12px 14px;border-radius:15px;border:1px solid var(--pref-rule);background:var(--pref-tint);color:var(--chat-ink);font:16px/1.65 var(--sans);resize:vertical;min-height:100px}
-.ed-settings .pref-steps {display:flex;padding:3px;gap:2px;background:var(--pref-tint);border-radius:15px}
-.pref-steps button {flex:1;min-width:0;border:0;min-height:44px;border-radius:12px;font:500 14px/1.5 var(--sans);
-  font-variant-numeric:tabular-nums;color:var(--chat-ink);background:none;cursor:pointer;padding:0}
-.pref-steps button[aria-pressed=true] {background:var(--chat-lift);color:var(--chat-leaf);font-weight:600;box-shadow:0 1px 5px #09182618}
+.app .ed-settings .pref-note .sd-textarea {width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--chat-frame);background:var(--chat-lift);box-shadow:var(--zz-elev-recessed);color:var(--chat-ink);font:15px/1.65 var(--sans);resize:vertical;min-height:100px}
+.ed-settings .pref-steps {display:flex;padding:3px;gap:2px;background:var(--chat-hover);border-radius:10px;box-shadow:var(--zz-elev-recessed)}
+.pref-steps button {flex:1;min-width:0;border:0;min-height:40px;border-radius:8px;font:500 14px/1.5 var(--sans);
+  font-variant-numeric:tabular-nums;color:var(--chat-quiet);background:none;cursor:pointer;padding:0}
+.pref-steps button[aria-pressed=true] {background:var(--chat-lift);color:var(--chat-ink);font-weight:560;box-shadow:var(--zz-elev-card)}
 .ed-settings .pref-fold {color:var(--chat-ink);margin:0;border-bottom:1px solid var(--pref-rule)}
 .ed-settings .pref-card .pref-fold {border:0;padding-inline:var(--row-pad)}
 .ed-settings :is(.pref-fold,.ed-save-reset){scroll-margin-block:8px}
@@ -213,20 +228,6 @@
 .ed-skin b {font:480 14px/1.5 var(--sans)}
 .ed-skin>svg {position:absolute;right:6px;bottom:37px;box-sizing:border-box;width:18px;height:18px;border-radius:50%;
   color:var(--chat-on-send);background:var(--chat-send);padding:3px;stroke-width:2.4}
-.ed-skin-sample {
-  display:flex;flex-direction:column;justify-content:center;gap:6px;width:100%;height:clamp(64px,10dvh,92px);
-  border-radius:12px;background:#fdfdfb;box-shadow:inset 0 0 0 1px #18271f1a;
-  padding:0 14%;box-sizing:border-box
-}
-.ed-skin-sample i {display:block;width:80%;height:4px;border-radius:5px;background:#35463f88}
-.ed-skin-sample i:first-child {width:55%;height:12px;align-self:end;background:#dfebe6;margin-bottom:5px}
-.ed-skin-sample i:last-child {width:48%}
-.ed-skin[data-tone=night] .ed-skin-sample {background:#222827}
-.ed-skin[data-tone=night] i {background:#ebefeda1}
-.ed-skin[data-tone=night] i:first-child {background:#486258}
-.ed-skin[data-tone=mist] .ed-skin-sample {background:linear-gradient(143deg,var(--mist-2,#889e98),var(--mist-glow,#e5ede9))}
-.ed-skin[data-tone=mist] i:first-child {background:#ffffffa6}
-.ed-skin[aria-pressed=true] .ed-skin-sample {outline:2px solid var(--chat-leaf);outline-offset:2px}
 .ed-skin[aria-pressed=true] b {font-weight:600;color:var(--chat-leaf)}
 .skin-tones {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin:13px -9px -5px;padding-top:9px;border-top:1px solid var(--chat-rim)}
 .skin-tone {
@@ -234,12 +235,12 @@
   padding:0;border:0;cursor:pointer;background:none;color:var(--chat-quiet);font:12px/1.5 var(--sans)
 }
 .skin-tone i {
-  display:grid;place-items:center;position:relative;width:32px;height:32px;border-radius:50%;
-  background:radial-gradient(70% 60% at 70% 84%,var(--c),transparent 85%),linear-gradient(150deg,var(--a),var(--b));
-  box-shadow:inset 0 0 0 1px #0001;transition:transform .15s var(--pref-ease),box-shadow .2s
+  display:grid;place-items:center;position:relative;width:24px;height:24px;border-radius:50%;
+  background:var(--a);
+  box-shadow:inset 0 0 0 1px rgba(22,21,19,.14);transition:transform 160ms var(--pref-ease),box-shadow 180ms
 }
-.skin-tone svg {width:17px;height:17px;color:white}
-.skin-tone:active i {transform:scale(.94)}
+.skin-tone svg {width:14px;height:14px;color:white}
+.skin-tone:active i {transform:translateY(1px)}
 .skin-tone:is([aria-pressed=true],.is-custom) {color:var(--chat-ink)}
 .skin-tone:is([aria-pressed=true],.is-custom) i {box-shadow:0 0 0 2px var(--chat-lift),0 0 0 3.5px var(--chat-ink)}
 .skin-tone input {position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:0;padding:0}
@@ -273,7 +274,6 @@
   .ed-settings .pref-card.skin-picker {padding-block:12px}
   .ed-settings .ed-skins {gap:12px}
   .ed-settings button.ed-skin {gap:6px}
-  .ed-settings .ed-skin-sample {height:49px;gap:4px}
   .ed-settings .ed-skin>svg {bottom:31px;right:5px;width:16px;height:16px}
   .ed-settings .skin-tones {margin-top:8px;padding-top:6px}
   .ed-settings .skin-tone {min-height:57px;gap:4px}
@@ -305,24 +305,29 @@
 .app .ed-settings.is-split .settings-track {
   display:grid;grid-template-columns:256px minmax(0,1fr);grid-template-rows:minmax(0,1fr)
 }
-.app .ed-settings.is-split .settings-page {grid-area:1/2;border-radius:16px;background:var(--chat-paper)}
+.app .ed-settings.is-split .settings-page {grid-area:1/2;border-radius:16px;background:var(--chat-paper);box-shadow:var(--zz-elev-canvas)}
 .app .ed-settings.is-split .settings-page[inert] {display:none}
-.app .ed-settings.is-split .settings-page[data-setting=root] {grid-area:1/1;border-radius:0;background:none;--pref-pad:12px}
-.app .ed-settings.is-split .settings-page[data-setting=root] .settings-nav {height:94px;padding-inline:12px}
-.app .ed-settings.is-split .ed-directory .pref-card {background:none;box-shadow:none;border-radius:0}
+.app .ed-settings.is-split .settings-page[data-setting=root] {grid-area:1/1;border-radius:0;background:none;box-shadow:none;--pref-pad:12px}
+.app .ed-settings.is-split .settings-page[data-setting=root] .settings-nav {height:64px;padding-inline:12px}
+.app .ed-settings.is-split .ed-directory .pref-card {background:none;box-shadow:none;border:0;border-radius:0}
 .app .ed-settings.is-split .ed-directory .pref-card+.pref-card {
-  margin-top:12px;padding-top:12px;border-top:1px solid var(--chat-frame)
+  margin-top:12px;padding-top:12px;border-top:1px solid var(--chat-rim)
 }
 .app .ed-settings.is-split .ed-directory .ed-setting {
-  grid-template-columns:20px minmax(0,1fr) auto;gap:10px;min-height:44px;
-  border-radius:12px;padding:8px 12px;font-size:14px
+  position:relative;
+  grid-template-columns:20px minmax(0,1fr) auto;gap:10px;min-height:36px;
+  border-radius:8px;padding:6px 10px;font-size:13.5px;color:var(--chat-quiet)
 }
 .app .ed-settings.is-split .ed-directory .ed-setting::after,
 .app .ed-settings.is-split .ed-directory .ed-setting>:is(span,svg:last-child) {display:none}
 .app .ed-settings.is-split .ed-directory .ed-setting[aria-current] {
-  background:var(--chat-select);color:var(--chat-leaf)
+  background:var(--chat-lift);box-shadow:var(--zz-elev-card);color:var(--chat-ink)
 }
-.app .ed-settings.is-split .ed-directory .ed-setting[aria-current] b {font-weight:600}
+.app .ed-settings.is-split .ed-directory .ed-setting[aria-current]::before {
+  content:'';position:absolute;left:4px;top:50%;width:3px;height:14px;margin-top:-7px;border-radius:2px;background:var(--chat-leaf)
+}
+.app .ed-settings.is-split .ed-directory .ed-setting[aria-current] svg {color:var(--chat-leaf)}
+.app .ed-settings.is-split .ed-directory .ed-setting[aria-current] b {font-weight:560}
 .app .ed-settings.is-split .settings-page:not([data-setting=root]) .settings-nav {
   height:76px;display:flex;padding-inline:24px;gap:4px
 }
@@ -335,12 +340,11 @@
 .app .ed-settings.is-split .ed-settings-foot {
   padding-inline:max(40px,calc((100% - var(--w-settings)) / 2))
 }
-.app .ed-settings.is-split .ed-skin-sample {height:110px}
 .app .ed-settings.is-split .reading-sample {text-align:center}
 /* 确认层 Teleport 到 body，保留正在编辑的表单轮廓。 */
 .overlay.settings-confirm {
-  background:color-mix(in srgb,var(--ink) 24%,transparent);
-  -webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)
+  background:rgba(22,21,19,.36);
+  -webkit-backdrop-filter:none;backdrop-filter:none
 }
 :root[data-theme=night] .overlay.settings-confirm {background:color-mix(in srgb,var(--chrome) 60%,transparent)}
 .settings-confirm .confirm-dialog {
@@ -398,8 +402,9 @@
 .app .ed-settings .ed-settings-foot .bad {color:var(--red)}
 .app .ed-settings .ed-settings-foot .ok {color:var(--ink)}
 .app .ed-settings .ed-settings-foot button {
-  flex:none;display:inline-flex;justify-content:center;align-items:center;min-height:44px;gap:7px;cursor:pointer;
-  padding:7px 18px;border:none;border-radius:999px;background:var(--chat-send);color:var(--chat-on-send);font:500 15px/1.5 var(--sans);
+  flex:none;display:inline-flex;justify-content:center;align-items:center;min-height:42px;gap:7px;cursor:pointer;
+  padding:7px 16px;border:none;border-radius:10px;background:var(--chat-send);color:var(--chat-on-send);
+  box-shadow:var(--zz-elev-keycap);font:500 14px/1.5 var(--sans);
 }
 .ed-settings .ed-settings-foot button:disabled,.ed-settings .ed-remove-provider:disabled {opacity:.5;cursor:default}
 .ed-settings .ed-api-profile {position:relative;display:flex;align-items:center;gap:8px;min-width:0}

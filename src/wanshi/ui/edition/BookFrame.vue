@@ -117,31 +117,31 @@ const menuActions = {
 /* Hallmark · single conversation workspace, persistent rail, inset content plane.
    The settings sheet is a sibling of the workspace, including on the start page. */
 .book-frame.edition[data-page], .app .ed-settings {
-  --chat-leaf:#286351;
-  --chat-ink:#1f2925;
-  --chat-quiet:#606e68;
-  --chat-faint:#727f79;
-  --chat-panel:#eff2ee;
-  --chat-paper:#fdfdfb;
-  --chat-lift:#fff;
-  --chat-sky:#d9e9e2;
-  --chat-sun:#f8f2e1;
-  --chat-you:#e9f0ed;
-  --chat-send:#204e42;
-  --chat-on-send:#fff;
-  --chat-frame:color-mix(in srgb,var(--chat-ink) 10%,transparent);
-  --chat-rim:color-mix(in srgb,var(--chat-ink) 6%,transparent);
-  --chat-hover:color-mix(in srgb,var(--chat-ink) 5%,transparent);
-  --chat-pressed:color-mix(in srgb,var(--chat-ink) 9%,transparent);
-  --chat-glass:color-mix(in srgb,var(--chat-lift) 87%,transparent);
+  --chat-leaf:#B4532A;
+  --chat-ink:#171717;
+  --chat-quiet:#66666B;
+  --chat-faint:#98989E;
+  --chat-panel:#F4F3F0;
+  --chat-paper:#FFFFFF;
+  --chat-lift:#FFFFFF;
+  --chat-sky:#EAE8E3;
+  --chat-sun:#F6EFE6;
+  --chat-you:#F4F3F1;
+  --chat-send:#18181B;
+  --chat-on-send:#FFFFFF;
+  --chat-frame:rgba(0,0,0,.085);
+  --chat-rim:rgba(0,0,0,.06);
+  --chat-hover:rgba(0,0,0,.04);
+  --chat-pressed:rgba(0,0,0,.075);
+  --chat-glass:color-mix(in srgb,var(--chat-lift) 94%,transparent);
   --chat-select:color-mix(in srgb,var(--chat-leaf) 10%,transparent);
-  --chat-focus:color-mix(in srgb,var(--chat-leaf) 38%,transparent);
-  --chat-shade:rgba(20,34,28,.22);
-  --chat-shade-soft:rgba(20,34,28,.07);
-  --chat-subtle:0 1px 3px rgba(23,36,27,.035),0 3px 12px rgba(23,36,27,.035);
-  --chat-shadow:0 1px 3px rgba(23,36,27,.035),0 5px 14px rgba(23,36,27,.04),0 18px 52px -15px rgba(23,36,27,.13);
-  --chat-float:0 0 0 1px var(--chat-rim),0 4px 15px rgba(23,36,27,.045),0 24px 62px -14px rgba(17,39,28,.18);
-  --chat-ease:cubic-bezier(.2,.75,.21,1);
+  --chat-focus:color-mix(in srgb,var(--chat-leaf) 40%,transparent);
+  --chat-shade:rgba(0,0,0,.22);
+  --chat-shade-soft:rgba(0,0,0,.06);
+  --chat-subtle:0 1px 2px rgba(0,0,0,.04);
+  --chat-shadow:0 1px 3px rgba(0,0,0,.05),0 4px 14px -4px rgba(0,0,0,.06);
+  --chat-float:0 0 0 1px var(--chat-rim),0 6px 20px -4px rgba(0,0,0,.12);
+  --chat-ease:cubic-bezier(.4,0,.2,1);
   --chat-width:756px;
   --chat-gutter:clamp(18px,4.9vw,30px);
   --chat-serif:var(--serif-reading,"Songti SC","STSong","SimSun",serif);
@@ -154,17 +154,19 @@ const menuActions = {
   overflow:clip;background:var(--chat-panel);color:var(--chat-ink);font-family:var(--sans);-webkit-tap-highlight-color:transparent;
 }
 :root[data-theme=night] :is(.book-frame.edition[data-page], .app .ed-settings) {
-  --chat-leaf:#a4cebb;--chat-ink:#e8ece7;--chat-quiet:#b0bab5;--chat-faint:#9aa8a2;
-  --chat-panel:#171a19;--chat-paper:#1f2322;--chat-lift:#2a302f;--chat-sky:#213b35;
-  --chat-sun:#342f27;--chat-you:#2f403b;--chat-send:#c7e3d6;--chat-on-send:#112e27;
-  --chat-shade:rgba(0,0,0,.46);
+  --chat-leaf:#D48262;--chat-ink:#F0ECE4;--chat-quiet:#ABA499;--chat-faint:#847D73;
+  --chat-panel:#141312;--chat-paper:#1D1C1A;--chat-lift:#272522;--chat-sky:#2B2824;
+  --chat-sun:#342E25;--chat-you:#2C2925;--chat-send:#F0ECE4;--chat-on-send:#141312;
+  --chat-frame:rgba(240,236,228,.14);--chat-rim:rgba(240,236,228,.10);
+  --chat-hover:rgba(240,236,228,.07);--chat-pressed:rgba(240,236,228,.12);
+  --chat-shade:rgba(0,0,0,.5);
 }
 :root[data-skin=mist] :is(.book-frame.edition[data-page], .app .ed-settings) {
-  --chat-panel:color-mix(in srgb,var(--canvas) 83%,var(--ink));
-  --chat-paper:color-mix(in srgb,var(--surface) 78%,transparent);
-  --chat-sky:color-mix(in srgb,var(--surface) 68%,transparent);
-  --chat-you:color-mix(in srgb,var(--surface) 87%,var(--ink));
-  --chat-leaf:var(--ink);
+  --chat-panel:color-mix(in srgb,var(--canvas) 92%,var(--ink));
+  --chat-paper:color-mix(in srgb,var(--surface) 92%,var(--canvas));
+  --chat-sky:color-mix(in srgb,var(--surface) 84%,var(--canvas));
+  --chat-you:color-mix(in srgb,var(--surface) 90%,var(--ink));
+  --chat-leaf:#B4532A;
 }
 .book-frame.edition[data-page]:is(.rail-compact,.book-immersive) {grid-template-columns:minmax(0,1fr)}
 .book-frame .chat-main {
@@ -178,13 +180,13 @@ const menuActions = {
   width:min(86vw,344px);max-width:none;max-height:none;height:100%;height:100dvh;
   background:var(--chat-panel);color:var(--chat-ink);outline:none;overflow:hidden;overscroll-behavior:contain;
 }
-.book-frame .chat-drawer::backdrop {background:var(--chat-shade);backdrop-filter:blur(4px)}
-.book-frame .chat-drawer[open] {animation:nav-in .26s var(--chat-ease)}
+.book-frame .chat-drawer::backdrop {background:rgba(0,0,0,.32);backdrop-filter:none;-webkit-backdrop-filter:none}
+.book-frame .chat-drawer[open] {animation:nav-in 240ms cubic-bezier(.22,1,.36,1)}
 @keyframes nav-in {from{transform:translateX(-100%)}}
 @media(min-width:960px) {
   .book-frame:not(.rail-compact,.book-immersive) .chat-main {
-    margin:10px 10px 10px 0;border-radius:24px;
-    box-shadow:0 0 0 1px var(--chat-rim),var(--chat-subtle);
+    margin:6px 6px 6px 0;border-radius:14px;
+    border:0;box-shadow:var(--zz-elev-canvas);
   }
 }
 @media(prefers-reduced-motion:reduce) {
@@ -198,11 +200,13 @@ const menuActions = {
 .chat-back button:first-child {justify-self:start}
 .chat-back button:last-child {justify-self:end}
 .chat-back button {
-  display:flex;align-items:center;gap:7px;height:44px;padding:0 11px;cursor:pointer;
-  background:none;color:inherit;border:0;border-radius:15px;font:500 14px/1.3 var(--sans);
+  display:flex;align-items:center;gap:6px;height:34px;padding:0 10px;cursor:pointer;
+  background:var(--chat-lift);color:var(--chat-ink);border:1px solid var(--chat-frame);
+  border-radius:9px;box-shadow:var(--zz-elev-card);font:500 13.5px/1.3 var(--sans);
 }
-.chat-back svg {width:19px;height:19px;stroke-width:1.7}
+.chat-back svg {width:19px;height:19px;stroke-width:1.7;transition:transform 180ms cubic-bezier(.22,1,.36,1)}
 .chat-back button:hover {background:var(--chat-hover)}
+.chat-back button:first-child:hover svg {transform:translateX(-2px)}
 .book-stage {flex:1;position:relative;min-width:0;min-height:0;overflow:clip;isolation:isolate}
 .book-frame .book-stage > :is(.story-desk,.page-pane,.shell-pane-loading) {
   min-height:0;min-width:0;max-width:none;max-height:none;height:100%;width:100%;

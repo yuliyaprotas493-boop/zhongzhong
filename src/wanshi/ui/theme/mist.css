@@ -7,7 +7,7 @@
   --hk-ink-2: #45474d;
   --hk-muted: #6b7385;
   --hk-on-sky: #1e28246b;
-  --hk-blue: #5e89f9;
+  --hk-blue: var(--chat-leaf, #B4532A);
   --hk-glass: #ffffff70;
   --hk-glass-2: #ffffff9e;
   --hk-glass-line: #fff3;
@@ -36,7 +36,7 @@
   --mist-4: #aeb3aa;
   --mist-5: #b9b8b0;
   --mist-glow: #f2f4ee;
-  --hk-sky: radial-gradient(90% 55% at 62% 46%,color-mix(in srgb,var(--mist-glow) 95%,transparent) 0%,color-mix(in srgb,var(--mist-glow) 55%,transparent) 38%,transparent 72%), radial-gradient(70% 40% at 15% 85%,color-mix(in srgb,var(--mist-5) 70%,transparent) 0%,transparent 70%), linear-gradient(180deg,var(--mist-1) 0%,var(--mist-2) 26%,var(--mist-3) 52%,var(--mist-4) 80%,var(--mist-5) 100%);
+  --hk-sky: color-mix(in srgb, var(--mist-glow, #f2f4ee) 84%, var(--mist-4, #e6e4de));
   --soft: var(--hk-glass);
   --stroke: var(--hk-divider);
   --accent-rgb: 29,29,31;
@@ -1325,12 +1325,6 @@
   mask-image: linear-gradient(#000 calc(100% - 64px), transparent);
 }
 [data-skin=mist] #app .xx-body { padding-bottom: 120px; }
-/* 防色带：天空上叠 3% 细颗粒 */
-[data-skin=mist] body::after {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: .035;
-  transform: translateZ(0); contain: strict;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
 
 /* perf: scrolling surfaces use translucent solid, blur only fixed chrome */
 [data-skin=mist] #app .user-message,[data-skin=mist] #app .creation-block,[data-skin=mist] #app .choice-list .choice,[data-skin=mist] #app .panel,[data-skin=mist] #app .xx-card,[data-skin=mist] #app .tj-card{backdrop-filter:none;-webkit-backdrop-filter:none;background:#ffffffd9}

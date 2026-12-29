@@ -6,6 +6,7 @@ import './entry.css'
 import './wanshi/ui/theme/system.css'
 import './wanshi/ui/theme/motion.css'
 import './wanshi/ui/theme/lovable-v2.css'
+import './wanshi/ui/theme/skeleton.css'
 import { ensureAppearance, readAppearance } from './wanshi/ui/theme/appearance'
 import {
   AUTO_RELOAD_KEY, BOOT_HEARTBEAT_MS, PENDING_LAUNCH_KEY,

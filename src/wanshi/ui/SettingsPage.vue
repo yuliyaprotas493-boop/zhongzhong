@@ -3,11 +3,9 @@ import './theme/pages/preferences.css'
 import './theme/pages/settings-mobile.css'
 import { useSettingsMotion } from './useSettingsMotion'
 import { vSegment } from './settingsSegment'
-import Waterline from './edition/Waterline.vue'
 import SettingSkins from './edition/SettingSkins.vue'
 import { readingSize, readingLeading } from './readingPreferences'
 import ReadingDesk from './edition/ReadingDesk.vue'
-import ThreadMark from './edition/ThreadMark.vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import './theme/pages/settings.css';
 import './theme/pages/more.css';
@@ -288,11 +286,6 @@ const worldFileInput = ref<HTMLInputElement | null>(null);
 const testing = ref(false);
 let connection: AbortController | null = null;
 let probeRevision = 0;
-const skinOptions = [
-  { id: 'original', name: '素纸' },
-  { id: 'night', name: '夜读' },
-  { id: 'mist', name: '雾面' },
-] as const
 const appearance = reactive(readAppearance())
 const appearanceLabel = computed(() => appearance.skin === 'mist' ? '雾面 · ' + mistPalette(appearance).name : appearance.skin === 'night' ? '夜读' : '素纸')
 const customTone = computed(() => customMist(appearance.custom))
@@ -308,7 +301,6 @@ function pickCustomTone(event: Event) {
 watch(appearance, saveAppearance)
 const storySettings = computed(() => hasStorySettings(props.state))
 const enabledWorlds = computed(() => worlds.value.items.filter(w => w.enabled).length)
-const appearanceTint = computed(() => appearance.skin === 'mist' ? mistPalette(appearance).stops[1] : undefined)
 const showAdjudication = computed(() => storySettings.value && adjudicationBadge.value.visible)
 // Sheet gestures originate only in the title/handle, never a range or a
 // text field. The left-edge navigation gesture remains independent.
@@ -1174,14 +1166,10 @@ async function addFiles(input: HTMLInputElement) {
             <div v-if="!wide" class="pref-feather pref-top" aria-hidden="true"><i/></div>
             <header class="settings-nav" @pointerdown="holdSheet" @pointermove="pullSheet"
               @pointerup="releaseSheet" @pointercancel="releaseSheet" @lostpointercapture="releaseSheet">
-              <div v-if="page==='root'" class="settings-water" aria-hidden="true">
-                <Waterline :active="props.open && (split || currentPage==='root')" :night="appearance.skin==='night'" :tint="appearanceTint"/>
-              </div>
               <button v-if="depth > (split ? 1 : 0)" type="button" class="icon-btn settings-back" aria-label="返回" title="返回" @click="goBack">
                 <ChevronLeft aria-hidden="true"/>
               </button>
               <h2 tabindex="-1" :title="title(page)">{{ title(page) }}</h2>
-              <span v-if="!wide && page==='root'" class="pref-imprint" aria-hidden="true">种种</span>
               <button v-if="!split || depth > 0" type="button" class="icon-btn settings-close" aria-label="关闭设置" title="关闭设置" @click="closeAll"><X aria-hidden="true"/></button>
             </header>
             <div class="settings-body" :class="{ 'is-playground': page === 'playground' }"
@@ -1255,14 +1243,12 @@ async function addFiles(input: HTMLInputElement) {
                       <Info aria-hidden="true"/><b>关于与隐私</b><span></span><ChevronRight aria-hidden="true"/>
                     </button>
                   </section>
-                  <p v-if="!wide" class="pref-footnote">存档只保存在当前浏览器，换设备前请先导出。</p>
                 </nav>
               </template>
 
               <template v-else-if="page === 'compaction-focus'">
                 <section class="pref-card pref-inset">
                   <div class="memory-heading">
-                    <ThreadMark :phase="compactionThreshold"/>
                     <h3>重点保留</h3>
                   </div>
                   <label class="pref-note">
@@ -1279,7 +1265,6 @@ async function addFiles(input: HTMLInputElement) {
                       :aria-pressed="compactionThreshold===value" @click="chooseCompactionThreshold(value)">{{['较早','适中','较晚'][i]}}</button>
                   </div>
                 </section>
-                <p class="pref-footnote">所有故事共用。通常在参考内容达到上限的 {{Math.round(compactionThreshold*100)}}% 时自动整理。</p>
               </template>
 
               <template v-else-if="page==='composer'">
@@ -1290,7 +1275,6 @@ async function addFiles(input: HTMLInputElement) {
                       :aria-pressed="enterPref===mode" @click="chooseEnterPref(mode)">{{mode==='send'?'发送':'换行'}}</button>
                   </div>
                 </section>
-                <p class="pref-footnote">{{enterPref==='send'?'用 Shift + Enter 换行。':'点发送按钮或按 Ctrl + Enter 发送。'}}</p>
                 <section class="pref-card">
                   <button type="button" role="switch" class="ed-setting" :aria-checked="soundEnabled" @click="toggleSound">
                     <Volume2 aria-hidden="true"/><b>操作音效</b><span></span><i aria-hidden="true"/>
@@ -1312,14 +1296,12 @@ async function addFiles(input: HTMLInputElement) {
                 <section v-if="externalProviders.tts==='deepseek'" class="pref-card pref-inset ed-api-fields">
                   <label class="sd-field"><span>DeepSeek API Key</span>
                     <input type="password" autocomplete="off" :value="ttsKey" @input="setTtsKey(($event.target as HTMLInputElement).value)"/>
-                    <small>朗读时会把所选文字发给 DeepSeek，可能消耗接口额度。</small>
                   </label>
                   <div v-if="ttsReady" v-segment class="pref-steps" role="group" aria-label="朗读音色">
                     <button v-for="voice in (['stella','tide'] as const)" :key="voice" type="button"
                       :aria-pressed="ttsVoice===voice" @click="setTtsVoice(voice)">{{voice==='stella'?'Stella · 女声':'Tide · 男声'}}</button>
                   </div>
                 </section>
-                <p class="sd-note-line">开启后，在「阅读」中点段落旁的「朗读」。</p>
               </template>
 
               <template v-else-if="page === 'model'">
@@ -1388,8 +1370,8 @@ async function addFiles(input: HTMLInputElement) {
 
               <template v-else-if="page === 'api-detail'">
                 <div class="sd-group ed-api-fields">
-                  <label class="sd-field"><span>接口地址</span><input v-model="form.url" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://api.example.com/v1" autocomplete="off" /><small>{{ editingImage ? '填 images/generations 兼容的服务根地址。' : '填服务商给的 API 地址即可。' }}</small></label>
-                  <label class="sd-field"><span>API Key</span><input v-model="form.key" type="password" placeholder="服务商提供的密钥" autocomplete="off" spellcheck="false"/><small>密钥仅保存在此浏览器，请勿在共享设备上保存。</small></label>
+                  <label class="sd-field"><span>接口地址</span><input v-model="form.url" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://api.example.com/v1" autocomplete="off" /></label>
+                  <label class="sd-field"><span>API Key</span><input v-model="form.key" type="password" placeholder="密钥" autocomplete="off" spellcheck="false"/></label>
                 </div>
                 <div class="sd-group ed-api-fields">
                   <div v-for="(entry, index) in form.models" :key="index" class="ed-model-entry">
@@ -1420,7 +1402,6 @@ async function addFiles(input: HTMLInputElement) {
                     <div v-segment :class="wide ? 'sd-chips' : 'pref-steps'" role="group" aria-label="思考强度">
                       <button v-for="level in (['low', 'medium', 'high'] as const)" :key="level" type="button" :aria-pressed="form.thinking === level" :class="{ 'chip-opt':wide, on: wide && form.thinking === level }" @click="form.thinking = level">{{ THINKING_STRENGTH_LABELS[level] }}</button>
                     </div>
-                    <small>低想得少、回得快；高想得多、回得慢。默认低。</small>
                   </div>
                   <button v-if="!editingImage && editingApiId" type="button" class="sd-row" @click="applyThinking"><span class="sd-name">应用</span><span class="sd-value">只改思考强度：{{ THINKING_STRENGTH_LABELS[form.thinking] }}</span></button>
                   <label v-if="editingImage" class="sd-field"><span>次要模型（可选）</span>
@@ -1439,7 +1420,6 @@ async function addFiles(input: HTMLInputElement) {
                 <details v-if="!editingImage" class="pref-fold">
                   <summary><Activity/>连接诊断<ChevronDown/></summary>
                   <p v-if="form.url.trim()" class="sd-note-line">请求地址：{{endpoint(form.url)}}</p>
-                  <p class="sd-note-line">测试会发送真实请求，可能消耗额度。保存接口不需要测试。</p>
                   <button type="button" class="sd-row" :disabled="testing || checkingAll || editingApi?.enabled === false" @click="testConnection"><span class="sd-name">测试连接</span><span class="sd-value">当前模型</span></button>
                   <button v-if="usableModels.length > 1" type="button" class="sd-row" :disabled="testing || checkingAll || editingApi?.enabled === false" @click="testAllModels"><span class="sd-name">检测全部模型</span><span class="sd-value">已启用 {{ usableModels.length }} 个</span></button>
                   <button v-if="failedCheckCount" type="button" class="sd-row danger" @click="removeFailedModels"><span class="sd-name">移除失败的模型（{{ failedCheckCount }}）</span></button>
@@ -1456,7 +1436,6 @@ async function addFiles(input: HTMLInputElement) {
               </template>
 
               <template v-else-if="page === 'api-sync'">
-                <p class="sd-note-line">从当前接口拉取它能用的模型。只列聊天模型；拉取不启用接口，已有模型原样保留。</p>
                 <label v-if="syncUnionTotal > 8" class="more-search">
                   <Search class="more-search-icon" aria-hidden="true" />
                   <input v-model="sync.query" type="search" placeholder="搜模型名或 id" autocomplete="off" />
@@ -1495,11 +1474,11 @@ async function addFiles(input: HTMLInputElement) {
                 <p class="sd-note-line">模型 id（只读）：{{ detailModelId }}</p>
                 <div class="sd-group">
                   <div class="sd-group-title">显示</div>
-                  <label class="sd-field"><span>显示名</span><input v-model="detailForm.displayName" type="text" placeholder="不填则显示模型 id" autocomplete="off" /><small>只改列表里显示的名字，不改实际请求的 id。</small></label>
+                  <label class="sd-field"><span>显示名</span><input v-model="detailForm.displayName" type="text" placeholder="模型 id" autocomplete="off" /></label>
                 </div>
                 <div class="sd-group">
                   <div class="sd-group-title">上下文</div>
-                  <label class="sd-field"><span>上下文窗口</span><input v-model="detailForm.contextWindow" type="text" inputmode="numeric" placeholder="自动" autocomplete="off" /><small>单位是 token。留空时优先采用已知的模型窗口，未知时按字数控制。</small></label>
+                  <label class="sd-field"><span>上下文窗口</span><input v-model="detailForm.contextWindow" type="text" inputmode="numeric" placeholder="自动" autocomplete="off" /></label>
                   <div class="sd-chips">
                     <button v-for="chip in CONTEXT_CHIPS" :key="chip.value" type="button" class="chip-opt" :class="{ on: detailForm.contextWindow === String(chip.value) }" @click="detailForm.contextWindow = String(chip.value)">{{ chip.label }}</button>
                   </div>
@@ -1511,11 +1490,10 @@ async function addFiles(input: HTMLInputElement) {
                   <div class="sd-row"><span class="sd-name">思考</span><button type="button" class="chip-opt" :class="{ on: detailForm.reasoning === true }" :aria-label="'思考：' + capabilityLabel(detailForm.reasoning) + '，点按切换'" @click="cycleCapability('reasoning')">{{ capabilityLabel(detailForm.reasoning) }}</button></div>
                   <div v-for="item in detailMeasured" :key="item.field" class="sd-row"><span class="sd-name">{{ item.label }}</span><span class="sd-value">实测不支持 · 至 {{ item.until }}</span></div>
                   <button v-if="detailMeasured.length" type="button" class="sd-row" @click="clearDetailMeasured"><span class="sd-name">清除实测记录</span></button>
-                  <p class="sd-note-line">选“没有”后不会请求该项能力。若接口拒绝、移除该字段后成功，应用会记住这次结果 7 天。</p>
                 </div>
                 <div class="sd-group">
                   <div class="sd-group-title">分组</div>
-                  <label class="sd-field"><span>分组（可选）</span><input v-model="detailForm.group" type="text" placeholder="如：主力" autocomplete="off" /><small>分组仅作备注，不影响模型的使用。</small></label>
+                  <label class="sd-field"><span>分组（可选）</span><input v-model="detailForm.group" type="text" placeholder="如：主力" autocomplete="off" /></label>
                 </div>
               </template>
 
@@ -1561,15 +1539,7 @@ async function addFiles(input: HTMLInputElement) {
 
               <template v-else-if="page === 'reading'">
                 <section class="pref-card skin-picker">
-                  <SettingSkins v-if="!wide" v-model="appearance.skin" :style="toneStyle(mistPalette(appearance))"/>
-                  <div v-else class="ed-skins" role="group" aria-label="外观">
-                    <button v-for="option in skinOptions" :key="option.id" type="button" class="ed-skin" :data-tone="option.id"
-                      :aria-pressed="appearance.skin === option.id" @click="appearance.skin = option.id">
-                      <span aria-hidden="true" class="ed-skin-sample"><i/><i/><i/></span>
-                      <b>{{option.name}}</b>
-                      <Check v-if="appearance.skin === option.id" aria-hidden="true"/>
-                    </button>
-                  </div>
+                  <SettingSkins v-model="appearance.skin" :style="toneStyle(mistPalette(appearance))"/>
                   <div v-if="appearance.skin === 'mist'" class="skin-tones" role="group" aria-label="雾面底色">
                     <button v-for="tone in mistTones" :key="tone.id" type="button" class="skin-tone"
                       :aria-pressed="appearance.tone === tone.id" :style="toneStyle(tone)" @click="appearance.tone = tone.id">

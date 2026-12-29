@@ -6,7 +6,7 @@ import { matchesPublicEntry } from '../core/entryPresentation'
 import { passageMatcher } from '../core/storyIndex'
 import { activateModal } from '../ui/modalLifecycle'
 import {
-  Archive, ArrowRight, Bookmark, BookOpenText, Cards, Globe,
+  Archive, ArrowRight, Bookmark, BookMarked, BookOpenText, Globe,
   Layers, PanelLeft, Search, Settings, Sparkles, X,
 } from '../ui/icons'
 
@@ -66,7 +66,7 @@ const destinations:Entry[]=[
   {title:'主对话',icon:Sparkles,run:()=>emit('navigate','story')},
   {title:'我的角色',hint:'身份与近况',icon:Globe,run:()=>emit('world','now')},
   {title:'记忆与收藏',hint:'原文、线索和收藏',icon:Bookmark,run:()=>emit('world','notes')},
-  {title:'故事图鉴',hint:'人物和见闻',icon:Cards,run:()=>emit('world','catalog')},
+  {title:'故事图鉴',hint:'人物和见闻',icon:BookMarked,run:()=>emit('world','catalog')},
   {title:'阅读',hint:'按章节读正文',icon:BookOpenText,run:()=>emit('navigate','reader')},
   {title:'存档详情',hint:'导出、管理当前故事',icon:Layers,run:()=>emit('navigate','more')},
   {title:'存档',hint:'切换、导入或导出',icon:Archive,run:()=>emit('open-saves')},
@@ -102,7 +102,7 @@ const results=computed(()=>{
   const entries=props.state.chat ? {} : props.state.tujian?.entries || {}
   for (const entry of Object.values(entries)) {
     if (matchesPublicEntry(entry,props.state,match)) {
-      order({title:entry.name,hint:'图鉴 · '+entry.kind,icon:Cards,run:()=>emit('catalog',entry.name)})
+      order({title:entry.name,hint:'图鉴 · '+entry.kind,icon:BookMarked,run:()=>emit('catalog',entry.name)})
     }
   }
   for (const p of props.state.chat ? [] : props.state.dash?.people || []) {

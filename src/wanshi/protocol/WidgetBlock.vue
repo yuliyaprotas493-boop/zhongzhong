@@ -16,7 +16,7 @@ function fetchLocalThreeCode(): Promise<string | null> {
 // 自由流式交互组件渲染舞台（v8 · 外框克制 × 舞台解放 × window.ZZ 现实引擎）
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import WidgetReceipt from './WidgetReceipt.vue'
-import { ChevronUp, Expand, Minimize2, Shapes } from '../ui/icons'
+import { ChevronUp, Expand, FileText, Minimize2 } from '../ui/icons'
 import { isolateModalSiblings } from '../ui/modalLifecycle'
 import { claimReveal } from '../viewport/surfaceBridge'
 import type { GameState, WidgetBlock } from '../types';
@@ -623,42 +623,37 @@ html:not([data-dark="1"]) #zz-root [data-zz-choice] > button:not([data-zz-curren
 .zz-metric { font-size: 24px; font-weight: 600; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--ink); }
 .zz-badge { height: 21px; padding: 0 8px; border-radius: var(--r-xs); display: inline-flex; align-items: center; gap: 4px; font: 500 11.5px/1 var(--font-ui); background: var(--surface-2); color: var(--muted); }
 
-/* 舞台解放套件：零 JS 也能出真实材质 */
+/* 舞台与材质：与极简素纸/夜读壳同源的哑光平面 */
 .zz-stage { position: relative; width: 100%; border-radius: var(--r-md); overflow: hidden; isolation: isolate; }
-.zz-stage::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2; box-shadow: inset 0 0 42px rgba(20,16,12,0.12); border-radius: inherit; }
+.zz-stage::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2; border-radius: inherit; }
 .zz-stage-warm {
-  background: radial-gradient(120% 90% at 18% 8%, rgba(255,252,244,0.72), transparent 60%),
-              radial-gradient(90% 80% at 88% 92%, rgba(168,146,118,0.14), transparent 62%),
-              linear-gradient(180deg, #F8F4EA 0%, #EFE9DC 100%);
-  color: #211D18;
-  box-shadow: inset 0 0 0 1px rgba(46,36,24,0.10), inset 0 1px 0 rgba(255,255,255,0.65);
+  background: #F6F5F2;
+  color: #171717;
+  box-shadow: inset 0 0 0 1px rgba(23,23,23,0.09);
 }
 html[data-dark="1"] .zz-stage-warm {
-  background: radial-gradient(120% 90% at 20% 10%, rgba(214,184,140,0.08), transparent 58%),
-              linear-gradient(180deg, #24211C 0%, #1B1915 100%);
-  color: #EAE4D9;
-  box-shadow: inset 0 0 0 1px rgba(255,244,224,0.09);
+  background: #201E1B;
+  color: #F0ECE4;
+  box-shadow: inset 0 0 0 1px rgba(240,236,228,0.12);
 }
 .zz-stage-dark {
-  background: radial-gradient(110% 80% at 50% 0%, #1E242B 0%, #101317 58%, #090B0E 100%);
-  color: #ECE7DF;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 8px 24px rgba(0,0,0,0.22);
+  background: #171717;
+  color: #F4F3F0;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10);
 }
 .zz-stage-glass {
-  background: linear-gradient(135deg, rgba(255,255,255,0.52), rgba(240,236,228,0.28));
-  backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), inset 0 0 0 1px rgba(28,26,23,0.08);
+  background: var(--surface, #FFFFFF);
+  box-shadow: inset 0 0 0 1px var(--line, rgba(23,23,23,0.10));
 }
 html[data-dark="1"] .zz-stage-glass {
-  background: linear-gradient(135deg, rgba(42,40,36,0.68), rgba(24,23,20,0.48));
-  box-shadow: inset 0 1px 0 rgba(255,250,240,0.12), inset 0 0 0 1px rgba(255,250,240,0.08);
+  background: #252320;
+  box-shadow: inset 0 0 0 1px rgba(240,236,228,0.12);
 }
-.zz-grain::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.22; mix-blend-mode: multiply; filter: url(#zz-f-grain); }
-html[data-dark="1"] .zz-grain::after { opacity: 0.14; mix-blend-mode: soft-light; }
+.zz-grain::after { display: none; }
 
-.zz-mat-brass { background: linear-gradient(145deg,#D8BE86 0%,#B49253 48%,#8C6C34 100%); color: #1F170B; box-shadow: inset 0 1px 0 rgba(255,247,220,0.65), inset 0 -1px 2px rgba(58,40,12,0.4), 0 2px 6px rgba(38,28,12,0.22); }
-.zz-mat-jade { background: radial-gradient(120% 100% at 25% 15%,#9BC0AD 0%,#5B8974 52%,#345A4A 100%); color: #F3F8F5; box-shadow: inset 0 1px 1px rgba(225,250,236,0.45), inset 0 -2px 6px rgba(14,34,26,0.38), 0 3px 10px rgba(26,54,42,0.24); }
-.zz-mat-lacquer { background: linear-gradient(160deg,#3A1F1D 0%,#221110 55%,#160A09 100%); color: #EFE5D8; box-shadow: inset 0 1px 0 rgba(255,210,190,0.16), 0 4px 14px rgba(15,6,5,0.35); }
+.zz-mat-brass { background: #EFECE6; color: #171717; box-shadow: inset 0 0 0 1px rgba(23,23,23,0.12); }
+.zz-mat-jade { background: #EBF0ED; color: #171717; box-shadow: inset 0 0 0 1px rgba(23,23,23,0.10); }
+.zz-mat-lacquer { background: #18181B; color: #F4F3F0; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10); }
 .zz-mat-seal { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; border-radius: 4px; font-family: var(--font-serif); font-weight: 700; letter-spacing: 0.12em; color: #9E2A22; border: 1.5px solid rgba(158,42,34,0.78); background: rgba(158,42,34,0.05); filter: url(#zz-f-ink); }
 :where(.zz-hud) {
   position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 4;
@@ -1263,7 +1258,7 @@ onBeforeUnmount(() => {
     :class="{ 'is-streaming': isStreaming, 'is-done': !!submittedText, 'is-expanded': expanded, 'is-stage': hasStage }"
     :data-surface="fitted ? surface : undefined">
     <div class="zz-widget-float">
-      <Shapes class="zz-widget-glyph" aria-hidden="true"/>
+      <FileText class="zz-widget-glyph" aria-hidden="true"/>
       <strong :title="block.title">{{ shownTitle || (state?.chat ? '组件' : '现场') }}</strong>
       <span v-if="isStreaming" class="zz-widget-dot" title="生成中" />
       <span v-else-if="historical && state?.chat" class="zz-replay" title="原始卡片预览，不会再次发送">原卡预览</span>
@@ -1305,13 +1300,14 @@ onBeforeUnmount(() => {
 .zz-replay {color:var(--chat-quiet,var(--muted));font:12px/1.4 var(--sans);white-space:nowrap;flex:none;padding-inline:4px}
 .zz-widget-space {display:flow-root;min-width:0;margin:18px auto}
 .zz-widget {
-  color:var(--ink); background:var(--canvas,var(--surface)); border:1px solid var(--line);
-  width:100%; max-width:100%; min-width:0; margin:0; border-radius:16px;
-  padding:4px 12px 10px; box-sizing:border-box; overflow:hidden;
+  color:var(--ink); background:var(--chat-lift,var(--surface)); border:1px solid var(--chat-frame,var(--line));
+  width:100%; max-width:100%; min-width:0; margin:0; border-radius:14px;
+  padding:0; box-sizing:border-box; overflow:hidden; box-shadow:var(--zz-elev-tray);
 }
 .zz-widget:not(.is-expanded) {overflow:clip}
 .zz-widget:not(.is-expanded) .zz-widget-float {
-  position:sticky;top:0;z-index:1;background:var(--canvas,var(--surface))
+  position:sticky;top:0;z-index:1;background:var(--chat-you,var(--surface-2));
+  border-bottom:1px solid var(--chat-rim,var(--line));min-height:40px;padding:0 8px 0 14px;
 }
 .zz-widget-frame.has-pages {transition:none}
 /* A popover's native backdrop lets input pass through. The top layer itself
@@ -1321,15 +1317,15 @@ onBeforeUnmount(() => {
   position:fixed; inset:0; z-index:9999; margin:0; border:0; padding:0;
   width:100%; height:100%; max-width:none; max-height:none;
   overflow:hidden; overscroll-behavior:contain;
-  background:var(--chat-shade,#19171255);backdrop-filter:blur(4px);
+  background:rgba(0,0,0,.32);backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 .zz-widget.is-expanded {
   display:flex; flex-direction:column; position:absolute; inset:0;
   margin:auto; padding:12px 16px; width:min(94vw,720px); height:fit-content; max-height:92dvh;
-  border-radius:22px; overscroll-behavior:contain; background:var(--chat-lift,var(--surface));
+  border-radius:16px; overscroll-behavior:contain; background:var(--chat-lift,var(--surface));
   box-shadow:var(--chat-float,0 12px 50px #18151025);
 }
-.zz-sheet-content {min-width:0}
+.zz-sheet-content {min-width:0;padding:8px 12px 10px}
 .zz-widget.is-expanded .zz-sheet-content {flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .zz-widget.is-expanded iframe {transition:none}
 /* Documents and controls grow with the open rows. A visual stage still needs
@@ -1343,7 +1339,9 @@ onBeforeUnmount(() => {
   }
 }
 @media(prefers-reduced-motion:no-preference) {
-  .zz-widget.is-expanded:not(.is-stage) {animation:zz-reveal .2s var(--chat-ease,ease-out)}
+  .zz-widget:not(.is-expanded) {animation:zz-unfold 220ms cubic-bezier(.22,1,.36,1)}
+  @keyframes zz-unfold {from{opacity:0;transform:translateY(-6px)}}
+  .zz-widget.is-expanded:not(.is-stage) {animation:zz-reveal .2s cubic-bezier(.22,1,.36,1)}
   @keyframes zz-reveal {from{opacity:0;transform:translateY(12px)}}
   .zz-proposed p {animation:zz-offer .15s cubic-bezier(0,0,.2,1)}
   @keyframes zz-offer {from{opacity:.5;transform:translateY(4px)}}
@@ -1354,22 +1352,27 @@ onBeforeUnmount(() => {
 .zz-proposed {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);padding-top:12px}
 .zz-widget:not(.is-expanded) .zz-proposed {position:sticky;bottom:0;background:var(--canvas,var(--surface));z-index:2;padding-bottom:6px}
 .zz-proposed p {flex-basis:100%;margin:0;max-height:28dvh;overflow:auto;font:15px/1.7 var(--sans);overflow-wrap:anywhere}
-.zz-proposed button {min-height:42px;padding:0 17px;border:0;background:var(--chrome);border-radius:24px;color:var(--ink);font:14px var(--sans);cursor:pointer}
-.zz-proposed button:last-child {background:var(--ink);color:var(--canvas)}
+.zz-proposed button {min-height:38px;padding:0 16px;border:1px solid var(--chat-frame,var(--line));background:var(--chat-lift,var(--surface));box-shadow:var(--zz-elev-card);border-radius:10px;color:var(--chat-ink,var(--ink));font:500 13.5px var(--sans);cursor:pointer;transition:transform 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease)}
+.zz-proposed button:last-child {background:var(--chat-send,var(--ink));color:var(--chat-on-send,var(--canvas));border-color:transparent;box-shadow:var(--zz-elev-keycap)}
 .zz-widget-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent, #9A4B27); animation: zz-widget-pulse 1.1s ease-in-out infinite; }
 @keyframes zz-widget-pulse { 0%, 100% { opacity: 0.25; transform: scale(0.85); } 50% { opacity: 0.95; transform: scale(1.1); } }
 .zz-widget-mini {
-  border: 0; background: color-mix(in srgb, var(--surface, #FFFEFB) 78%, transparent); backdrop-filter: blur(8px);
-  color: var(--muted, #716B64); min-height: 44px; padding: 3px 8px; border-radius: 8px; font-size: 13px; cursor: pointer;
+  border: 1px solid var(--chat-frame, var(--line)); background: var(--chat-lift, var(--surface));
+  box-shadow: var(--zz-elev-card); backdrop-filter: none;
+  color: var(--chat-quiet, var(--muted)); height: 30px; min-height: 30px; padding: 0 9px;
+  border-radius: 9px; font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: transform 150ms var(--zz-ease), box-shadow 150ms var(--zz-ease), border-color 150ms var(--zz-ease), color 150ms var(--zz-ease);
 }
 .zz-widget-glyph {flex:none;width:17px;height:17px;stroke-width:1.75;margin-right:2px;color:var(--chat-leaf,var(--ink))}
 .zz-widget-mini.zz-widget-control {
-  width:39px;height:40px;padding:0;border-radius:50%;min-height:40px;display:grid;
-  flex:none;place-items:center;color:var(--chat-quiet,var(--muted));background:transparent
+  width:30px;height:30px;padding:0;border-radius:9px;min-height:30px;display:grid;
+  flex:none;place-items:center;color:var(--chat-quiet,var(--muted));
+  background:var(--chat-lift,var(--surface));border:1px solid var(--chat-frame,var(--line));box-shadow:var(--zz-elev-card);
+  transition:transform 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease),border-color 150ms var(--zz-ease),color 150ms var(--zz-ease)
 }
-.zz-widget-control svg {width:18px;height:18px;stroke-width:1.75}
-.zz-widget-mini.zz-widget-control:hover {background:var(--chat-hover,var(--surface-2));color:var(--chat-ink,var(--ink))}
-.zz-widget-mini.zz-widget-control:active {background:var(--chat-pressed,var(--surface-2))}
+.zz-widget-control svg {width:15px;height:15px;stroke-width:1.75}
+.zz-widget-mini.zz-widget-control:hover {background:var(--chat-lift,var(--surface));border-color:var(--zz-line-strong,rgba(0,0,0,.18));box-shadow:var(--zz-elev-card-hover);color:var(--chat-ink,var(--ink));transform:translateY(-0.5px)}
+.zz-widget-mini.zz-widget-control:active {box-shadow:var(--zz-elev-recessed);transform:translateY(1px)}
 .zz-widget-mini.zz-widget-quote {display:flex;align-items:center;gap:3px;color:var(--accent);min-height:44px;white-space:nowrap}
 .zz-widget-mini.zz-widget-quote i{font-style:normal}
 .zz-widget-mini.zz-widget-quote span {overflow:hidden;text-overflow:ellipsis;max-width:6em}

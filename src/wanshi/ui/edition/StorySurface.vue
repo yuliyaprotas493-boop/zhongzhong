@@ -15,7 +15,7 @@ defineExpose({ menuButton, feed, paper })
 <template>
   <div class="story-desk" :class="{ 'drawer-open':menuOpen, 'plain-chat':chat }">
     <ChatHeader ref="header" :title="title" :chat="chat" :model="model" :mobile="mobile" :show-menu="showMenu"
-      @list="emit('list')" @model="emit('model')"><slot v-if="!chat" name="latest"/></ChatHeader>
+      @list="emit('list')" @model="emit('model')"/>
     <main ref="feed" class="feed" :aria-label="chat ? '对话消息' : '故事正文'" tabindex="0" v-bind="$attrs">
       <div ref="paper" class="feed-inner">
         <button v-if="earlier" type="button" class="earlier-leaf" @click="emit('earlier')">
@@ -25,6 +25,7 @@ defineExpose({ menuButton, feed, paper })
       </div>
     </main>
     <div class="action-strip">
+      <div v-if="!chat" class="story-jump-dock"><slot name="latest"/></div>
       <slot name="composer"/>
     </div>
     <slot name="drawer"/>
@@ -52,14 +53,21 @@ defineExpose({ menuButton, feed, paper })
 .book-frame .story-desk .action-strip {
   grid-area:entry;position:relative;min-width:0;box-sizing:border-box;z-index:5
 }
-/* Keep a fixed shared column through all three planes. The gradients only
-   feather the reading edge. Neither the header nor the input is in the scroll. */
-.book-frame .plain-chat .chat-top::after,.book-frame .plain-chat .action-strip::before {
-  content:'';position:absolute;left:0;right:0;pointer-events:none;height:15px;
-  background:linear-gradient(to bottom,var(--chat-paper),transparent)
+.story-jump-dock {
+  position:absolute;right:var(--chat-gutter);bottom:calc(100% + 10px);z-index:6;pointer-events:none
 }
-.book-frame .plain-chat .chat-top::after {top:100%}
-.book-frame .plain-chat .action-strip::before {bottom:100%;transform:rotate(180deg)}
+.story-jump-dock:empty {display:none}
+.story-jump-dock .ed-jump {
+  pointer-events:auto;width:40px;height:40px;border-radius:999px;
+  background:var(--chat-paper);border:1px solid var(--ed-border);color:var(--chat-ink);
+  box-shadow:0 2px 8px rgba(0,0,0,.06);display:grid;place-items:center;cursor:pointer;
+  transition:transform .15s cubic-bezier(.4,0,.2,1),border-color .15s,background .15s
+}
+.story-jump-dock .ed-jump svg {width:18px;height:18px}
+@media(hover:hover) {.story-jump-dock .ed-jump:hover {border-color:var(--chat-ink);background:var(--chat-hover);transform:translateY(2px)}}
+.story-jump-dock .ed-jump:active {transform:translateY(3px)}
+/* Keep a fixed shared column through all three planes. Vertical scroll
+   feathering is handled uniformly via mask-image in skeleton.css. */
 .app .edition .plain-chat .feed {
   scrollbar-color:color-mix(in srgb,var(--chat-ink) 19%,transparent) transparent;
   color:var(--chat-ink);overflow-anchor:none;
@@ -157,8 +165,7 @@ defineExpose({ menuButton, feed, paper })
 /* 长篇的叙述与玩家动作分开排。边缘只占留白，绝不在正文上铺操作条。 */
 @media(max-width:700px) {
   .book-frame .story-desk:not(.plain-chat) {
-    --sheet-page:color-mix(in srgb,var(--chat-paper) 97%,var(--chat-sun));
-    background:var(--sheet-page)
+    background:var(--chat-paper)
   }
   .app .edition .story-desk:not(.plain-chat) .feed .feed-inner {
     padding:20px clamp(18px,5.8vw,32px) calc(26px + var(--turn-space,0px)); gap:21px;
@@ -171,14 +178,6 @@ defineExpose({ menuButton, feed, paper })
     line-break:strict; text-wrap:pretty
   }
   .app .edition .story-desk:not(.plain-chat) .feed .prose .prose-para:not(:last-child) {margin-bottom:.92em}
-  .book-frame .story-desk:not(.plain-chat) .chat-top::after,
-  .book-frame .story-desk:not(.plain-chat) .action-strip::before {
-    content:""; position:absolute; inset:100% 0 auto; pointer-events:none; height:18px;
-    background:linear-gradient(var(--sheet-page),transparent);
-    -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
-    mask-image:linear-gradient(#000,transparent)
-  }
-  .book-frame .story-desk:not(.plain-chat) .action-strip::before {inset:auto 0 100%;transform:rotate(180deg)}
   .app .edition .story-desk .earlier-leaf {min-height:44px; font:14px/1.5 var(--sans); color:var(--chat-leaf)}
   .book-frame .story-desk .action-strip {padding:6px 14px max(13px,var(--chat-safe))}
 }

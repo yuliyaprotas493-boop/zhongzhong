@@ -28,6 +28,7 @@ export function mountMotion(){
   if(e.button!==0||!(e.target instanceof Element))return
   const el=e.target.closest<HTMLElement>('button,summary,[role=button]')
   if(!el||el.closest('[inert],:disabled,[aria-disabled=true]'))return
+  if(el.matches('.shelf-item,.save-nav button,.chat-top button,.sd-row,.settings-row,.save-views button,.chat-menu button,.ed-jump,.chat-plus,.chat-send,.u-btn,.ed-setting,.pref-choice,.pref-skin,.pref-primary,.ed-api-main,.zz-widget-pill,.zz-widget-mini'))return
   release(e.pointerId)
   let entry=live.get(el)
   let b=entry?.b

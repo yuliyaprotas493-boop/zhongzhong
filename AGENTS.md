@@ -17,6 +17,8 @@
   - 自动工作流规则：[`.agents/rules/zhongzhong-workflow.md`](.agents/rules/zhongzhong-workflow.md)
   - 跨会话交接快照：[`AGENT_HANDOFF.md`](AGENT_HANDOFF.md)
   - 工程红线与避坑宪法：[`CONTRIBUTING_AI.md`](CONTRIBUTING_AI.md)
+  - **唯一视觉权威（必读）**：[`DESIGN.md`](DESIGN.md)
+  - 前端骨架规范（唯一视觉与复用边界）：[`docs/FRONTEND_SKELETON.md`](docs/FRONTEND_SKELETON.md)
   - 前端壳重构规范（第一视觉权威）：[`docs/zz-shell-spec.md`](docs/zz-shell-spec.md)
   - 界面与正文排版规范 v2.1：[`docs/zz-spec-v2.md`](docs/zz-spec-v2.md)
   - 自由流式组件 + Rust WASM 架构：[`docs/FREE_WIDGET_ARCHITECTURE.md`](docs/FREE_WIDGET_ARCHITECTURE.md)

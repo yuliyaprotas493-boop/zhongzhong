@@ -5,26 +5,25 @@
 }
 @media (max-width:1023px) {
   .app .settings-view.ed-settings {
-    --leaf-paper:#f0f1ea;
-    --leaf-group:#fbfcf8;
-    --leaf-dye:#366e5b;
-    --leaf-radius:19px;
-    --leaf-rule:color-mix(in srgb,var(--chat-ink) 18%,transparent);
-    --leaf-edge:max(0px,var(--safe-top,env(safe-area-inset-top,0px)));
-    --pref-pad:clamp(16px,4.9vw,28px);
-    --row-pad:clamp(14px,4vw,20px);
-    --pref-heading:"Songti SC","STSong","Noto Serif CJK SC",var(--chat-serif);
-    --chat-subtle:none; --chat-float:none; --chat-shadow:none;
-    --pref-gap:18px;
-    padding:0; background:var(--chat-shade)
+    --leaf-paper: var(--chat-panel);
+    --leaf-group: var(--chat-lift);
+    --leaf-dye: var(--chat-leaf);
+    --leaf-radius: 14px;
+    --leaf-rule: color-mix(in srgb,var(--chat-ink) 12%,transparent);
+    --leaf-edge: max(0px,var(--safe-top,env(safe-area-inset-top,0px)));
+    --pref-pad: clamp(16px,4.9vw,28px);
+    --row-pad: clamp(14px,4vw,20px);
+    --pref-heading: "Songti SC","STSong","Noto Serif CJK SC",var(--chat-serif);
+    --pref-gap: 16px;
+    padding: 0; background: var(--chat-shade)
   }
   :root[data-theme=night] .app .settings-view.ed-settings {
-    --leaf-paper:#151c1a; --leaf-group:#212b28; --leaf-dye:#99cdb4
+    --leaf-paper: var(--chat-panel); --leaf-group: var(--chat-lift); --leaf-dye: var(--chat-leaf)
   }
   :root[data-skin=mist] .app .settings-view.ed-settings {
-    --leaf-paper:color-mix(in srgb,var(--mist-glow) 78%,var(--mist-2));
-    --leaf-group:color-mix(in srgb,var(--mist-glow) 34%,#fff);
-    --leaf-dye:#295a50
+    --leaf-paper: var(--chat-panel);
+    --leaf-group: var(--chat-lift);
+    --leaf-dye: var(--chat-leaf)
   }
   :root .app .settings-view.ed-settings,
   :root[data-skin=mist] .app .settings-view.ed-settings {
@@ -77,29 +76,8 @@
     padding-inline:14px; box-sizing:border-box; -webkit-text-stroke:0
   }
   .app .ed-settings .settings-nav .settings-close {margin-left:auto}
-  .app .ed-settings .settings-page .settings-nav .icon-btn {isolation:isolate; width:48px; height:46px}
-  .app .ed-settings .settings-page .settings-nav .icon-btn::before {
-    inset:3px 1px; border-radius:999px; box-shadow:none;
-    border:1px solid color-mix(in srgb,var(--chat-lift) 55%,transparent);
-    background:linear-gradient(155deg,color-mix(in srgb,var(--chat-lift) 86%,transparent),color-mix(in srgb,var(--leaf-group) 52%,transparent));
-    -webkit-backdrop-filter:saturate(165%) blur(9px); backdrop-filter:saturate(165%) blur(9px)
-  }
-  .ed-settings .settings-nav .settings-water {
-    inset:var(--leaf-edge) 0 auto; height:133px; overflow:hidden;
-    opacity:calc(1 - var(--pref-collapse,0)); pointer-events:none;
-    mask-image:linear-gradient(to right,transparent 7%,#0009 37%,#000 65%)
-  }
-  .ed-settings .settings-water .waterline {
-    background-color:var(--leaf-paper);
-    mask-image:linear-gradient(to bottom,transparent,#000 24%,#000 70%,transparent 99%)
-  }
-  .ed-settings .pref-imprint {
-    position:absolute; left:calc(var(--pref-pad) + 76px); top:calc(var(--leaf-edge) + 69px);
-    writing-mode:vertical-rl; white-space:nowrap; color:#a45139; font:600 10px/1.2 var(--pref-heading);
-    letter-spacing:.06em; padding:2px 1px; border:1px solid; border-radius:3px;
-    opacity:clamp(0,1 - 6 * var(--pref-collapse,0),1); pointer-events:none
-  }
-  :root[data-theme=night] .ed-settings .pref-imprint {color:#df9b7f}
+  .app .ed-settings .settings-page .settings-nav .icon-btn {width:34px; height:34px; border-radius:9px}
+  .app .ed-settings .settings-page .settings-nav .icon-btn::before {display:none}
   .app .ed-settings .ed-directory .quick-reading {padding:0 var(--row-pad) 15px}
   .app .ed-settings .ed-directory .quick-reading>.ed-setting {
     padding:0; min-height:51px; border-radius:12px; gap:10px
@@ -138,11 +116,8 @@
   .ed-settings .pref-caption:first-child {margin-top:4px}
   .ed-settings .ed-directory .pref-footnote {margin:10px 10px 0}
   .app .ed-settings :is(.pref-card,.sd-group,.settings-group,.ed-saves .slot-list,.ed-find) {
-    background:var(--leaf-group); border:none; border-radius:var(--leaf-radius); box-shadow:none
+    background:var(--leaf-group); border:1px solid var(--chat-frame); border-radius:var(--leaf-radius)
   }
-  .app .ed-settings .settings-body *,
-  .app .ed-settings .settings-body *::after,
-  .app .ed-settings .settings-body *::before {box-shadow:none!important}
   .app .ed-settings .type-range input::-webkit-slider-thumb {box-shadow:none; background:var(--leaf-dye); border:3px solid var(--leaf-group)}
   .app .ed-settings .type-range input::-moz-range-thumb {box-shadow:none; background:var(--leaf-dye); border:3px solid var(--leaf-group)}
   .app .ed-settings .settings-body :focus-visible:not(h2) {outline:2px solid var(--leaf-dye); outline-offset:-2px}
@@ -151,7 +126,7 @@
     min-height:58px; font:500 16px/1.5 var(--sans)
   }
   .ed-settings .ed-setting>svg:first-child,.ed-settings .pref-fold summary>svg:first-child {
-    width:20px; height:20px; stroke-width:1.65; color:var(--leaf-dye)
+    width:18px; height:18px; stroke-width:1.75; color:var(--chat-quiet)
   }
   .ed-settings .ed-setting>svg:last-child {width:16px; height:16px; stroke-width:1.7}
   .app .ed-settings .pref-card>:is(.ed-setting,.pref-choice,.ed-api-profile)::after {content:none}
@@ -224,7 +199,7 @@
   /* 清空当前档由主壳确认，删除其他档由存档页确认。 */
   .overlay.settings-confirm,
   .ed-settings:has([data-setting=save]:not([inert])) ~ .overlay:has(> .confirm-dialog) {
-    background:rgba(24,34,28,.24); backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
+    background:rgba(22,21,19,.36); backdrop-filter:none; -webkit-backdrop-filter:none;
     & .confirm-dialog {
       position:absolute; inset:auto auto max(12px,var(--safe-bottom,0px)) 50%; width:min(490px,calc(100% - 24px));
       max-width:none; max-height:calc(100dvh - 40px - var(--safe-bottom,0px)); overflow:auto; overscroll-behavior:contain;
@@ -241,22 +216,17 @@
       background:color-mix(in srgb,var(--ink) 6%,transparent); font:550 16px/1.4 var(--sans)
     }
     & .confirm-actions .confirm-danger {background:color-mix(in srgb,var(--danger) 9%,transparent); color:var(--danger)}
-    & .confirm-actions .confirm-ok {background:#28594b; color:#f7faf6}
+    & .confirm-actions .confirm-ok {background:var(--chat-send); color:var(--chat-on-send)}
     & .confirm-actions .confirm-btn:active {opacity:.7}
     @media (prefers-reduced-motion:reduce) {& .confirm-dialog {transition:none}}
-  }
-  @media (max-height:370px), (prefers-reduced-motion:reduce) {
-    .ed-settings .pref-imprint {display:none}
   }
   @media (max-height:370px) {
     .app .ed-settings .settings-page[data-setting] .settings-nav h2 {--t:1}
     .app .ed-settings .settings-page .settings-content {padding-top:calc(70px + var(--leaf-edge))}
-    .ed-settings .settings-water {display:none}
   }
   @media (prefers-reduced-motion:reduce) {
     .ed-settings *, .ed-settings *::after,.ed-settings *::before,.settings-confirm .confirm-dialog {transition:none!important; animation:none!important}
     .app .ed-settings .settings-page[data-setting] .settings-nav h2 {--t:1}
     .app .ed-settings .settings-page .settings-content {padding-top:calc(72px + var(--leaf-edge))}
-    .ed-settings .settings-water {display:none}
   }
 }

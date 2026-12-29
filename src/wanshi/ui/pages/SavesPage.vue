@@ -436,7 +436,6 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
       <button type="button" class="action-btn" :disabled="creating || !!loadingSlotId || streaming" @click="createSlot"><Plus/><span>新建存档</span></button>
       <button type="button" class="action-btn" :disabled="importing || !!pendingImport" @click="pickImport"><ArrowDownToLine/><span>导入存档</span></button>
       <input ref="importInputEl" class="file-hidden" type="file" accept="application/json,.json" @change="onImportFile" />
-      <p class="saves-hint">仅保存在此浏览器。导入不会覆盖已有存档。</p>
     </div>
 
     <Teleport to="body">
@@ -543,34 +542,45 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
 .saves-page.page-pane .save-meta { font: var(--fs-12)/1.6 var(--sans); color: var(--grey-6); }
 .saves-page.page-pane .save-ops { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-1); }
 .saves-page.page-pane .save-ops .mini-btn {
-  min-height: 44px; padding: 0 var(--sp-3); border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  background: transparent; font: var(--fs-12)/1 var(--sans); letter-spacing: .06em; color: var(--grey-7);
-  transition: border-color var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out), transform var(--dur-press) var(--ease-out);
+  min-height: 44px; padding: 0 var(--sp-3); border-radius: 10px;
+  border: 1px solid var(--chat-frame, color-mix(in srgb, var(--line) 80%, transparent));
+  background: var(--chat-lift, var(--surface)); box-shadow: var(--zz-elev-card);
+  font: var(--fs-12)/1 var(--sans); letter-spacing: .06em; color: var(--chat-ink, var(--grey-7));
+  transition: border-color 150ms var(--zz-ease), box-shadow 150ms var(--zz-ease), color 150ms var(--zz-ease), transform 150ms var(--zz-ease);
 }
-.saves-page.page-pane .save-ops .mini-btn:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), .5); color: var(--accent); }
+@media (hover:hover) {
+  .saves-page.page-pane .save-ops .mini-btn:hover:not(:disabled) { border-color: var(--zz-line-strong, var(--line)); box-shadow: var(--zz-elev-card-hover); transform: translateY(-1px); color: var(--chat-leaf, var(--accent)); }
+}
 .saves-page.page-pane .save-ops .mini-btn.danger:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), .7); color: var(--accent); }
-.saves-page.page-pane .save-ops .mini-btn:disabled { opacity: .45; }
+.saves-page.page-pane .save-ops .mini-btn:disabled { opacity: .45; box-shadow: none; }
+.saves-page .binding {
+  transform-origin: left center;
+  transition: transform 240ms cubic-bezier(.22, 1, .36, 1), box-shadow 240ms var(--zz-ease);
+}
+@media (hover: hover) {
+  .saves-page :is(.slot-row, .save-card):hover .binding {
+    transform: perspective(260px) rotateY(-14deg) translateX(2px);
+    box-shadow: 3px 4px 10px -2px rgba(22, 21, 19, .22);
+  }
+}
 .saves-page.page-pane .saves-actions { margin-top: var(--sp-1); }
 .saves-page.page-pane .saves-actions .action-btn {
   display: flex; align-items: center; justify-content: center;
-  min-height: 44px; padding: 0 var(--sp-3); border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
-  background: var(--folio-card, var(--surface));
-  font: var(--fs-14)/1 var(--sans); letter-spacing: .06em; color: var(--grey-9);
-  transition: border-color 220ms var(--ease-out), color 220ms var(--ease-out), transform var(--dur-press) var(--ease-out);
+  min-height: 44px; padding: 0 var(--sp-3); border-radius: 10px;
+  border: 1px solid var(--chat-frame, color-mix(in srgb, var(--line) 82%, transparent));
+  background: var(--chat-lift, var(--folio-card, var(--surface)));
+  box-shadow: var(--zz-elev-card);
+  font: var(--fs-14)/1 var(--sans); letter-spacing: .06em; color: var(--chat-ink, var(--grey-9));
+  transition: border-color 150ms var(--zz-ease), box-shadow 150ms var(--zz-ease), color 150ms var(--zz-ease), transform 150ms var(--zz-ease);
 }
 @media (hover:hover) and (pointer:fine){
 .saves-page.page-pane .saves-actions .action-btn:hover:not(:disabled) {
-  border-color: rgba(var(--accent-rgb), .5); color: var(--accent); transform: translateY(-1px);
+  border-color: var(--zz-line-strong, var(--line)); box-shadow: var(--zz-elev-card-hover); color: var(--chat-leaf, var(--accent)); transform: translateY(-1px);
 }
 }
-.saves-page.page-pane .saves-actions .action-btn:disabled { opacity: .5; }
-/* 按压：统一缩到 0.97（嵌入版的 .mini-btn / .action-btn 在此补 transform，整页版的 transition 见上） */
-.saves-page .save-ops .mini-btn { transition: border-color var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out), transform var(--dur-press) var(--ease-out); }
-.saves-page .saves-actions .action-btn { transition: border-color 220ms var(--ease-out), color 220ms var(--ease-out), transform var(--dur-press) var(--ease-out); }
+.saves-page.page-pane .saves-actions .action-btn:disabled { opacity: .5; box-shadow: none; }
 .saves-page .save-ops .mini-btn:active:not(:disabled),
-.saves-page .saves-actions .action-btn:active:not(:disabled) { transform: scale(.97); }
+.saves-page .saves-actions .action-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--zz-elev-recessed); }
 @media (prefers-reduced-motion: reduce) {
   .saves-page .save-ops .mini-btn:active:not(:disabled),
   .saves-page .saves-actions .action-btn:active:not(:disabled) { transform: none; }

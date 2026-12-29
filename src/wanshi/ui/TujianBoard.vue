@@ -6,7 +6,7 @@ import AdaptiveList from './AdaptiveList.vue';
 import { computed, ref, watch, type Component } from 'vue';
 import {
   Activity, BookOpen, ClipboardList, Coins, Flag, Gem, Layers, MapPin, MountainSnow,
-  ChevronLeft, ChevronRight, Orbit, Package, PawPrint, Pill, ScrollText, Search, Shapes, Sword, User, X,
+  ChevronLeft, ChevronRight, FileText, Orbit, Package, PawPrint, Pill, ScrollText, Search, Sword, User, X,
 } from './icons';
 import type { GameState, WidgetBlock } from '../types';
 import { isFormLabel } from '../core/storyDetails';
@@ -57,14 +57,14 @@ defineEmits<{locate:[source:SceneSource];quote:[index:number,line:string]}>();
 const reg = computed<TujianRegistry>(() => props.state.tujian || { ladders: {}, entries: {} });
 
 const kindIcons = new Map<string, Component>([
-  ['宗门', MountainSnow], ['人物', User], ['物品', Package], ['货币', Coins], ['其他', Shapes],
+  ['宗门', MountainSnow], ['人物', User], ['物品', Package], ['货币', Coins], ['其他', FileText],
   ['丹药', Pill], ['法宝', Gem], ['剑', Sword], ['阵法', Orbit], ['功法', BookOpen],
   ['符箓', ScrollText], ['灵兽', PawPrint], ['材料', Layers], ['地点', MapPin], ['势力', Flag],
   ['状态', Activity], ['任务', ClipboardList],
 ]);
 
 function iconOf(kind: string): Component {
-  return kindIcons.get(kind) ?? Shapes;
+  return kindIcons.get(kind) ?? FileText;
 }
 
 const matchEntry = computed(()=>passageMatcher(q.value))
@@ -664,26 +664,32 @@ watch(() => props.focusCategory, target => {
 .item .go { font-size: var(--t-mini); color: var(--muted); }
 
 /* 人物两个小栏目 */
-.seg { display: flex; gap: 8px; padding: 10px 0 4px; }
+.seg { display: flex; gap: 2px; padding: 3px; margin: 10px 0 4px; background: var(--chat-hover, rgba(22,21,19,.06)); border-radius: 10px; box-shadow: var(--zz-elev-recessed); }
 .segbtn {
-  flex: 1; border: 1px solid rgba(var(--line-rgb), .9); border-radius: 16px; background: transparent;
-  padding: 6px 0; font: 12px/1.6 inherit; letter-spacing: .08em; color: var(--muted); cursor: pointer; transition: transform var(--dur-press) var(--ease-out);
+  flex: 1; border: 0; border-radius: 8px; background: transparent;
+  padding: 6px 0; font: 500 13px/1.5 var(--sans); letter-spacing: .04em; color: var(--chat-quiet, var(--muted)); cursor: pointer;
+  transition: background 150ms var(--zz-ease), color 150ms var(--zz-ease), box-shadow 150ms var(--zz-ease), transform 150ms var(--zz-ease);
 }
-.segbtn.on { color: var(--red-text); border-color: rgba(var(--red-rgb), .55); background: rgba(var(--red-rgb), .07); }
+.segbtn.on { color: var(--chat-ink, var(--ink)); background: var(--chat-lift, var(--surface)); box-shadow: var(--zz-elev-card); font-weight: 560; }
 
 /* 人物大卡网格（底纹卡） */
 .card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px 0 6px; }
 .pcard {
   cursor: pointer; transition: transform var(--dur-press) var(--ease-out); -webkit-tap-highlight-color: transparent;
 }
-.pcard:active { transform: scale(.97); }
+.pcard:active { transform: translateY(0.5px); box-shadow: var(--zz-elev-recessed); }
 /* 按压：统一缩到 0.97（.pcard 已有 :active，见上） */
-.tj-ghost:active, .tj-chip:active, .tj-card:active, .ghead:active, .segbtn:active, .zbtn:active, .zclose:active, .backbtn:active { transform: scale(.97); }
+.tj-ghost:active, .tj-chip:active, .segbtn:active, .zbtn:active, .zclose:active, .backbtn:active { transform: translateY(1px); }
+.tj-card:active, .ghead:active { transform: translateY(0.5px); box-shadow: var(--zz-elev-recessed); }
+.zclose svg { transition: transform 180ms cubic-bezier(.22,1,.36,1); }
+.zclose:hover svg { transform: rotate(90deg); }
+.backbtn svg { transition: transform 180ms cubic-bezier(.22,1,.36,1); }
+.backbtn:hover svg { transform: translateX(-2px); }
 .pcard, .zoom-card, .face.front {
   min-width: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
   gap: 0; padding: 0; text-align: center; overflow: hidden;
-  border: 1px solid rgba(var(--line-rgb), .9); border-radius: 8px; background: var(--surface);
-  box-shadow: var(--sh-1);
+  border: 1px solid var(--chat-frame, rgba(var(--line-rgb), .9)); border-radius: 12px; background: var(--chat-lift, var(--surface));
+  box-shadow: var(--zz-elev-card, var(--sh-1));
 }
 
 .pc-art {

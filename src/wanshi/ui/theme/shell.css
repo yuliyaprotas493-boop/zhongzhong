@@ -200,7 +200,7 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 }
 
 .start-view>*{flex-shrink:0}
-.start-view button:focus-visible,dialog button:focus-visible{outline:2px solid #3674cd;outline-offset:1px}
+.start-view button:focus-visible,dialog button:focus-visible{outline:2px solid var(--chat-leaf, #B4532A);outline-offset:2px}
 .feed{--p1-brass:#606267}
 /* The feed owns the pause between messages. Do not count the prose's
    terminal paragraph or the player's empty transcript wrapper twice. */

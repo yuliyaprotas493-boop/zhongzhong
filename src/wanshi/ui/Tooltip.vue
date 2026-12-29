@@ -528,7 +528,6 @@ defineExpose({ show, hide, toggle })
   position: absolute; left: 0; z-index: 50;
   box-sizing: border-box; width: max-content; max-width: min(var(--_width), calc(100vw - 16px));
   transform: translateX(var(--sx, 0px));
-  filter: drop-shadow(0 10px 22px rgb(0 0 0 / .45));
   opacity: 0; translate: 0 var(--dy); visibility: hidden; pointer-events: none;
   transition: opacity .18s var(--ease-out), translate .18s var(--ease-out), visibility 0s .18s;
 }
@@ -539,13 +538,13 @@ defineExpose({ show, hide, toggle })
   transition: opacity .12s var(--ease-out), translate .18s var(--ease-out), visibility 0s;
 }
 
-/* 气泡面：磨砂浮层，从词宽的一道线展开 */
+/* 气泡面：极简纸面浮层，从词宽的一道线展开 */
 .tip-face {
   display: block; padding: 10px 13px 10px; border-radius: var(--_radius);
-  background: var(--_bg);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
-  box-shadow: inset 0 0 0 .5px var(--_faint);
-  color: var(--_ink); font-size: var(--t-sub); line-height: 1.65; letter-spacing: .01em;
+  background: var(--chat-lift, var(--zz-canvas, var(--_bg)));
+  border: 1px solid var(--chat-frame, var(--zz-line));
+  box-shadow: var(--zz-elev-card-hover);
+  color: var(--chat-ink, var(--_ink)); font-size: var(--t-sub); line-height: 1.65; letter-spacing: .01em;
   white-space: normal; text-align: left; text-wrap: pretty;
   transition: clip-path 180ms var(--ease-out);
   text-indent: 0; /* 正文段首缩进不许继承进气泡，逐字跨度会被顶出 2em 空位 */

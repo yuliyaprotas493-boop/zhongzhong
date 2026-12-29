@@ -123,7 +123,7 @@ function dragEnd(event: PointerEvent) {
   cursor: pointer;
   transition: transform var(--dur-press) var(--ease-out);
 }
-.model-switch-chip:active { transform: scale(.97); }
+.model-switch-chip:active { transform: translateY(1px); }
 .model-switch-face {
   display: flex;
   align-items: center;
@@ -210,7 +210,7 @@ function dragEnd(event: PointerEvent) {
   cursor: pointer;
   transition: transform var(--dur-press) var(--ease-out);
 }
-.model-switch-list button:active { transform: scale(.97); }
+.model-switch-list button:active { background: var(--chat-pressed, var(--surface-2)); }
 .model-switch-list button span { overflow-wrap: anywhere; }
 .model-switch-list button:hover { background: var(--paper); }
 @media (prefers-reduced-motion: reduce) {

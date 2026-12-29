@@ -64,10 +64,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true));
   transform-origin: center;
   opacity: 0;
   width: min(86vw, 340px);
-  border: 1px solid var(--grey-2); border-radius: 12px;
-  background: var(--surface);
+  border: 1px solid var(--chat-frame, var(--grey-2)); border-radius: 16px;
+  background: var(--chat-lift, var(--surface));
   padding: var(--sp-4) var(--sp-4);
-  box-shadow: var(--sh-4);
+  box-shadow: var(--zz-elev-canvas, var(--sh-4));
   transition: opacity 200ms var(--ease-out), transform var(--dur-pop) var(--spring-pop);
 }
 .overlay.open .confirm-dialog { transform: translate(-50%, -50%) scale(1); opacity: 1; }
@@ -101,15 +101,20 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true));
   padding: .4em; margin-top: .3em; color: var(--grey-9); background: transparent; border: 1px solid var(--grey-2); border-radius: 6px; resize: vertical; }
 .confirm-actions { display: flex; gap: var(--sp-2); }
 .confirm-btn {
-  flex: 1; min-height: 44px; border-radius: 9px;
-  border: 1px solid var(--grey-2); background: transparent;
+  flex: 1; min-height: 44px; border-radius: 10px;
+  border: 1px solid var(--chat-frame, var(--grey-2)); background: var(--chat-lift, var(--surface));
+  box-shadow: var(--zz-elev-card);
   font: var(--fs-14) ui-sans-serif, system-ui, sans-serif;
-  color: var(--grey-7); cursor: pointer;
-  transition: transform var(--dur-release) var(--spring-press), color 160ms var(--ease-out);
+  color: var(--chat-ink, var(--grey-7)); cursor: pointer;
+  transition: transform 150ms var(--zz-ease), box-shadow 150ms var(--zz-ease), color 150ms var(--zz-ease), border-color 150ms var(--zz-ease);
 }
-.confirm-btn:active { transform: scale(.97); color: var(--grey-9); transition: transform var(--dur-press) var(--ease-out), color 160ms var(--ease-out); }
+@media (hover: hover) {
+  .confirm-btn:not(:disabled):hover { transform: translateY(-1px); box-shadow: var(--zz-elev-card-hover); border-color: var(--zz-line-strong, var(--grey-4)); }
+}
+.confirm-btn:not(:disabled):active { transform: translateY(1px); box-shadow: var(--zz-elev-recessed); color: var(--chat-ink, var(--grey-9)); }
 .confirm-danger { color: var(--red); border-color: rgba(var(--red-rgb), .45); background: rgba(var(--red-rgb), .08); }
-.confirm-ok { color: var(--accent); border-color: rgba(var(--accent-rgb), .5); }
+.confirm-ok { color: var(--chat-on-send, #fff); background: var(--chat-send, var(--ink)); border-color: transparent; box-shadow: var(--zz-elev-keycap); }
+.confirm-ok:not(:disabled):active { box-shadow: var(--zz-elev-keycap-pressed); transform: translateY(1px); }
 .confirm-btn:disabled { opacity: .52; cursor: default; }
 
 }

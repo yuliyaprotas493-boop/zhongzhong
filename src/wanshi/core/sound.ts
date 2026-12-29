@@ -125,11 +125,12 @@ function playVoice(audio: AudioContext, sound: Sound) {
     }
     switch (sound) {
       case 'select':
-        tone(1180, 0.16, 0.002, 0.048, 840);
+        tone(260, 0.14, 0.001, 0.026, 95);
+        paper(0.018, 0.16, 2600, 1100);
         break;
       case 'page':
-        paper(0.13, 0.36, 2800, 700);
-        paper(0.075, 0.16, 3600, 1500, 0.045);
+        paper(0.11, 0.24, 2400, 680);
+        paper(0.065, 0.12, 3100, 1200, 0.038);
         break;
       case 'breakthrough':
         tone(784, 0.24, 0.022, 0.42);

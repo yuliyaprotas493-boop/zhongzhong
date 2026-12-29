@@ -514,7 +514,6 @@ onBeforeUnmount(() => window.removeEventListener('popstate', onDrawerPop));
 function drawerAction(action: () => void) {
   closeDrawer(); action();
 }
-function openDrawerTypography() { settingsPage.value = 'reading'; settingsOpen.value = true; }
 // 抽屉拖动跟手（P0-2）：pointer 事件 1:1 位移 + 遮罩联动，松手按位移/速度收尾。
 // 纵向滚动靠 CSS touch-action: pan-y 分工；横向锁定后才 capture，按钮点击不受影响。
 let drawerDrag: { id: number; x0: number; y0: number; x: number; t: number; vx: number; locked: boolean } | undefined;
@@ -4174,24 +4173,6 @@ function onVisibilityPersist() {
             </template>
           <button v-if="hasLater" type="button" class="earlier-leaf" @click="turnLeaf(true)">查看后续消息</button>
 
-          <section v-if="manualCreationOpen && state.phase === 'character' && !creationModelEntry"
-            class="block manual-creation" aria-labelledby="manual-creation-title">
-            <h2 id="manual-creation-title" tabindex="-1">手动创角</h2>
-            <p>这是本地人物资料，不是模型生成的表单。<template v-if="getIdentityPool(genre.id)">出身仍按本世界规则抽取，不在这里填写。</template>确认后才会请模型写第一章；首章保存成功后，人物才算定案。</p>
-            <form @submit.prevent="submitManualCreation">
-              <div class="manual-creation-fields">
-                <label v-for="field in manualCreationPlan.fields" :key="field.key">
-                  {{ field.label }}<span v-if="field.required">（必填）</span>
-                  <input type="text" maxlength="200" :required="field.required"
-                    :value="manualCreationValues[field.key] ?? ''" :placeholder="field.placeholder"
-                    :disabled="!manualEligible" @input="updateManualCreation(field.key, $event)">
-                </label>
-              </div>
-              <p v-if="manualDraftFailed" role="status">草稿暂存在当前页面，刷新可能丢失。</p>
-              <div class="creation-top-actions"><button type="button" class="u-btn" :disabled="creationBusy" @click="closeManualCreation">收起</button>
-                <button type="submit" class="u-btn" :disabled="!manualEligible">确认人物并生成第一章</button></div>
-            </form>
-          </section>
           <details v-if="pendingList.length" class="thinking-peek pending-ledger block">
             <summary>待核对（{{ pendingList.length }}）· 点开处理</summary>
             <p v-for="item in pendingList" :key="item.id" class="pending-row"><span class="pending-text"><span v-if="item.raw">{{ pendingRowText(reportCells(item.raw)?.join(' · ') ?? item.raw) }} —— </span>{{ pendingRowText(item.reason) }}</span> <button type="button" class="mini-btn" :disabled="pendingActionDisabled" @click="closePending(item)">已解决</button></p>
@@ -4221,10 +4202,6 @@ function onVisibilityPersist() {
           </template>
         </details>
           <button v-if="quickOpening && groups.length && manualEligible && !retryTurn" type="button" class="u-btn" @click="beginStory(input)">重新进入故事</button>
-          <div v-if="!quickOpening && creationRecoveryVisible" class="creation-top-actions" role="status"><p>当前没有可提交的人物资料。可补充想法，或重新生成创角界面。</p><button type="button" class="u-btn" :disabled="!!preparingWrite" @click="retryCreationForm">{{ narrativeApi ? '重新生成创角表单' : '设置模型' }}</button></div>
-          <div v-if="!quickOpening && manualEligible && !manualCreationOpen" class="creation-top-actions">
-            <button type="button" class="u-btn" @click="openManualCreation">手动创角</button>
-          </div>
         <div v-if="writing" class="quote-bar">
           <div class="quote-content" role="status"><span class="quote-label">{{ writing.editing ? '改定' : '补充' }}</span>
             <span class="quote-excerpt">{{ writeLabel }}</span></div>
@@ -4250,7 +4227,7 @@ function onVisibilityPersist() {
           :limit="COMPOSER_TEXT_LIMIT" :continue-action="continueInComposer"
           @key="onInputKeyDown" @composition-start="onCompositionStart" @composition-end="onCompositionEnd"
           @submit="onSend" @pause="onPauseResume" @stop="stopWithReceipt" @history="toggleHistory"
-          @expand="expandedEditorOpen=true" @clear="clearInput" @typography="openDrawerTypography"/>
+          @expand="expandedEditorOpen=true" @clear="clearInput"/>
         <Transition name="history-modal">
           <div v-if="historyVisible" ref="historyEl" class="history-modal" role="dialog" aria-label="历史输入">
             <div class="history-header">历史输入</div>
@@ -4351,22 +4328,24 @@ function onVisibilityPersist() {
 </style>
 <style scoped>
 .first-line{display:grid;justify-items:start;gap:16px;margin:8vh auto 24px;max-width:38rem;padding:0 20px;overflow-wrap:anywhere}
-.first-line p{justify-self:end;margin:0;background:#f2efe9;color:#26231f;border-radius:20px 20px 4px 20px;padding:12px 16px;max-width:90%;line-height:1.65}
-.first-line.direct-start{justify-items:center;text-align:center;gap:10px;margin-top:clamp(22px,9dvh,94px)}
-.first-line.direct-start p{justify-self:center;color:var(--ink);background:none;font:500 24px/1.5 "Songti SC",SimSun,serif;letter-spacing:.08em;margin:0;padding:0}
-.first-line.direct-start button{background:var(--ink);color:var(--canvas);margin-top:22px}
-.first-line small{opacity:.78;font-size:14px}
-.first-line button{min-height:46px;background:#252321;color:white;border:0;border-radius:24px;padding:0 20px;font-size:15px}
-.identity-opening{width:min(100%,20rem);margin:18px auto;text-align:left;font:500 14px/1.5 var(--sans);color:var(--ink)}
-.identity-opening input[name="姓名"]{display:block;box-sizing:border-box;width:100%;background:none;color:inherit;font:500 24px/1.4 "Songti SC",SimSun,serif;border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:54px;padding:6px 0}
-.identity-opening fieldset{display:flex;gap:12px;min-width:0;padding:0;border:none;margin:22px 0 6px}
-.identity-opening legend{padding:0;margin-bottom:8px}
+.first-line p{justify-self:end;margin:0;background:var(--chat-you);color:var(--chat-ink);border-radius:16px;padding:12px 16px;max-width:90%;line-height:1.65}
+.first-line.direct-start{justify-items:center;text-align:center;gap:12px;margin-top:clamp(22px,9dvh,94px)}
+.first-line.direct-start p{justify-self:center;color:var(--chat-ink);background:none;font:500 24px/1.5 var(--chat-serif);letter-spacing:.08em;margin:0;padding:0}
+.first-line.direct-start button{background:var(--chat-send);color:var(--chat-on-send);margin-top:16px}
+.first-line small{color:var(--chat-quiet);font-size:13.5px}
+.first-line button{min-height:46px;background:var(--chat-send);color:var(--chat-on-send);border:0;border-radius:10px;padding:0 20px;font:500 15px/1 var(--sans);box-shadow:var(--zz-elev-keycap);cursor:pointer;transition:transform 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease)}
+.first-line button:active:not(:disabled){transform:translateY(1px);box-shadow:var(--zz-elev-keycap-pressed)}
+.identity-opening{width:min(100%,21rem);margin:14px auto;padding:22px 20px;box-sizing:border-box;text-align:left;font:500 13.5px/1.5 var(--sans);color:var(--chat-ink);background:var(--chat-lift);border:1px solid var(--chat-frame);border-radius:16px;box-shadow:var(--zz-elev-card)}
+.identity-opening input[name="姓名"]{display:block;box-sizing:border-box;width:100%;margin-top:8px;background:var(--chat-paper);color:var(--chat-ink);font:500 18px/1.4 var(--chat-serif);border:1px solid var(--chat-frame);border-radius:10px;box-shadow:var(--zz-elev-recessed);min-height:46px;padding:10px 14px;outline:none;transition:border-color 150ms var(--zz-ease)}
+.identity-opening input[name="姓名"]:focus{border-color:var(--chat-leaf)}
+.identity-opening fieldset{display:flex;gap:10px;min-width:0;padding:0;border:none;margin:18px 0 6px}
+.identity-opening legend{padding:0;margin-bottom:8px;font:500 13.5px/1.4 var(--sans);color:var(--chat-ink)}
 .identity-opening fieldset label{flex:1;position:relative;cursor:pointer}
 .identity-opening input[type=radio]{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
-.identity-opening span{display:grid;place-items:center;min-height:46px;border-radius:12px;font-size:17px;border:1px solid var(--line);transition:background-color 150ms,color 150ms}
-.identity-opening input:checked+span{background:var(--ink);color:var(--canvas)}
-.identity-opening input:focus-visible+span{outline:2px solid var(--ink);outline-offset:3px}
-.identity-opening button{width:100%;margin-top:22px}
-.identity-opening button:disabled{opacity:.5}
-@media(prefers-reduced-motion:reduce){.identity-opening span{transition:none}}
+.identity-opening span{display:grid;place-items:center;min-height:44px;border-radius:10px;font:500 15px/1 var(--sans);background:var(--chat-paper);border:1px solid var(--chat-frame);color:var(--chat-ink);box-shadow:var(--zz-elev-card);transition:background-color 150ms var(--zz-ease),color 150ms var(--zz-ease),border-color 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease)}
+.identity-opening input:checked+span{background:var(--chat-send);color:var(--chat-on-send);border-color:transparent;box-shadow:var(--zz-elev-keycap)}
+.identity-opening input:focus-visible+span{outline:2px solid var(--chat-leaf);outline-offset:2px}
+.identity-opening button{width:100%;margin-top:18px}
+.identity-opening button:disabled{opacity:.48;cursor:default}
+@media(prefers-reduced-motion:reduce){.identity-opening span,.first-line button{transition:none}}
 </style>

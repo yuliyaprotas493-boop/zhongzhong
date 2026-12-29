@@ -755,7 +755,10 @@ onBeforeUnmount(() => {
 .reader-control:disabled { color: var(--reader-muted); opacity: .55; cursor: default; }
 .reader-control svg { width: 19px; height: 19px; stroke-width: 1.7; }
 /* 按压：统一缩到 0.97 */
-.reader-control:active:not(:disabled), .rd-ghost:active, .rd-chapter:active, .rd-step:active:not(:disabled), .rd-spacing:active, .rd-tool-link:active, .reader-milestone-jump:active { transform: scale(.97); }
+.reader-control:active:not(:disabled), .rd-ghost:active, .rd-step:active:not(:disabled), .rd-spacing:active, .rd-tool-link:active, .reader-milestone-jump:active { transform: translateY(1px); }
+.rd-chapter:active { background: var(--chat-pressed, var(--reader-line)); }
+.rd-chapter { transition: background 150ms var(--zz-ease), transform 180ms cubic-bezier(.22,1,.36,1); }
+@media (hover: hover) { .rd-chapter:hover { transform: translateX(2px); } }
 .reader-type { margin-inline-start: auto; }
 .reader-select { flex: 1 1 auto; min-width: 0; padding-inline: 10px; text-overflow: ellipsis; }
 .reader-one-hand .reader-toolbar > .reader-select { flex: 1 1 0; }

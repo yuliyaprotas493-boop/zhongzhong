@@ -64,7 +64,6 @@ try {
     assert.ok(calls[0].messages[0].content.includes('submitIntent'))
   } else {
     await tap('[aria-label="探索互动故事"]')
-    await tap('.landfall .enter')
     await tap('[data-genre="criminal-investigation"]')
     await tap('.catalog-dialog footer button:not(.quick)')
     const name='.identity-opening input[name=姓名]'
