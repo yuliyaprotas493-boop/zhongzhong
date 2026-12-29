@@ -1540,6 +1540,7 @@ function quoteCtx() {
 }
 
 function quoteMemory(index: number, text: string) {
+  if (!state.value.chat && state.value.ended) { notify('故事已经结束，仍可回读原文。'); return; }
   const slot = activeSlot();
   const group = groups.find(g => g.assistantIndex === index || g.userIndex === index);
   if (!slot || !group || !text.trim()) { notify('原文不在这份存档里。'); return; }
@@ -4241,7 +4242,9 @@ function onVisibilityPersist() {
           <button type="button" class="quote-remove" aria-label="移除引用" title="移除引用" @click="clearQuote">×</button>
         </div>
         <button v-if="mindBadge.visible" type="button" class="mind-badge" @click="openAdjudication">待裁决 {{ mindBadge.badgeCount }}</button>
-        <StoryComposer ref="composer" v-model="editorText" :chat="state.chat" :phase="writerPhase" :latest="showJump" @jump="jumpToBottom()"
+        <button v-if="!state.chat && state.ended && writerPhase==='idle' && reader.chapters.length"
+          type="button" class="ending-read" @click="activeTab='reader'">回读故事</button>
+        <StoryComposer v-show="state.chat || !state.ended || writerPhase!=='idle'" ref="composer" v-model="editorText" :chat="state.chat" :phase="writerPhase" :latest="showJump" @jump="jumpToBottom()"
           :opening="!!quickOpening?.direct && !writing" :creating="state.phase==='character'"
           :choice="choicePresentation" :has-history="!!composerHistory.length"
           :limit="COMPOSER_TEXT_LIMIT" :continue-action="continueInComposer"

@@ -4,6 +4,9 @@ import { sceneNumbers } from '../../core/storyIndex';
 import ArchiveObject from '../edition/ArchiveObject.vue';
 import type { GameState } from '../../types';
 import '../theme/pages/reading.css';
+import '../theme/pages/story-type.css';
+import ChapterMark from '../edition/ChapterMark.vue';
+import {speechRanges,voiceParts} from '../edition/storyType';
 import '../theme/pages/reading-touch.css';
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue';
 import { Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListChecks, Minus, Plus, Type, X } from '../icons';
@@ -182,9 +185,12 @@ const readerLines = computed(() => {
     const source = page.dialogue?.[i]
     if (source && source.kind!=='answer') {
       // Questions are literal, not Markdown syntax.
-      return { ...readerLine(''), text, parts:[{text,bold:false}], source }
+      return { ...readerLine(''), text, parts:[{text,bold:false,spoken:false}], source, speech:false }
     }
-    return { ...readerLine(text,page.emphasis?.[i]), source }
+    const line=readerLine(text,page.emphasis?.[i])
+    const ranges=!props.state.chat && line.kind==='body' ? speechRanges(line.text) : []
+    return { ...line, source, speech:ranges.length>0,
+      parts:voiceParts(line.parts,ranges,p=>p.text,(p,text)=>({...p,text})) }
   }).filter((line,i) => !(i===0 && line.kind==='heading' && page.title && line.text.trim()===page.title.trim()))
 })
 const listening = useReaderListening({
@@ -464,7 +470,7 @@ onBeforeUnmount(() => {
     <!-- 桌面页首：页题 + 题注 + 书签／大事记 -->
     <header class="rd-head">
       <div class="rd-head-main">
-        <button type="button" class="rd-ghost rd-return-chat" aria-label="返回主对话" @click="emit('resume')"><ChevronLeft/>对话</button>
+        <button type="button" class="rd-ghost rd-return-chat" aria-label="返回主对话" @click="emit('resume')"><ChevronLeft/>{{state.chat?'对话':'故事'}}</button>
       </div>
       <div v-if="chapters.length" class="rd-head-actions">
         <button v-if="chapters.length>1" type="button" class="rd-ghost rd-switch" :aria-expanded="panel === 'index'" @click="togglePanel('index', $event)"><BookOpen aria-hidden="true"/>目录</button>
@@ -507,14 +513,16 @@ onBeforeUnmount(() => {
           @keydown.enter.self.prevent="setImmersive(!immersive)"
           @keydown.left.self.prevent="goToChapter(chapterNumber - 1)" @keydown.right.self.prevent="goToChapter(chapterNumber + 1)">
           <article class="reader-text" :class="{ 'leaf-turning': leafTurn }" :style="{ fontSize: `${preferences.font}px`, lineHeight: preferences.spacing }">
-            <header v-if="chapter.title || !state.chat" class="rd-leaf-head">
-              <span v-if="chapter.title && !state.chat" class="rd-folio">第 {{ chapter.number }} 章</span>
-              <h2 class="reader-heading">{{ chapter.title || ('第 ' + chapter.number + ' 章') }}</h2>
+            <header v-if="chapter.title || !state.chat" class="rd-leaf-head" :class="{'story-leaf-head':!state.chat}">
+              <h2 class="reader-heading">
+                <ChapterMark v-if="!state.chat" :folio="'第 ' + chapter.number + ' 章'" :title="chapter.title"/>
+                <template v-else>{{chapter.title}}</template>
+              </h2>
             </header>
             <div ref="chapterText">
               <template v-for="(paragraph,index) in readerLines" :key="index">
-                <p :class="['rich-'+paragraph.kind,{'read-question':paragraph.source?.kind==='question'}]" :data-marker="paragraph.marker" :role="paragraph.kind==='heading'?'heading':undefined" :aria-level="paragraph.kind==='heading'?3:undefined">
-                  <span :data-reading-text="paragraph.source?.index"><template v-for="(part,k) in paragraph.parts" :key="k"><strong v-if="part.bold">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template></span>
+                <p :class="['rich-'+paragraph.kind,{'read-question':paragraph.source?.kind==='question','is-speech':paragraph.speech}]" :data-marker="paragraph.marker" :role="paragraph.kind==='heading'?'heading':undefined" :aria-level="paragraph.kind==='heading'?3:undefined">
+                  <span :data-reading-text="paragraph.source?.index"><template v-for="(part,k) in paragraph.parts" :key="k"><strong v-if="part.bold" :class="{'spoken-words':part.spoken}">{{ part.text }}</strong><span v-else-if="part.spoken" class="spoken-words">{{part.text}}</span><template v-else>{{ part.text }}</template></template></span>
                   <button v-if="ttsReady" type="button" class="tts-button" @click.stop="listening.listenFromReader(index, $event)">{{ speakingId === ttsId + ':' + chapter.number + ':' + index ? '停止' : '朗读' }}</button>
                   <button v-if="listeningEnabled && showListeningEntry && index === listeningState.paragraph - 1" class="tts-button rd-listen-entry" type="button" @click.stop="listening.open($event)">沉浸听书</button>
                 </p>
@@ -531,7 +539,7 @@ onBeforeUnmount(() => {
             下一章 <ChevronRight aria-hidden="true" />
           </button>
           <button v-if="chapterNumber === chapters.length - 1 && !immersive" type="button" class="ed-back-to-story" @click="emit('resume')">
-            返回对话<ChevronRight aria-hidden="true"/>
+            {{state.chat?'返回对话':'回到故事'}}<ChevronRight aria-hidden="true"/>
           </button>
         </div>
         <div v-else class="reader-empty">
@@ -541,7 +549,7 @@ onBeforeUnmount(() => {
           :class="{ above:selectionAnchor.above, 'by-mouse':selectionAnchor.mouse }" :style="{ '--pick-x':selectionAnchor.x+'px', '--pick-y':selectionAnchor.y+'px' }"
           role="group" aria-label="所选原文" @pointerdown.prevent @mousedown.prevent>
           <button type="button" @click="useSelection('locate')">查看对话</button>
-          <button type="button" class="rd-quote" @click="useSelection('quote')">{{ selected.text.length > QUOTE_LIMIT ? '引用开头' : '引用' }}</button>
+          <button v-if="state.chat || !state.ended" type="button" class="rd-quote" @click="useSelection('quote')">{{ selected.text.length > QUOTE_LIMIT ? '引用开头' : '引用' }}</button>
           <button type="button" aria-label="取消选取" @click="dismissSelection"><X aria-hidden="true"/></button>
         </div>
       </div>
@@ -584,7 +592,7 @@ onBeforeUnmount(() => {
     <!-- 移动端：顶部工具条与阅读设置 -->
     <div class="reader-chrome" :class="{ 'reader-chrome-hidden': immersive }" :aria-hidden="immersive" :inert="immersive">
       <header class="reader-toolbar">
-        <button type="button" class="reader-control rd-return-chat" aria-label="返回主对话" @click="emit('resume')"><ChevronLeft/>对话</button>
+        <button type="button" class="reader-control rd-return-chat" aria-label="返回主对话" @click="emit('resume')"><ChevronLeft/>{{state.chat?'对话':'故事'}}</button>
         <span class="ed-toolbar-space"></span>
         <template v-if="chapter && chapters.length>1">
         <button type="button" class="reader-control" aria-label="上一章" title="上一章" :disabled="chapterNumber === 0" @click="goToChapter(chapterNumber - 1)">

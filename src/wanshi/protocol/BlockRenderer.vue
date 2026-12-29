@@ -13,7 +13,10 @@ const WidgetBlock = defineAsyncComponent(() => import('./WidgetBlock.vue'));
 import { vLocalRail } from '../genui/primitives/localRail';
 import { isQuantity } from '../genui/art-policy/measure';
 import Tooltip, { resolveGrade } from '../ui/Tooltip.vue';
-import StatRadar from '../ui/StatRadar.vue';
+import ChapterMark from '../ui/edition/ChapterMark.vue';
+import ClosingLeaf from '../ui/edition/ClosingLeaf.vue';
+import {speechRanges, voiceParts} from '../ui/edition/storyType';
+import '../ui/theme/pages/story-type.css';
 import { type SpiritRootSelection } from './spiritRoot';
 import { scanProse, parseProse, indexSnapshot } from './tujianScan';
 import { publicEntryTip } from '../core/entryPresentation'
@@ -87,7 +90,11 @@ function paragraphCopy(p: string, reg: TujianRegistry, tail: boolean) {
   const segs: Array<(typeof parsed)[number] & {moment?: string}> =
     !props.streaming && props.assistantIndex !== undefined && props.state.mechanism==='time-loop'
       ? parsed.flatMap(s=>s.entry||s.grade||s.color ? [s] : splitClocks(s,prior)) : parsed;
-  return { ...line, text: segs.map(s => s.t).join(''), cells: reportCells(p), segs };
+  const text = segs.map(s => s.t).join('');
+  const ranges = !props.state.chat && line.kind === 'body' ? speechRanges(text) : [];
+  return { ...line, text, cells: reportCells(p), speech: ranges.length > 0,
+    segs: voiceParts(segs, ranges, seg=>seg.t, (seg,t)=>({...seg,t}),
+      seg=>!!(seg.entry || seg.grade || seg.color || seg.moment)) };
 }
 let priorParagraphs: {raw:string; tail:boolean; output:ReturnType<typeof paragraphCopy>}[] = [];
 let priorRegistry: TujianRegistry | undefined;
@@ -516,7 +523,8 @@ function toggleMchoice(opt: string) {
 }
 // 拆分已有章号与题名，不改原文；无编号的旧题头保持整行。
 function chapterParts(title: string) {
-  return /^(第 [1-9]\d* 章 · )(.+)$/.exec(title)?.slice(1) ?? [title];
+  const match = /^(第 [1-9]\d* 章) · (.+)$/.exec(title);
+  return { folio: match?.[1], title: match?.[2] ?? title };
 }
 function pickItem(it: { name: string; qty: number }) {
   const b = fb.value;
@@ -565,15 +573,17 @@ function stageBack() {
 
 <template>
   <!-- 幕头 -->
-  <h2 v-if="block.type === 'chapter'" class="chapter block"><span
-    v-for="(part, i) in chapterParts(block.title)" :key="i">{{ part }}</span></h2>
+  <h2 v-if="block.type === 'chapter'" class="chapter block">
+    <ChapterMark v-if="!state.chat" v-bind="chapterParts(block.title)"/>
+    <span v-else>{{ block.title }}</span>
+  </h2>
 
   <!-- 思考：雷总令完全不显示，解析保留、渲染整体移除，主持推演只在后台 -->
 
   <!-- 正文（非流式时按图鉴注册词条切段，命中段包气泡） -->
   <div v-else-if="block.type === 'prose'" class="prose block" :class="{writing: streaming}"><template v-if="proseParas"><template v-for="(para, pi) in proseParas" :key="pi" v-memo="[para, paraState(pi), paraState(pi) === 'live' ? shownCount : 0, paraState(pi) === 'live' ? fadeFrom : 0, ttsReady, speakingId, streaming ? null : tipGrades]"><template v-if="paraState(pi) !== 'hidden'"><div v-if="para.cells" class="report-line">
       <span v-for="(cell, index) in para.cells" :key="index">{{ cell }}</span>
-    </div><p v-else class="prose-para" :class="'rich-'+para.kind" :data-marker="para.marker" :role="para.kind==='heading'?'heading':undefined" :aria-level="para.kind==='heading'?3:undefined"><template v-if="paraState(pi) === 'live'"><template v-for="item in tailItems(para, pi)" :key="item.key"><Tooltip v-if="item.entry" :content="publicEntryTip(item.entry,state)" :grades="tipGrades"><strong v-if="item.bold" :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</strong><span v-else :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</span></Tooltip><Tooltip v-else-if="item.grade" :content="{ name: item.t, grade: item.grade }" :grades="tipGrades"><strong v-if="item.bold" :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</strong><span v-else :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</span></Tooltip><span v-else-if="item.color" :class="{'stream-fade': item.fade}" :style="{ ...item.style, color: item.color }">{{ item.t }}</span><strong v-else-if="item.bold" :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</strong><span v-else :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</span></template></template><template v-else><template v-for="(seg, i) in para.segs" :key="i"><Tooltip v-if="seg.entry" :content="publicEntryTip(seg.entry,state)" :grades="tipGrades"><strong v-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></Tooltip><Tooltip v-else-if="seg.grade" :content="{ name: seg.t, grade: seg.grade }" :grades="tipGrades"><strong v-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></Tooltip><button v-else-if="seg.moment" type="button" class="ed-clock-link" :aria-label="'核对时刻 '+seg.moment" @click.stop="emit('clock',seg.moment)">{{seg.t}}</button><span v-else-if="seg.color" :style="{ color: seg.color }">{{ seg.t }}</span><strong v-else-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></template></template><button v-if="ttsReady && paraState(pi) === 'settled'" type="button" class="tts-button" @click="speakTts(ttsId + ':' + pi, para.text)">{{ speakingId === ttsId + ':' + pi ? '停止' : '朗读' }}</button></p></template></template></template><template v-else>{{ block.text }}</template></div>
+    </div><p v-else class="prose-para" :class="['rich-'+para.kind,{'is-speech':para.speech}]" :data-marker="para.marker" :role="para.kind==='heading'?'heading':undefined" :aria-level="para.kind==='heading'?3:undefined"><template v-if="paraState(pi) === 'live'"><template v-for="item in tailItems(para, pi)" :key="item.key"><Tooltip v-if="item.entry" :content="publicEntryTip(item.entry,state)" :grades="tipGrades"><strong v-if="item.bold" :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</strong><span v-else :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</span></Tooltip><Tooltip v-else-if="item.grade" :content="{ name: item.t, grade: item.grade }" :grades="tipGrades"><strong v-if="item.bold" :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</strong><span v-else :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</span></Tooltip><span v-else-if="item.color" :class="{'stream-fade': item.fade}" :style="{ ...item.style, color: item.color }">{{ item.t }}</span><strong v-else-if="item.bold" :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</strong><span v-else :class="{'stream-fade': item.fade}" :style="item.color ? { ...item.style, color: item.color } : item.style">{{ item.t }}</span></template></template><template v-else><template v-for="(seg, i) in para.segs" :key="i"><Tooltip v-if="seg.entry" :content="publicEntryTip(seg.entry,state)" :grades="tipGrades"><strong v-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></Tooltip><Tooltip v-else-if="seg.grade" :content="{ name: seg.t, grade: seg.grade }" :grades="tipGrades"><strong v-if="seg.bold">{{ seg.t }}</strong><template v-else>{{ seg.t }}</template></Tooltip><button v-else-if="seg.moment" type="button" class="ed-clock-link" :aria-label="'核对时刻 '+seg.moment" @click.stop="emit('clock',seg.moment)">{{seg.t}}</button><span v-else-if="seg.color" :style="{ color: seg.color }">{{ seg.t }}</span><strong v-else-if="seg.bold" :class="{'spoken-words':seg.spoken}">{{ seg.t }}</strong><span v-else-if="seg.spoken" class="spoken-words">{{ seg.t }}</span><template v-else>{{ seg.t }}</template></template></template><button v-if="ttsReady && paraState(pi) === 'settled'" type="button" class="tts-button" @click="speakTts(ttsId + ':' + pi, para.text)">{{ speakingId === ttsId + ':' + pi ? '停止' : '朗读' }}</button></p></template></template></template><template v-else>{{ block.text }}</template></div>
 
   <!-- 图鉴详情卡（[卡片] 块）：按注册表实时解析，未收录给体面空态 -->
   <div v-else-if="block.type === 'card'" class="tj-card block story-record">
@@ -622,14 +632,8 @@ function stageBack() {
   <div v-else-if="block.type === 'error'" class="error-note block">{{ readableNotice(block.text) }}</div>
 
   <!-- 终局 -->
-  <div v-else-if="block.type === 'ending'" class="ending block">
-    <h2>{{ block.title }}</h2>
-    <p>{{ block.verdict }}</p>
-    <div class="radar-wrap">
-      <StatRadar :stats="state.stats" />
-    </div>
-    <button type="button" class="u-btn u-btn-primary restart-btn" @click="$emit('send', '【重新开始】')"><span>重新开始</span></button>
-  </div>
+  <ClosingLeaf v-else-if="block.type === 'ending'" :state="state" :title="block.title" :verdict="block.verdict"
+    @restart="$emit('send', '【重新开始】')"/>
 
   <!-- 状态变更提议卡 -->
   <div v-else-if="block.type === 'proposal'" class="proposal block" :class="{ 'form-done': block.done, decided }">

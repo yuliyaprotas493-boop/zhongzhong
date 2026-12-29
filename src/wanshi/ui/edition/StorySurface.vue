@@ -171,18 +171,6 @@ defineExpose({ menuButton, feed, paper })
     line-break:strict; text-wrap:pretty
   }
   .app .edition .story-desk:not(.plain-chat) .feed .prose .prose-para:not(:last-child) {margin-bottom:.92em}
-  .app .edition .story-desk:not(.plain-chat) .feed .chapter {
-    flex-direction:column; align-items:flex-start; gap:5px; margin:12px 0 22px;
-    font:600 25px/1.4 var(--chat-serif); color:var(--chat-ink); letter-spacing:.045em
-  }
-  .app .edition .story-desk:not(.plain-chat) .feed .chapter>span:first-child:not(:only-child) {
-    color:var(--chat-leaf); font:500 13px/1.5 var(--sans); letter-spacing:.12em
-  }
-  .app .edition .story-desk:not(.plain-chat) .feed .user-message:not(.meta-message) {
-    margin:0; border-radius:15px 15px 4px 15px; padding:10px 15px; max-width:90%;
-    background:var(--chat-you); color:var(--chat-ink); letter-spacing:.015em;
-    line-break:strict; text-align:left
-  }
   .book-frame .story-desk:not(.plain-chat) .chat-top::after,
   .book-frame .story-desk:not(.plain-chat) .action-strip::before {
     content:""; position:absolute; inset:100% 0 auto; pointer-events:none; height:18px;
@@ -196,5 +184,13 @@ defineExpose({ menuButton, feed, paper })
 }
 @media(max-height:480px) and (max-width:700px) {
   .book-frame .story-desk .action-strip {padding-block:2px max(3px,var(--chat-safe))}
+}
+/* 玩家动作属于原文，缩进而不放进另一张卡片。 */
+.app .edition .story-desk:not(.plain-chat) .feed .message.user-message:not(.meta-message):not(.has-stack) {
+  align-self:stretch; width:auto; max-width:none; margin:0 0 0 1.35em;
+  padding:0; border:0; border-radius:0; background:none; box-shadow:none;
+  color:color-mix(in srgb,var(--chat-quiet) 65%,var(--chat-ink)); text-align:start;
+  line-break:strict; font:450 var(--reading-size,16px)/var(--reading-leading,1.8) var(--sans);
+  letter-spacing:.006em
 }
 </style>

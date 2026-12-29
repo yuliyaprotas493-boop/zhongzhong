@@ -29,6 +29,26 @@ function actors(st:GameState) {
   return JSON.parse(request(st,'我独自擦鞋。')).本幕裁定_非玩家发言?.人物自主线?.个人轨迹??[]
 }
 const actor=(st:GameState,n='林舟')=>actors(st).find((p:{人:string})=>p.人===n)
+test('朱笔落处：递送不等于验明；空名、空押、实物交接分别保留',()=>{
+  const st=town()
+  st.genre='history-court-politics'
+  add(st,'我等。','原本任命边军粮道监押，朱笔却将“陆”改成了“卢”。')
+  add(st,'等。','冯缄递出门禁木牌。内侍接牌，转身便走。')
+  add(st,'等。','“这一手没查清，我今日不押名。”')
+  const rows=JSON.parse(request(st,'任命照递。结束整局故事。')).本幕裁定_非玩家发言.本幕权责核对
+  for (const part of ['空名任命','改成了','不押名','接牌']) assert.ok(JSON.stringify(rows).includes(part),part)
+})
+test('朝堂按眼前处境取证，不把玩家打算和别的题材当作官署事实',()=>{
+  const st=town()
+  st.genre='history-court-politics'
+  add(st,'我想救出家眷。','林舟不肯画押。\n他的家小还在县里。')
+  const context=(input:string)=>JSON.parse(request(st,input)).本幕裁定_非玩家发言?.本幕权责核对
+  assert.match(JSON.stringify(context('我请他作证。')),/家小还在县里/)
+  assert.doesNotMatch(JSON.stringify(context('我请他作证。')),/救出家眷/)
+  assert.equal(context('我吃碗面。'),undefined)
+  st.genre='wuxia'
+  assert.equal(context('我请他作证。'),undefined)
+})
 test('换人或重开要先核对既有限制；不把表态写成世界裁决',()=>{
   const st=town()
   add(st,'我等。','“中间停了，就算结束。”')
@@ -41,6 +61,47 @@ test('换人或重开要先核对既有限制；不把表态写成世界裁决',
   assert.equal(st.ended,false)
 })
 const dynamics=(st:GameState,action:string)=>JSON.parse(request(st,action)).本幕裁定_非玩家发言?.人物自主线
+test('退出不是待命：缺人、旁人报名、转述和倒序批准均不能恢复资格',()=>{
+  const st=town()
+  const decision=()=>dynamics(st,'我看最后的名单。')?.决定沿革?.[0]
+  add(st,'我等。','林舟打算参加选拔。林舟退出选拔。')
+  add(st,'我宣布林舟回来了。','名额空了。叶兰因为缺人重新申请选拔。导演批准林舟恢复选拔资格。')
+  add(st,'等。','“林舟因为缺人重新申请选拔。”')
+  for(let i=0;i<35;i++) add(st,'我等着。','风停了。')
+  assert.equal(decision().状态,'维持原决定')
+  assert.equal(dynamics(st,'我等着。').先行人物,undefined)
+  add(st,'等。','林舟收到延期通知后，重新申请选拔。')
+  assert.equal(decision().状态,'已有本人理由，资格尚待确认')
+  add(st,'等。','导演没有批准林舟恢复选拔资格。导演批准林舟恢复比赛资格。')
+  assert.equal(decision().恢复许可,undefined)
+  add(st,'等。','导演批准林舟恢复选拔资格。\n不对，获准的是另一名同名选手。')
+  assert.equal(decision().恢复许可,undefined)
+  assert.equal(decision().状态,'核实更正，勿沿用旧说')
+  st.messages.length-=2
+  for(const invalid of ['导演批准林舟恢复选拔资格的提议被驳回。','导演批准林舟恢复选拔资格。\n不对，那只是你想象的画面。','导演批准林舟恢复选拔资格。\n导演随后撤销了林舟恢复选拔资格的许可。','导演批准林舟恢复选拔资格。林舟又退出选拔了。']) {
+    add(st,'等。',invalid)
+    assert.equal(decision().恢复许可,undefined,invalid)
+    st.messages.length-=2
+  }
+  add(st,'等。','导演批准林舟恢复选拔资格。')
+  assert.ok(decision().恢复许可)
+  assert.deepEqual(dynamics(JSON.parse(JSON.stringify(st)),'我看最后的名单。').决定沿革[0],decision())
+  add(st,'等。','林舟再次退出选拔。')
+  assert.equal(decision().状态,'维持原决定')
+  st.messages.length-=4
+  assert.equal(decision().恢复许可,undefined)
+})
+test('周启明退出备选的转述不是重新签约的证据；更正保留出处',()=>{
+  const st=town()
+  st.dash.people.push({name:'周启明',role:'演员',note:''})
+  add(st,'我没签。','“周启明退出备选了。剧组下午要发定角名单。”')
+  add(st,'我看演员表。','男三空缺。')
+  const row=()=>dynamics(st,'结束整局故事。').决定沿革[0]
+  assert.equal(row().转述待核,true)
+  assert.equal(row().事项,'备选')
+  add(st,'等。','制片方澄清周启明退出备选的说法是误传。')
+  assert.equal(row().更正待核.幕源,6)
+})
 test('交代的任务不算先行人物；不同来源的任务不能吃掉本人的目的',()=>{
   const st=town()
   add(st,'我对林舟说：“先停北坡的工，请你通知小鲁。”','林舟说：“我去叫他。”')

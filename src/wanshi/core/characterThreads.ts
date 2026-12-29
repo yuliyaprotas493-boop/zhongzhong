@@ -13,7 +13,9 @@ import { isContinueInput } from './turnKind'
 // Replay from committed prose rather than maintaining a second save ledger.
 // An actor's own speech is a position, not proof of a fact or of sincerity.
 type Trace = { 幕源:number; 内容:string; 听自?:string; 渠道?:string }
+type Reversal = { 事项:string; 原决定:Trace; 转述待核?:boolean; 本人改意及缘由?:Trace; 恢复许可?:Trace; 更正待核?:Trace }
 type Person = {
+  decisions?:Map<string,Reversal>
   name:string; recent:Trace[]; position?:Trace; goal?:Trace; heard?:Trace; unclear?:Trace
   last:number; closed?:boolean; commission?:Trace; effect?:Trace; effectTurn?:number; cause?:Trace; relevant?:{effect:Trace;cause?:Trace}
 }
@@ -24,6 +26,64 @@ const failed=/没(?:有|能)?(?:听|看|读|接|收)|未(?:能)?(?:听|读|接|�
 const speech=/^(?:低声|轻声|小声|冷冷地|忽然|又|直截了当地)?(?:改口说|说(?:道)?|答(?:道)?|回答|开口|嘀咕|喊(?:道)?|道|回道|解释|提醒|交代)?[，：:]?[“「]([^”」“「\n]{2,96})[”」]/
 const acts=/^(?:正蹲|正把|正拿|正要|正在|正忙|拿起|拿着|抬手|摇头|点头|转身|起身|走进|走出|推开|拉开|抓起|放下|收起|摊开|攥着|捏着|按住|伸手|蹲下|低头|把|将|递出|抽出|掏出|翻开|合上|关上|看了|盯着|指着|皱眉|拎着|站在|从|在|说|答|问|看见|听见|读到|打开|接过)/
 const quoted=/“[^”]*(?:”|$)|「[^」]*(?:」|$)|『[^』]*(?:』|$)|"[^"]*(?:"|$)/gu
+
+// Follow each named commitment on its own timeline. A vacancy, an invitation
+// or a later cast list cannot stand in for a change of mind.
+const withdraw=/^(?:已经|当场|正式|主动|决定|明确|再次|又)*(?:退出|放弃|拒绝|辞去|撤回|不再参加|不再担任|不再接受|不再负责|不再参与|不肯签|不愿接)(?:了)?([^，。；！？”」\n]{1,32})/
+const doubtful=/[?？]|如果|据说|传闻|假如|听说|并未|没有|并不|未曾|不能|没能|拒绝恢复|不愿恢复|尚未|并非|否认|打算|可能|是否|想象|假设|原本|差点|未获|传言|没批准|不批准|并没/
+function decisionsIn(text:string,index:number,people:Map<string,Person>,match:(s:string)=>Set<string>) {
+  if (!/退出|放弃|辞去|撤回|拒绝|不再|不肯|不愿|改口|重新|恢复|澄清|更正|改主意|辟谣|撤销/.test(text)) return
+  if (/想象|假想|梦见|预想的画面|假设/.test(text)) return
+  // Quotes can report a withdrawal. They never authorize reinstatement.
+  const opaque=text.replace(quoted,q=>' '.repeat(q.length))
+  for (const m of text.matchAll(/[^。！？；\n]+[。！？；]?/gu)) {
+    const line=m[0].trim()
+    if (!line || line.length>180) continue
+    const visible=opaque.slice(m.index,m.index+ m[0].length).trim()
+    const trace={幕源:index+1,内容:line}
+    const next=text.slice(m.index+m[0].length).trimStart().split(/[。！？；\n]/,1)[0]
+    const correction=/^不对(?:[，,：:]|$)|^(?:这|那|但|其实|然而|原来|事实上|随后).{0,60}(?:澄清|更正|误传|谣言|驳回|撤销|作废|假消息|说错|否认|并未|不属实|同名选手)/.test(next)
+    const names=[...match(line)].filter(n=>people.has(n))
+    for (const name of names) {
+      const p=people.get(name)!
+      const direct=line.startsWith(name) && visible.startsWith(name)
+      const body=line.slice(line.indexOf(name)+name.length).replace(/^(?:说|说道|答道|宣布)[：:，]?[“「]我/,'')
+      const out=withdraw.exec(body)
+      if (out && !doubtful.test(line) && !/澄清|更正|辟谣|不属实|误传|谣言|消息有误/.test(line)) {
+        const subject=out[1].replace(/(?:了|的决定|的消息)$/u,'').trim()
+        if (subject.length<2) continue
+        p.decisions??=new Map()
+        const reported=!direct
+        const old=p.decisions.get(subject)
+        if (!old || !reported || (old.转述待核 && !old.本人改意及缘由 && !old.更正待核))
+          p.decisions.set(subject,{事项:subject,原决定:trace,...(reported?{转述待核:true}:{})})
+        if (correction) p.decisions.get(subject)!.更正待核={幕源:index+1,内容:next.slice(0,120)}
+        else if (!reported && p.goal?.内容.includes(subject)) p.goal=undefined
+        continue
+      }
+      if (!p.decisions || !visible.includes(name) || names.length!==1) continue
+      for (const d of p.decisions.values()) {
+        if (!visible.includes(d.事项)) continue
+        if (correction || /澄清|更正|辟谣|不属实|是误传|撤销|驳回|作废/.test(visible)) {
+          d.更正待核=correction?{幕源:index+1,内容:next.slice(0,120)}:trace
+          delete d.恢复许可
+          continue
+        }
+        if (doubtful.test(line) || /未|没|不|拒绝|否决|撤销|却|但|只是|还在考虑|准备|想要|希望|明天|将要|打听|询问|申请书|承诺|要求|其他人/.test(visible)) continue
+        const reason=visible.slice(name.length)
+        const renewed=/^(?:因为|由于|得知|收到|看到|听完|看完|为了|确认)[^，。]{2,42}，?(?:他|她)?(?:决定|才|便|于是)?(?:(?:重新|再次)(?:申请|报名|接受|签下|同意|加入|参加)|改口答应)([^，。！？]*)[。！]?$/u.exec(reason)
+        if (direct && renewed && renewed[1].includes(d.事项)) {
+          d.本人改意及缘由=trace
+          delete d.恢复许可
+        } else if (d.本人改意及缘由 && !d.更正待核) {
+          const grant=/^(?:导演|制片方|公司|主办方|负责人|委员会|组委会|队长|领队|掌门|院方|校方|老板|经理|主管|评委会)(?:当场|正式|随后|亲自|最终)?(?:批准|同意|准许|确认)([^。！]+)[。！]?$/u.exec(visible)
+          if (grant && ['恢复','重新加入','重新参加','重新入选','重新接任'].some(verb=>
+            ['','资格'].some(end=>[name+verb+d.事项+end,verb+name+'的'+d.事项+end].includes(grant[1])))) d.恢复许可=trace
+        }
+      }
+    }
+  }
+}
 
 // A bare mention, forwarded narration, player proposal or even "A told B"
 // does not prove receipt. Match sender, exact payload and named reception
@@ -136,6 +196,7 @@ export function characterThreads(st:GameState,action:string,roster:Map<string,Co
     const namedRequest=[...addressed].filter(n=>people.has(n) && requested(input,n) &&
       /(?:让|叫|请|托|派|要|劝|嘱咐|指使|安排|对|跟|向|和|找|问)$/.test(input.slice(0,input.indexOf(n))))
     const text=lines.join('\n')
+    decisionsIn(text,index,people,match)
     receive(text,people,hero,index)
     if (/预想的画面|假想|假设|想象中|梦见/.test(text)) continue
     // Keep quotes opaque when finding subjects; restore only direct speech.
@@ -235,7 +296,8 @@ export function characterThreads(st:GameState,action:string,roster:Map<string,Co
   const passive=isObservationOnlyInput(action)
   const rows=[...byId.values()].filter(p=>!p.closed && (p.recent.length || p.heard)).map(p=>{
     const beliefs=minds.get(p)
-    const step=beliefs && initiative(p,turn,beliefs)
+    const pending=[...(p.decisions?.values()??[])].some(d=>!d.恢复许可 && p.goal?.内容.includes(d.事项))
+    const step=!pending && beliefs ? initiative(p,turn,beliefs):undefined
     const moving=step && !step.startsWith('已调度')
     const dispute=!!p.relevant || [p.goal,p.position].some(t=>t && intersects(t.内容,action))
     const fresh=p.effectTurn!==undefined && turn-p.effectTurn<=1
@@ -244,13 +306,16 @@ export function characterThreads(st:GameState,action:string,roster:Map<string,Co
   }).filter(({p,moving,fresh,dispute})=>asked.has(p.name) || moving || fresh || dispute ||
     (!asked.size && (p.position || p.heard || p.goal || p.commission)) || p.heard?.幕源===scenes.at(-1)!.index+1)
     .sort((a,b)=>b.rank-a.rank || (b.p.recent.at(-1)?.幕源??0)-(a.p.recent.at(-1)?.幕源??0))
-  if (!rows.length) return
+  const changes=[...byId.values()].filter(p=>!p.closed).flatMap(p=>[...(p.decisions?.values()??[])].map(d=>({
+    人:p.name,...d,状态:d.更正待核?'核实更正，勿沿用旧说':d.恢复许可?'有重新参与依据，不代表最终获选':d.本人改意及缘由?'已有本人理由，资格尚待确认':d.转述待核?'退出是转述，不能据此断定去留':'维持原决定'
+  }))).sort((a,b)=>Number(asked.has(b.人)||action.includes(b.事项))-Number(asked.has(a.人)||action.includes(a.事项)) || b.原决定.幕源-a.原决定.幕源).slice(0,4)
+  if (!rows.length && !changes.length) return
   const lead=rows.find(r=>r.moving && r.step==='自行尝试')??rows.find(r=>r.moving)
   const collision=rows.find(r=>r.dispute)
   const priority=lead && {人物:lead.p.name,起因:lead.p.goal,进度:lead.step,
     落点:passive?'主角没有授权任何事。只呈现对方原已着手的进展及现场可见的影响。':'先核对对方在玩家这一步之前来得及做什么。按自己的目的付出代价或遇阻，不等主角指挥；行动一旦发生，让它改变可选的做法。'}
   const constraint=collision && {涉及:collision.p.name,核对:'两边可能在争用同一件东西、机会或权限。先核对是否同一对象和最新归属，不把先前的态度当成执行结果。若已被改变，按改变后的条件裁决；玩家想做不等于能做。不能让对方读心、让步或凭空复原。'}
-  return {先行人物:priority,同一对象待裁定:constraint,个人轨迹:rows.slice(0,4).map(({p,step})=>({
+  return {决定沿革:changes.length?changes:undefined,改意边界:changes.length?'只核对同人同事。另一人放弃、职位空出、收到邀请均不能替本人答应。只在有新利害、当事人确实知晓且付出代价时写出改意过程；涉及资格还要有权者放行。没有这些过程就沿用原决定，结局可留空缺，不许在名单公布后倒补理由。传闻和更正先核实，历史不是所有人的共享消息。':undefined,先行人物:priority,同一对象待裁定:constraint,个人轨迹:rows.slice(0,4).map(({p,step})=>({
     人:p.name,受托待办_非自主:p.commission,先前动因:p.relevant?p.relevant.cause:p.cause,已发生动作_核对后续变化:p.relevant?.effect??p.effect,自身言行:p.recent.filter(t=>t!==p.goal && t!==p.position).at(-1),
     改口对象不明_暂停两事待核:p.unclear,表态非事实:p.position,确实接到的转述非真相:p.heard,本人打算:p.goal,自主进度:step
   })),边界:'私人轨迹互不共享。表态可能是借口。只凭本人经历行动，听到的仅限原话。没有接收依据就不知情，不许事后补渠道。自主进度是行动意向而非成功：即便玩家不找他，也按成本、阻碍、在途时间去做；已有结果、变故或改意就别重做。只有主角能感知的影响才写进正文，不强行让人回场。'}

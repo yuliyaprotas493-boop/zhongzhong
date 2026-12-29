@@ -1,0 +1,16 @@
+/* 同一部作品在主线与阅读页使用同一章题。仅通过留白标示断章。 */
+.app .edition .story-desk:not(.plain-chat) .feed .chapter.block,
+.app .edition .reader-page .reader-text .story-leaf-head {
+  display:block; margin:clamp(26px,5vh,42px) 0 24px; padding:0;
+  text-align:start; break-after:avoid; overflow-wrap:anywhere
+}
+.app .edition .reader-page .reader-text .story-leaf-head {margin-top:12px}
+.app .edition .reader-page .story-leaf-head .reader-heading {margin:0; color:var(--reader-ink)}
+/* 原话与叙述同色，不插入标签或引号；保留作者原有的强调。 */
+.app .edition span.spoken-words {font-weight:540}
+.app .edition .story-desk .ending-read {
+  display:block; width:min(100%,410px); min-height:48px; padding:10px 18px;
+  margin:auto; border-radius:18px; border:0; background:var(--chat-you); color:var(--chat-ink);
+  font:520 16px/1.5 var(--sans); cursor:pointer; touch-action:manipulation
+}
+.app .edition .ending-read:active {background:var(--chat-pressed)}

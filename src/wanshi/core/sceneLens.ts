@@ -2,6 +2,7 @@ import type { GameState } from '../types'
 import { rememberedClues } from './storyMarks'
 import { presentContacts, storyCast } from './nameLinks'
 import { characterThreads } from './characterThreads'
+import { courtScene } from '../text/catalog/courtScene'
 import { recentEchoes } from './proseRhythm'
 import { qualifiesPrevious, recentScenes, scenePerspectives, sceneThread, threadPassage } from './sceneThread'
 import { quotedAction } from './storyDetails'
@@ -208,7 +209,8 @@ export function sceneLens(st: GameState, text: string) {
   const limits=!returning && !st.chat ? scenes.flatMap(({index,lines})=>lines.flatMap((line,i)=>{
     if (!/退出(?:了)?(?:备选|竞争|竞选|候选|比赛|名单|项目)|已经退赛|放弃(?:了)?(?:资格|名额)|就算结束|取消资格|签约期限|不再参与|失去资格|恢复(?:资格|原位)|重新入选|澄清|重新获准/.test(line)) return []
     const excerpt=lines.slice(Math.max(0,i-1),i+2).join('\n')
-    return excerpt.length<=240 ? [{消息序号:index+1,原话:excerpt}] : []
+    const evidence=excerpt.length<=240?excerpt:line+'\n'+(lines[i+1]??'')
+    return evidence.length<=320 ? [{消息序号:index+1,原话:evidence.trim()}] : []
   })).filter((item,i,all)=>all.findIndex(x=>x.消息序号===item.消息序号 && x.原话===item.原话)===i).slice(0,3) : []
   const thread = !revisit && !remember && !looking && !taking ? sceneThread(st,action,cast,roster.keys(),scenes) : undefined
   const player=st.character?.姓名
@@ -216,8 +218,10 @@ export function sceneLens(st: GameState, text: string) {
     ? scenePerspectives(scenes,action,cast,[...roster.keys(),typeof player==='string'?player:''],thread) : undefined
   const address = !st.chat && !returning ? addressContext(st) : undefined
   const actors = !returning ? characterThreads(st,action,roster) : undefined
-  if (!revisit && !remember && !looking && !taking && !cast.length && !talking && !works && !clues && !echoes.length && !thread && !address && !perspectives && !actors && !limits.length) return
+  const court=!returning && !st.chat ? courtScene(st.genre,action,scenes) : undefined
+  if (!revisit && !remember && !looking && !taking && !cast.length && !talking && !works && !clues && !echoes.length && !thread && !address && !perspectives && !actors && !limits.length && !court) return
   const out:Record<string, unknown> = {}
+  if (court) out.本幕权责核对=court
   if (limits.length) out.先前限制待核={依据:limits,裁定:'核对是否同一人、同一次机会。退出者不自动递补；宣告结束的机会不自动重开。改动须先有当事人改意及有权者放行的可见来由，传闻不算确认。以后续更正为准，仅延续已核实且未撤销的限制，别为结局补编幕后交易。'}
   if (actors) out.人物自主线=actors
   if(address) out.称呼视角=address
