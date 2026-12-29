@@ -51,7 +51,13 @@ export function loadReadingPosition(slotId: string): ScrollAnchor | null {
       try { localStorage.removeItem(key); } catch { /* ignore */ }
       return null;
     }
-    return position.anchor;
+    const { anchor } = position;
+    // A partial or damaged bookmark must never issue an invalid seek. Keep
+    // legacy offsets readable but do not treat null as coordinate zero.
+    if (!Number.isFinite(position.timestamp) || !Number.isFinite(anchor.viewportOffset) ||
+        (anchor.groupOffset !== undefined && !Number.isFinite(anchor.groupOffset)) ||
+        (typeof anchor.id !== 'string' && typeof anchor.id !== 'number')) return null;
+    return anchor;
   } catch {
     try { localStorage.removeItem(key); } catch { /* ignore */ }
     return null;

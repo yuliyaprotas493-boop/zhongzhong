@@ -225,9 +225,7 @@ export default defineComponent({
           node.textContent?.trim()===text&&node.getClientRects().length&&!node.closest('[hidden],[inert]'));
         if(originals.length!==1)return;
         const field=originals[0]!.getBoundingClientRect(), viewing=feed.getBoundingClientRect();
-        const parent=feed.closest('.tab-pane');
-        const dock=parent?.querySelector('.composer-wrap')??parent?.querySelector('.composer');
-        const bottom=Math.min(viewing.bottom,window.innerHeight,dock?.getBoundingClientRect().top??Infinity);
+        const bottom=Math.min(viewing.bottom,window.innerHeight);
         const inside=field.top>=Math.max(0,viewing.top)&&field.bottom<=bottom;
         // No default positioning or focus changes. Put a visual echo beside the
         // figure only when the original reading position is outside view.

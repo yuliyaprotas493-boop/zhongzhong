@@ -1,31 +1,48 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
-import { Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListChecks, Minus, Plus, Type } from '../icons';
+import { documentGroups } from '../../core/objectRecords';
+import { sceneNumbers } from '../../core/storyIndex';
+import ArchiveObject from '../edition/ArchiveObject.vue';
+import type { GameState } from '../../types';
+import '../theme/pages/reading.css';
+import '../theme/pages/reading-touch.css';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue';
+import { Bookmark, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListChecks, Minus, Plus, Type, X } from '../icons';
+import type { SceneSource } from '../../core/sceneSearch';
+import { QUOTE_LIMIT } from '../../core/messageRef';
+import { readingSelection } from '../readerSelection';
 import { safeParse, store } from '../../core/storage';
 import { READER_KEY } from '../../text/storageKeys';
 import { readReaderPreferences, readerBrightness, readerEdition, readerFonts, readerSpacings, saveReaderPreferences, type ReaderPreferences } from '../reader';
-import { chapterRangeLabel, type ReaderChapter } from '../../core/chapters';
+import { chapterInserts, chapterRangeLabel, type ReaderChapter } from '../../core/chapters';
 import type { Milestone } from '../../core/milestones';
 import { ttsReady, speakingId } from '../../core/tts';
 import { useReaderListening } from '../listen/useReaderListening';
 import { playSound } from '../../core/sound';
-import { entryToTip } from '../../core/tujian';
+import { publicEntryTip } from '../../core/entryPresentation';
 import Tooltip from '../Tooltip.vue';
 
-const props = defineProps<{ active: boolean; chapters: ReaderChapter[]; milestones: Milestone[]; slotId: string }>();
+const props = defineProps<{ state:GameState; active: boolean; chapters: ReaderChapter[]; turns: Map<number,{first:number;last:number}>; messages:GameState['messages']; milestones: Milestone[]; slotId: string }>();
 // The ordinary release and the legacy single-file path remain untouched by
 // any rain geometry. Only an explicitly chosen web build enables entry.
 const listeningEnabled = import.meta.env.VITE_AS01_LISTEN === '1' && !import.meta.env.VITE_AS01_SINGLE;
 const ListeningMount = listeningEnabled ? defineAsyncComponent(() => import('../listen/ListeningMount.vue')) : undefined;
-const emit = defineEmits<{ 'immersive-change': [immersive: boolean] }>();
+const emit = defineEmits<{ quote:[index:number,line:string]; locate:[source:SceneSource]; resume:[]; 'immersive-change': [immersive: boolean] }>();
 const preferences = ref(readReaderPreferences());
 const immersive = ref(false);
 const panel = ref<'index' | 'tools' | null>(null);
 const panelButton = ref<HTMLButtonElement>();
+const contents = ref<HTMLElement>();
+const contentsId = useId();
 function togglePanel(kind: 'index' | 'tools', event: MouseEvent) {
   milestonesOpen.value = false;
+  optionsOpen.value = false;
   panelButton.value = event.currentTarget as HTMLButtonElement;
   panel.value = panel.value === kind ? null : kind;
+  if (panel.value === 'index') nextTick(()=>{
+    const active=contents.value?.querySelector<HTMLButtonElement>('[aria-current=true]');
+    active?.scrollIntoView({block:'nearest',inline:'nearest'});
+    if (event.detail===0) active?.focus({preventScroll:true});
+  });
 }
 
 const optionsOpen = ref(false);
@@ -51,7 +68,44 @@ const milestonesId = useId();
 const scroll = ref<HTMLElement>();
 const chapterText = ref<HTMLElement>();
 const chapterNumber = ref(0);
-const progress = ref(0);
+// 进度是本章真实可滚距离，不另存一个与段落书签竞争的位置。
+const seek = ref<HTMLInputElement>();
+const seekLabel = ref<HTMLElement>();
+const canSeek = ref(false);
+function syncProgress() {
+  const el = scroll.value, range = seek.value;
+  if (!el || !range || !seekLabel.value) return;
+  const end = el.scrollHeight - el.clientHeight;
+  const ratio = end <= 0 ? 0 : Math.min(1, Math.max(0, el.scrollTop / end));
+  const label = Math.round(ratio * 100) + '%';
+  range.value = String(Math.round(ratio * 1000));
+  range.setAttribute('aria-valuetext', label);
+  range.style.setProperty('--rd-covered', ratio * 100 + '%');
+  if (seekLabel.value.textContent !== label) seekLabel.value.textContent = label;
+}
+function seekChapter(event: Event) {
+  const el = scroll.value;
+  if (el) el.scrollTop = (el.scrollHeight - el.clientHeight) * (event.target as HTMLInputElement).valueAsNumber / 1000;
+}
+watch([scroll, seek, chapterNumber, () => props.active, () => preferences.value.oneHand], (_, __, clean) => {
+  const el = scroll.value;
+  if (!el || !seek.value || !props.active) return;
+  const measure = () => {
+    // 普通模式扣除进度条自身的避让空间，防止短章因控件被撑出滚动。
+    const extra = preferences.value.oneHand ? 0 : parseFloat(getComputedStyle(el).scrollPaddingBottom) || 0;
+    const next = el.scrollHeight - el.clientHeight > extra + 1;
+    if (canSeek.value !== next) {
+      canSeek.value = next;
+      void nextTick(syncProgress);
+    } else syncProgress();
+  };
+  measure();
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+  observer?.observe(el);
+  if (el.firstElementChild) observer?.observe(el.firstElementChild, { box: 'border-box' });
+  if (!observer) window.addEventListener('resize', measure);
+  clean(() => { observer?.disconnect(); window.removeEventListener('resize', measure); });
+}, { flush: 'post' });
 /* 翻章动效：换回时书卷内容整块换掉，补一次淡入上浮，避免硬切 */
 const leafTurn = ref(false);
 let leafTimer: number | undefined;
@@ -66,8 +120,73 @@ watch(chapterNumber, () => {
 });
 import { readerLine } from '../richText';
 const chapter = computed(() => props.chapters[chapterNumber.value]);
+const selected = shallowRef<{
+  index:number; text:string; slot:string; message:GameState['messages'][number]
+}>();
+const selectionAnchor = shallowRef({ above:false, mouse:false, x:0, y:0 });
+let selectingWithMouse = false;
+function placeSelection() {
+  if (!selected.value || !scroll.value) return;
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return;
+  const bounds = scroll.value.getBoundingClientRect();
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  const above = rect.top + rect.height / 2 > bounds.top + bounds.height / 2;
+  // 混合输入设备可能一直报告 coarse。以这次手势为准，鼠标优先放上方，避开浏览器的翻译按钮。
+  const roomAbove = rect.top - bounds.top - (parseFloat(getComputedStyle(scroll.value).scrollPaddingTop) || 0);
+  selectionAnchor.value = {
+    above, mouse:selectingWithMouse, x:rect.left + rect.width / 2 - bounds.left,
+    y:(roomAbove >= 70 ? rect.top - 66 : rect.bottom + 12) - bounds.top,
+  };
+}
+function trackSelection() {
+  const selection = window.getSelection();
+  const root = chapterText.value;
+  const range = selection?.rangeCount === 1 ? selection.getRangeAt(0) : undefined;
+  const part = root && range && readingSelection(root, range);
+  const message = part && props.messages[part.index];
+  if (!part || !message || !range || !scroll.value) { selected.value = undefined; return; }
+  selected.value = { ...part, slot:props.slotId, message };
+  placeSelection();
+}
+function dismissSelection() {
+  if (!selected.value) return;
+  selected.value = undefined;
+  const selection = window.getSelection();
+  if (selection?.rangeCount && chapterText.value?.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+    selection.removeAllRanges();
+  }
+}
+watch([() => props.active, () => props.slotId, chapter], ([active], _, cleanup) => {
+  if (!active) return;
+  document.addEventListener('selectionchange', trackSelection);
+  cleanup(() => {
+    document.removeEventListener('selectionchange', trackSelection);
+    dismissSelection();
+  });
+}, { immediate:true });
+function useSelection(action:'locate'|'quote') {
+  const part = selected.value;
+  dismissSelection();
+  if (!part || !props.active || part.slot !== props.slotId || props.messages[part.index] !== part.message) return;
+  if (action === 'quote') emit('quote', part.index, part.text);
+  else emit('locate', { index:part.index, text:part.text, label:'阅读' });
+}
 // 正文首行若是与章题相同的标题行，不再重复显示（章题已在上方）
-const readerLines = computed(() => chapter.value?.paragraphs.map((text,i) => readerLine(text, chapter.value.emphasis?.[i])).filter((line,i) => !(i===0 && line.kind==='heading' && chapter.value?.title && line.text.trim()===chapter.value.title.trim())));
+const sceneOrder = computed(()=>sceneNumbers(props.state));
+const inserts = computed(() => props.active && chapter.value
+  && !props.state?.chat ? documentGroups(chapterInserts(props.messages,props.turns,chapter.value.number)) : []);
+const readerLines = computed(() => {
+  const page = chapter.value;
+  return page?.paragraphs.map((text,i) => {
+    const source = page.dialogue?.[i]
+    if (source && source.kind!=='answer') {
+      // Questions are literal, not Markdown syntax.
+      return { ...readerLine(''), text, parts:[{text,bold:false}], source }
+    }
+    return { ...readerLine(text,page.emphasis?.[i]), source }
+  }).filter((line,i) => !(i===0 && line.kind==='heading' && page.title && line.text.trim()===page.title.trim()))
+})
 const listening = useReaderListening({
   active: () => props.active, enabled: () => listeningEnabled, slot: () => props.slotId,
   chapter, lines: readerLines, ownerId: ttsId,
@@ -128,8 +247,6 @@ function currentPosition(): ReaderPosition {
 function queueBookmark() {
   const view = viewport();
   if (restoring || !props.active || !view || !chapter.value) return;
-  const { scrollTop, clientHeight, scrollHeight } = view.element;
-  progress.value = Math.round(100 * Math.min(1, (scrollTop + clientHeight) / scrollHeight));
   if (!bookmarkKey.value) return;
   pendingBookmark = {
     key: bookmarkKey.value,
@@ -147,7 +264,7 @@ async function restore(position?: ReaderPosition) {
   const view = viewport();
   if (view) {
     view.element.scrollTop = 0;
-    const target = position && view.children[position.paragraph];
+    const target = position && view.children[Math.min(view.children.length-1,position.paragraph)];
     if (target && position && (position.paragraph > 0 || position.fraction > 0)) {
       const rect = target.getBoundingClientRect();
       view.element.scrollTop = rect.top - view.top + rect.height * position.fraction;
@@ -261,8 +378,13 @@ function goToMark() {
 function setImmersive(next: boolean) {
   panel.value = null;
   if (immersive.value === next) return;
+  const el = scroll.value;
+  const pinned = el && el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
   immersive.value = next;
   optionsOpen.value = false;
+  if (pinned) void nextTick(() => {
+    if (scroll.value === el && props.active) el.scrollTop = el.scrollHeight;
+  });
   emit('immersive-change', next);
 }
 
@@ -272,6 +394,8 @@ function isReaderControl(target: EventTarget | null) {
 
 function onReadingPointerDown(event: PointerEvent) {
   if (isReaderControl(event.target)) return;
+  if (optionsOpen.value) { optionsOpen.value = false; readingPointer = undefined; return; }
+  selectingWithMouse = event.pointerType === 'mouse';
   readingPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
 }
 
@@ -285,6 +409,7 @@ function onReadingPointerUp(event: PointerEvent) {
 }
 
 function onEscape() {
+  if (selected.value) { dismissSelection(); return; }
   if (panel.value) {
     panel.value = null;
     panelButton.value?.focus();
@@ -304,6 +429,16 @@ function onEscape() {
 function scrollPage(direction: number) {
   const element = scroll.value;
   if (!element) return;
+  const end=element.scrollHeight-element.clientHeight-element.scrollTop;
+  if (direction>0 && end<=2 && chapterNumber.value<props.chapters.length-1) {
+    goToChapter(chapterNumber.value+1);
+    return;
+  }
+  if (direction<0 && element.scrollTop<=1 && chapterNumber.value>0) {
+    goToChapter(chapterNumber.value-1);
+    nextTick(()=>{ if (scroll.value===element) element.scrollTop=element.scrollHeight; });
+    return;
+  }
   const styles = getComputedStyle(element);
   const visibleHeight = element.clientHeight - (parseFloat(styles.scrollPaddingTop) || 0) - (parseFloat(styles.scrollPaddingBottom) || 0);
   element.scrollBy({ top: direction * Math.max(44, visibleHeight - 48) });
@@ -323,20 +458,21 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-pane reader-page" aria-label="正文" :class="{
     'reader-immersive': immersive, 'reader-one-hand': preferences.oneHand,
+    'rd-has-progress': canSeek && !immersive,
     'reader-dimmed': preferences.brightness < readerBrightness.max,
   }" :style="{ '--reader-brightness': `${preferences.brightness}%` }" @keydown.esc="onEscape">
     <!-- 桌面页首：页题 + 题注 + 书签／大事记 -->
     <header class="rd-head">
       <div class="rd-head-main">
-        <h2 class="rd-title">正文</h2>
+        <button type="button" class="rd-ghost rd-return-chat" aria-label="返回主对话" @click="emit('resume')"><ChevronLeft/>对话</button>
       </div>
       <div v-if="chapters.length" class="rd-head-actions">
-        <button type="button" class="rd-ghost rd-switch" :aria-expanded="panel === 'index'" @click="togglePanel('index', $event)"><BookOpen aria-hidden="true"/>目录</button>
+        <button v-if="chapters.length>1" type="button" class="rd-ghost rd-switch" :aria-expanded="panel === 'index'" @click="togglePanel('index', $event)"><BookOpen aria-hidden="true"/>目录</button>
         <button type="button" class="rd-ghost rd-switch" :aria-expanded="panel === 'tools'" @click="togglePanel('tools', $event)"><Type aria-hidden="true"/>排版</button>
         <button type="button" class="rd-ghost" :class="{ on: atMark() }" :aria-pressed="atMark()" :title="atMark() ? '取消此处的书签' : '在当前位置留下书签'" @click="toggleMark">
           <Bookmark aria-hidden="true" />{{ atMark() ? '已标记' : '书签' }}
         </button>
-        <button ref="milestonesButton" type="button" class="rd-ghost" :aria-expanded="milestonesOpen" :aria-controls="milestonesOpen ? milestonesId : undefined" @click="toggleMilestones">
+        <button v-if="milestones.length && !state.chat" ref="milestonesButton" type="button" class="rd-ghost" :aria-expanded="milestonesOpen" :aria-controls="milestonesOpen ? milestonesId : undefined" @click="toggleMilestones">
           <ListChecks aria-hidden="true" />大事记
         </button>
       </div>
@@ -344,53 +480,69 @@ onBeforeUnmount(() => {
 
     <div class="rd-body">
       <!-- 左：章节目录 -->
-      <nav v-if="chapters.length" class="rd-index" :class="{ expanded: panel === 'index' }" aria-label="章节目录">
+      <button v-if="panel === 'index'" class="ed-index-shade rd-switch" aria-label="收起目录" type="button" @click="panel=null"/>
+      <nav v-if="chapters.length" ref="contents" :id="contentsId" class="rd-index" :class="{ expanded: panel === 'index' }" aria-label="章节目录">
         <div class="rd-index-head">
           <h3 class="rd-index-title">目录</h3>
           <i class="rd-rule" aria-hidden="true"></i>
+          <span class="ed-count">{{chapters.length}} 章</span>
         </div>
-        <button v-if="mark && !atMark()" type="button" class="rd-tool-link" @click="goToMark">
-            <BookOpen aria-hidden="true" />回书签 · 第 {{ String(mark.chapter).padStart(2, '0') }} 回
+        <button v-if="mark && !atMark()" type="button" class="rd-tool-link" @click="panel=null;goToMark()">
+            <BookOpen aria-hidden="true" />回书签 · 第 {{ mark.chapter }} 章
         </button>
         <ol class="rd-chapters">
           <li v-for="(item, index) in chapters" :key="item.number">
             <button type="button" class="rd-chapter" :class="{ on: index === chapterNumber }" :aria-current="index === chapterNumber ? 'true' : undefined" @click="goToChapter(index)">
-              <span class="rd-chapter-no">{{ String(item.number).padStart(2, '0') }}</span>
-              <span class="rd-chapter-name">{{ item.title || `第 ${String(item.number).padStart(2, '0')} 回` }}</span>
+              <span v-if="item.title" class="rd-chapter-no">{{ String(item.number).padStart(2, '0') }}</span>
+              <span class="rd-chapter-name">{{ item.title || `第 ${String(item.number).padStart(2, '0')} 章` }}</span>
             </button>
           </li>
         </ol>
-        <p class="rd-index-note">共 {{ chapters.length }} 回</p>
       </nav>
 
       <!-- 中：书卷正文 -->
       <div class="rd-leaf">
-        <div v-if="chapter" ref="scroll" class="reader-scroll" tabindex="0" aria-label="本章正文" @scroll.passive="queueBookmark"
+        <div v-if="chapter" ref="scroll" class="reader-scroll" tabindex="0" aria-label="本章正文" @scroll.passive="queueBookmark(); placeSelection(); syncProgress()"
           @pointerdown="onReadingPointerDown" @pointerup="onReadingPointerUp" @pointercancel="readingPointer = undefined"
           @keydown.enter.self.prevent="setImmersive(!immersive)"
           @keydown.left.self.prevent="goToChapter(chapterNumber - 1)" @keydown.right.self.prevent="goToChapter(chapterNumber + 1)">
           <article class="reader-text" :class="{ 'leaf-turning': leafTurn }" :style="{ fontSize: `${preferences.font}px`, lineHeight: preferences.spacing }">
-            <header class="rd-leaf-head">
-              <h2 class="reader-heading">{{ chapter.title || `第 ${String(chapter.number).padStart(2, '0')} 回` }}</h2>
-              <i class="rd-leaf-line" aria-hidden="true"></i>
+            <header v-if="chapter.title || !state.chat" class="rd-leaf-head">
+              <span v-if="chapter.title && !state.chat" class="rd-folio">第 {{ chapter.number }} 章</span>
+              <h2 class="reader-heading">{{ chapter.title || ('第 ' + chapter.number + ' 章') }}</h2>
             </header>
             <div ref="chapterText">
-              <p v-for="(paragraph, index) in readerLines" :key="index" :class="'rich-'+paragraph.kind" :data-marker="paragraph.marker" :role="paragraph.kind==='heading'?'heading':undefined" :aria-level="paragraph.kind==='heading'?3:undefined"><template v-for="(part,k) in paragraph.parts" :key="k"><strong v-if="part.bold">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template><button v-if="ttsReady" type="button" class="tts-button" @click.stop="listening.listenFromReader(index, $event)">{{ speakingId === ttsId + ':' + chapter.number + ':' + index ? '停止' : '朗读' }}</button><button v-if="listeningEnabled && showListeningEntry && index === listeningState.paragraph - 1" class="tts-button rd-listen-entry" type="button" @click.stop="listening.open($event)">沉浸听书</button></p>
+              <template v-for="(paragraph,index) in readerLines" :key="index">
+                <p :class="['rich-'+paragraph.kind,{'read-question':paragraph.source?.kind==='question'}]" :data-marker="paragraph.marker" :role="paragraph.kind==='heading'?'heading':undefined" :aria-level="paragraph.kind==='heading'?3:undefined">
+                  <span :data-reading-text="paragraph.source?.index"><template v-for="(part,k) in paragraph.parts" :key="k"><strong v-if="part.bold">{{ part.text }}</strong><template v-else>{{ part.text }}</template></template></span>
+                  <button v-if="ttsReady" type="button" class="tts-button" @click.stop="listening.listenFromReader(index, $event)">{{ speakingId === ttsId + ':' + chapter.number + ':' + index ? '停止' : '朗读' }}</button>
+                  <button v-if="listeningEnabled && showListeningEntry && index === listeningState.paragraph - 1" class="tts-button rd-listen-entry" type="button" @click.stop="listening.open($event)">沉浸听书</button>
+                </p>
+              </template>
             </div>
-            <footer class="rd-leaf-foot">
-              <i class="rd-leaf-line" aria-hidden="true"></i>
-              <div class="rd-leaf-meta">
-                <span v-if="chapter.title">{{ chapter.title }}</span><span v-else></span>
-                <span class="rd-page-no">{{ String(chapter.number).padStart(2, '0') }}</span>
+            <aside v-if="inserts.length" class="ed-appendix" aria-label="本章夹页">
+              <h3>夹页</h3>
+              <div v-for="group in inserts" :key="group.copies[0].index + ':' + group.copies[0].block.id">
+                <ArchiveObject :group="group" :scenes="sceneOrder" leaf @quote="(i,line) => emit('quote',i,line)"/>
               </div>
-            </footer>
+            </aside>
           </article>
           <button v-if="!preferences.oneHand && chapterNumber < chapters.length - 1" type="button" class="reader-control reader-next" :inert="immersive" @click="goToChapter(chapterNumber + 1)">
             下一章 <ChevronRight aria-hidden="true" />
           </button>
+          <button v-if="chapterNumber === chapters.length - 1 && !immersive" type="button" class="ed-back-to-story" @click="emit('resume')">
+            返回对话<ChevronRight aria-hidden="true"/>
+          </button>
         </div>
         <div v-else class="reader-empty">
           <p class="empty-title">暂无正文</p>
+        </div>
+        <div v-if="selected && !panel && !optionsOpen && !milestonesOpen" class="rd-selection"
+          :class="{ above:selectionAnchor.above, 'by-mouse':selectionAnchor.mouse }" :style="{ '--pick-x':selectionAnchor.x+'px', '--pick-y':selectionAnchor.y+'px' }"
+          role="group" aria-label="所选原文" @pointerdown.prevent @mousedown.prevent>
+          <button type="button" @click="useSelection('locate')">查看对话</button>
+          <button type="button" class="rd-quote" @click="useSelection('quote')">{{ selected.text.length > QUOTE_LIMIT ? '引用开头' : '引用' }}</button>
+          <button type="button" aria-label="取消选取" @click="dismissSelection"><X aria-hidden="true"/></button>
         </div>
       </div>
 
@@ -432,21 +584,25 @@ onBeforeUnmount(() => {
     <!-- 移动端：顶部工具条与阅读设置 -->
     <div class="reader-chrome" :class="{ 'reader-chrome-hidden': immersive }" :aria-hidden="immersive" :inert="immersive">
       <header class="reader-toolbar">
-        <template v-if="chapter">
+        <button type="button" class="reader-control rd-return-chat" aria-label="返回主对话" @click="emit('resume')"><ChevronLeft/>对话</button>
+        <span class="ed-toolbar-space"></span>
+        <template v-if="chapter && chapters.length>1">
         <button type="button" class="reader-control" aria-label="上一章" title="上一章" :disabled="chapterNumber === 0" @click="goToChapter(chapterNumber - 1)">
           <ChevronLeft aria-hidden="true" />
         </button>
-        <select class="reader-select" aria-label="选择章节" :value="chapterNumber" @change="goToChapter(Number(($event.target as HTMLSelectElement).value), false)">
-          <option v-for="(item, index) in chapters" :key="item.number" :value="index">第 {{ String(item.number).padStart(2, '0') }} 回</option>
-        </select>
+        <button type="button" class="reader-select rd-switch" aria-label="章节目录" :aria-controls="contentsId"
+          :aria-expanded="panel === 'index'" @click="togglePanel('index', $event)">
+          第 {{ chapter.number }} 章<ChevronDown aria-hidden="true"/>
+        </button>
         <button type="button" class="reader-control" aria-label="下一章" title="下一章" :disabled="chapterNumber === chapters.length - 1" @click="goToChapter(chapterNumber + 1)">
           <ChevronRight aria-hidden="true" />
         </button>
         </template>
+        <span class="ed-toolbar-space"></span>
         <button v-if="chapter" type="button" class="reader-control" :class="{ 'reader-marked': atMark() }" :aria-pressed="atMark()" aria-label="书签" title="书签" @click="toggleMark">
           <Bookmark aria-hidden="true" />
         </button>
-        <button type="button" class="reader-control" aria-label="大事记" title="大事记" :aria-expanded="milestonesOpen" :aria-controls="milestonesOpen ? milestonesId : undefined" @click="toggleMilestones">
+        <button v-if="milestones.length && !state.chat" type="button" class="reader-control" aria-label="大事记" title="大事记" :aria-expanded="milestonesOpen" :aria-controls="milestonesOpen ? milestonesId : undefined" @click="toggleMilestones">
           <ListChecks aria-hidden="true" />
         </button>
         <button v-if="chapter" ref="optionsButton" type="button" class="reader-control reader-type" aria-label="阅读设置" title="阅读设置" :aria-expanded="optionsOpen" @click="milestonesOpen = false; optionsOpen = !optionsOpen">
@@ -454,22 +610,26 @@ onBeforeUnmount(() => {
         </button>
       </header>
       <div v-if="optionsOpen" class="reader-options" role="group" aria-label="阅读设置">
-        <div class="reader-option-row" role="group" aria-label="阅读模式">
-          <label class="reader-hand-toggle"><input type="checkbox" :checked="preferences.oneHand" @change="updatePreferences({ oneHand: ($event.target as HTMLInputElement).checked })" /> 单手模式</label>
+        <div class="rd-adjust" role="group" aria-label="字号">
+          <span>字号</span>
+          <button type="button" aria-label="减小字号" :disabled="preferences.font <= readerFonts[0]" @click="stepFont(-1)"><Minus/></button>
+          <output aria-live="polite">{{ preferences.font }}</output>
+          <button type="button" aria-label="增大字号" :disabled="preferences.font >= readerFonts[readerFonts.length-1]" @click="stepFont(1)"><Plus/></button>
         </div>
-        <div class="reader-option-row">
-          <label>字号 <select class="reader-select" :value="preferences.font" @change="updatePreferences({ font: Number(($event.target as HTMLSelectElement).value) })">
-            <option v-for="size in readerFonts" :key="size" :value="size">{{ size }}</option>
-          </select></label>
-          <label>行距 <select class="reader-select" :value="preferences.spacing" @change="updatePreferences({ spacing: Number(($event.target as HTMLSelectElement).value) })">
-            <option v-for="(height, index) in readerSpacings" :key="height" :value="height">{{ ['紧凑', '标准', '宽松'][index] }}</option>
-          </select></label>
+        <div class="rd-adjust" role="group" aria-label="行距">
+          <span>行距</span>
+          <button v-for="(height,i) in readerSpacings" type="button" :key="height" :aria-pressed="preferences.spacing===height"
+            @click="updatePreferences({spacing:height})">{{ ['紧凑','标准','宽松'][i] }}</button>
         </div>
-        <label class="reader-option-row reader-brightness">亮度
-          <input type="range" :min="readerBrightness.min" :max="readerBrightness.max" :value="preferences.brightness"
-            :aria-valuetext="`${preferences.brightness}%`" @input="updatePreferences({ brightness: ($event.target as HTMLInputElement).valueAsNumber })" />
-          <span aria-hidden="true">{{ preferences.brightness }}%</span>
+        <label class="rd-adjust rd-light">
+          <span>亮度</span>
+          <input type="range" aria-label="亮度" :min="readerBrightness.min" :max="readerBrightness.max" :value="preferences.brightness"
+            :aria-valuetext="String(preferences.brightness)+'%'" @input="updatePreferences({ brightness: ($event.target as HTMLInputElement).valueAsNumber })" />
+          <output>{{ preferences.brightness }}%</output>
         </label>
+        <button class="rd-adjust rd-hand" type="button" role="switch" aria-label="单手模式" :aria-checked="preferences.oneHand" @click="updatePreferences({oneHand:!preferences.oneHand})">
+          <span>单手模式</span><small>工具移至下方</small><i/>
+        </button>
       </div>
     </div>
 
@@ -480,7 +640,7 @@ onBeforeUnmount(() => {
         <ol v-if="milestones.length">
           <li v-for="event in milestones" :key="event.id">
             <small>{{ event.label }}<template v-if="event.corrected"> · 勘误</template></small>
-            <p><template v-for="(part, index) in event.summary" :key="index"><Tooltip v-if="part.entry" :content="entryToTip(part.entry)">{{ part.t }}</Tooltip><template v-else>{{ part.t }}</template></template></p>
+            <p><template v-for="(part, index) in event.summary" :key="index"><Tooltip v-if="part.entry" :content="publicEntryTip(part.entry,state)">{{ part.t }}</Tooltip><template v-else>{{ part.t }}</template></template></p>
             <button v-if="event.chapters" type="button" class="reader-milestone-jump" @click="goToMilestoneChapter(event.chapters.first)">
               {{ chapterRangeLabel(event.chapters) }} <ChevronRight aria-hidden="true" />
             </button>
@@ -490,13 +650,14 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <div v-if="chapter" class="reader-progress" :class="{ 'reader-progress-hidden': immersive }" :aria-hidden="immersive">
-      <template v-if="preferences.oneHand">
-        <button type="button" class="reader-control" aria-label="向上翻页" title="向上翻页" @click="scrollPage(-1)"><ChevronUp aria-hidden="true" /></button>
-        <button type="button" class="reader-control" aria-label="向下翻页" title="向下翻页" @click="scrollPage(1)"><ChevronDown aria-hidden="true" /></button>
-      </template>
-      <progress :value="progress" max="100" aria-label="本章阅读进度" />
-      <span aria-hidden="true">{{ progress }}%</span>
+    <div v-if="chapter && !immersive" v-show="preferences.oneHand || canSeek" class="reader-paging" role="group" :aria-label="preferences.oneHand ? '单手翻页' : '本章位置'">
+      <button v-if="preferences.oneHand" type="button" class="reader-control" aria-label="向上翻页" @click="scrollPage(-1)"><ChevronUp aria-hidden="true"/>上一页</button>
+      <label v-show="canSeek" class="rd-progress">
+        <span v-if="!preferences.oneHand">本章</span>
+        <input ref="seek" type="range" min="0" max="1000" step="1" aria-label="本章阅读进度" @input="seekChapter" />
+        <span ref="seekLabel" aria-hidden="true"></span>
+      </label>
+      <button v-if="preferences.oneHand" type="button" class="reader-control" aria-label="向下翻页" @click="scrollPage(1)">下一页<ChevronDown aria-hidden="true"/></button>
     </div>
     <Teleport v-if="listeningEnabled && ttsReady" to="body">
       <dialog ref="listeningDialog" class="rd-listen-dialog" aria-label="沉浸式听书" @cancel.prevent="listening.close()" @close="listening.afterClose()">
@@ -509,6 +670,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.edition .reader-page .reader-text p.read-question {
+  margin:1.65em 0 .62em;border-inline-start:2px solid var(--chat-focus);padding:2px 0 2px .94em;
+  color:color-mix(in srgb,var(--reader-ink) 74%,var(--reader-paper));font:500 .86em/1.7 var(--sans);
+  white-space:pre-wrap;text-align:start;letter-spacing:normal
+}
+.edition .reader-page .reader-text p.read-question:first-child {margin-top:0}
+.edition .reader-page .reader-text p.read-question+p {margin-top:.55em}
 .rd-listen-dialog{position:fixed;inset:0;width:100vw;height:100vh;width:100dvw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:0;overflow:hidden;box-sizing:border-box;background:#151f23;color:#eef1e9;overscroll-behavior:contain}
 .rd-listen-dialog::backdrop{background:#151f23}
 .rd-listen-entry{margin-left:.35em}
@@ -531,8 +699,8 @@ onBeforeUnmount(() => {
   --reader-control-size: 44px;
   --reader-edge-top: calc(14px + var(--safe-top));
   --reader-top-clearance: calc(var(--reader-edge-top) + var(--reader-control-size) + 6px);
-  --reader-progress-height: 30px;
-  --reader-bottom-clearance: calc(var(--nav-clearance) + var(--reader-progress-height));
+  --reader-paging-height: 0px;
+  --reader-bottom-clearance: calc(var(--nav-clearance) + var(--reader-paging-height));
   position: relative; isolation: isolate; gap: 0; overflow: hidden; padding: 0;
   /* 纸面由主题层铺在 ::before 上（见 paper-ink.css），此处留空以免盖住山水 */
   background: transparent; color: var(--reader-ink); color-scheme: light;
@@ -540,8 +708,8 @@ onBeforeUnmount(() => {
 }
 .reader-one-hand {
   --reader-top-clearance: var(--reader-edge-top);
-  --reader-progress-height: calc(var(--reader-control-size) + 6px);
-  --reader-bottom-clearance: calc(var(--nav-clearance) + var(--reader-progress-height) + var(--reader-control-size) + 6px);
+  --reader-paging-height: calc(var(--reader-control-size) + 6px);
+  --reader-bottom-clearance: calc(var(--nav-clearance) + var(--reader-paging-height) + var(--reader-control-size) + 6px);
 }
 .reader-chrome {
   position: absolute; z-index: 2; inset: 0 0 auto; padding: var(--reader-edge-top) 0 6px;
@@ -551,11 +719,11 @@ onBeforeUnmount(() => {
 }
 .reader-chrome-hidden { opacity: 0; transform: translateY(-12px); visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, .3s; }
 .reader-one-hand .reader-chrome {
-  inset-block: auto calc(var(--nav-clearance) + var(--reader-progress-height));
+  inset-block: auto calc(var(--nav-clearance) + var(--reader-paging-height));
   padding: 6px 0 0; flex-direction: column-reverse;
 }
 .reader-one-hand .reader-chrome-hidden { transform: translateY(12px); }
-.reader-toolbar, .reader-options, .reader-progress {
+.reader-toolbar, .reader-options {
   width: min(100% - 32px, 42rem); margin-inline: auto; display: flex; align-items: center; gap: 8px;
   color: var(--reader-muted); font: 13px ui-sans-serif, system-ui, sans-serif;
 }
@@ -606,16 +774,13 @@ onBeforeUnmount(() => {
 .reader-option-row [aria-pressed="true"] { border-color: var(--reader-accent); font-weight: 600; }
 .reader-brightness { min-height: 44px; flex-wrap: nowrap; }
 .reader-brightness input { flex: 1; min-width: 0; }
-.reader-brightness span, .reader-progress span { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
-.reader-progress {
-  position: absolute; inset: auto 0 var(--nav-clearance); width: 100%;
-  padding-inline: max(16px, calc((100% - 42rem) / 2)); height: var(--reader-progress-height);
-  background: var(--reader-paper); opacity: 1; transform: translateY(0); visibility: visible; pointer-events: auto;
-  transition: opacity .24s ease, transform .3s var(--wease), visibility 0s linear 0s;
+.reader-brightness span { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
+.reader-paging {
+  position:absolute;inset:auto 0 var(--nav-clearance);height:var(--reader-paging-height);
+  background:var(--reader-paper);display:flex;justify-content:center;align-items:center;z-index:2;
 }
-.reader-progress-hidden { opacity: 0; transform: translateY(12px); visibility: hidden; pointer-events: none; transition-delay: 0s, 0s, .3s; }
-.reader-progress::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--nav-clearance); background: inherit; }
-.reader-progress progress { flex: 1; min-width: 0; height: 4px; }
+.reader-paging .reader-control {flex:1;min-width:0;max-width:210px;gap:8px;background:none;color:var(--reader-ink);border:0;font:14px var(--sans)}
+.reader-paging .reader-control svg {width:18px;height:18px}
 .reader-scroll {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none;
   touch-action: pan-y;
@@ -663,7 +828,14 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid color-mix(in srgb, var(--reader-line) 40%, transparent);
 }
 .rd-head-main { min-width: 0; }
-.rd-title { margin: 0; font: 500 22px/1.25 var(--serif, 'Songti SC', SimSun, serif); letter-spacing: .08em; color: var(--reader-ink); }
+.edition .reader-page .reader-toolbar .rd-return-chat {
+  display:inline-flex;align-items:center;justify-content:start;flex:none;gap:3px;width:auto;
+  padding:0 8px 0 4px;font:500 14px/1 var(--sans);white-space:nowrap;border-radius:16px
+}
+@media(max-width:435px) {
+  .edition .reader-toolbar :is([aria-label="上一章"],[aria-label="下一章"]){display:none}
+}
+.rd-head-main .rd-return-chat {padding:0 6px 0 0;gap:2px;white-space:nowrap;color:var(--reader-ink);font-size:14px}
 .rd-sub { margin: 6px 0 0; font: 12px/1.5 var(--sans, ui-sans-serif); letter-spacing: .08em; color: var(--reader-muted); }
 .rd-head-actions { display: flex; gap: 4px; flex: none; }
 .rd-ghost {
@@ -768,24 +940,15 @@ onBeforeUnmount(() => {
   width: 100%; margin: 0; max-height: 60dvh;
   box-shadow: var(--sh-4);
 }
-/* 卷首／卷末 */
-.rd-leaf-head { display: grid; gap: 0; margin-bottom: 1.1em; }
-.rd-leaf-line { display: block; height: 1px; margin-top: 1em; background: color-mix(in srgb, var(--reader-line) 70%, transparent); }
-.rd-leaf-foot { margin-top: 1.6em; }
-.rd-leaf-meta {
-  margin-top: .8em; display: flex; justify-content: space-between; gap: 12px;
-  font: 11px/1.5 var(--sans, ui-sans-serif); letter-spacing: .08em; color: color-mix(in srgb, var(--reader-muted) 80%, transparent);
-}
-.rd-page-no { font: 500 11px/1 var(--num, ui-monospace); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.rd-leaf-head { margin-bottom: 1.1em; }
 
 @media (min-width: 1280px) {
   .reader-page { --reader-edge-top: 0px; --reader-top-clearance: 0px; }
   .rd-head { display:flex; align-items:center; width:min(100%,46rem); margin-inline:auto; padding:12px 0; }
-  .rd-title { font-size:18px; }
   .rd-head .rd-ghost { min-height:44px; border:0; font-size:14px; }
   .rd-switch[aria-expanded=true] { color:var(--reader-accent); }
   .rd-body {
-    position:relative; display:flex; padding-bottom:calc(var(--reader-progress-height) + 10px);
+    position:relative; display:flex; padding-bottom:calc(var(--reader-paging-height) + 10px);
   }
   .rd-index.expanded, .rd-tools.expanded {
     position:absolute; z-index:5; inset-block-start:6px; inset-inline-end:max(12px, calc(50% - 43rem));
@@ -811,10 +974,6 @@ onBeforeUnmount(() => {
   }
   .reader-scroll { padding: 18px 0 28px; }
   .reader-next { margin-top: 20px; width: 100%; }
-  .reader-progress { padding-inline: 32px; background: transparent; height: 22px; }
-  .reader-progress progress { height: 2px; }
-  .reader-progress span { font: 11px/1 var(--num, ui-monospace); letter-spacing: .08em; color: color-mix(in srgb, var(--reader-muted) 72%, transparent); }
-  .reader-progress::after { height: 0; }
   .reader-immersive .rd-head, .reader-immersive .rd-index, .reader-immersive .rd-tools { display: none; }
   .reader-immersive .reader-text { border-color: transparent; background: transparent; }
   .rd-pop { inset-inline: auto 32px; width: min(288px, 26vw); top: calc(76px + var(--safe-top)); }

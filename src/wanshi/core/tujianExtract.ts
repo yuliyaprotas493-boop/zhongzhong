@@ -2,6 +2,7 @@
 // 直接读本轮已解析的结构化数据——[关系]、[背包]、[卷宗] 人物志/物权账/功法账——
 // 把首次出现的名字注册进图鉴。已在册的条目一律不动（不覆盖模型写的介绍和内核）。
 // 无工具兜底模式下也照常跑（提取是代码，不是工具调用）。
+import { isFormLabel } from './storyDetails';
 import type { GameState } from '../types';
 import { ensureTujian, findGrade, upsertEntry, type TujianEntry, type TujianRegistry } from './tujian';
 import { protagonistName } from './imageEligibility';
@@ -23,7 +24,7 @@ function parseChronicleLine(line: string): { name: string; desc: string } | null
   const name = match[1].replace(/（[^）]*）|\([^)]*\)/g, '').trim();
   // REPORT-257：说明超 200 字帽内明说未列字数，不静默截断。
   const desc = cappedExcerpt(match[2].trim(), 200);
-  if (!registerableName(name) || desc.length < 2) return null;
+  if (isFormLabel(name) || !registerableName(name) || desc.length < 2) return null;
   return { name, desc };
 }
 
@@ -40,7 +41,7 @@ function tryRegister(reg: TujianRegistry, entry: TujianEntry): boolean {
 function extractBackpack(reg: TujianRegistry, state: GameState, added: string[]): void {
   for (const item of state.dash?.items ?? []) {
     const name = (item.name || '').trim();
-    if (!registerableName(name) || reg.entries[name]) continue;
+    if (isFormLabel(name) || !registerableName(name) || reg.entries[name]) continue;
     // 只登记模型已标出品级或来源的物（模型自己标重的信号）：没标的留在行囊里，
     // 不自动进图鉴——否则一轮行囊全数进册，一次性、通用、还没定性的东西全成条目
     // （2026-12-01 职场局：工牌/笔记本/手机/体检单/收据五样全进了图鉴）。

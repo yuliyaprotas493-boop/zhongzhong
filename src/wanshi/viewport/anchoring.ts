@@ -1,14 +1,8 @@
 /**
- * 组锚（group anchor）：data-group-id + 组内偏移。
- *
- * 为什么不只用元素锚：窗口化之后同一组可能是两个兄弟节点（user-message + assistant-group），
- * 元素级锚点会随卸载消失；组锚只要组 id 在，就能换段之后重新落回原位。
- *
- * 旧格式（v 缺省）里 id 是「.assistant-group/.user-message 在文档里的序号」，
- * positionStorage 仍可读；新锚点写 v:2 表示 id 是组 id，两者不混。
+ * A bookmark has two representations: a live glyph for layout changes and
+ * a small numeric address for reload. Neither can mutate the scrollport.
+ * Old saves that only contain a group and a pixel offset still open.
  */
-
-// 仅附着于本次阅读：Symbol 不进入 JSON，旧锚、换段卸载仍按组降级。
 const linePin = Symbol('reading-line');
 
 // A single text node and offset for a live reflow only. Never copy the
@@ -48,7 +42,16 @@ function pinGlyph(para: HTMLElement, view: DOMRect, group: HTMLElement) {
   }
 }
 
+interface LineAddress {
+  paragraph: number;
+  length: number;
+  offset: number;
+  character?: number;
+  y?: number;
+}
+
 export interface ScrollAnchor {
+  line?: LineAddress;
   [linePin]?: { node: HTMLElement; offset: number; glyph?: GlyphPin };
   /** 组 id（新格式）或消息序号（旧格式）。 */
   id: string;
@@ -64,24 +67,18 @@ export interface ScrollAnchor {
   v?: number;
 }
 
-export const ANCHOR_FORMAT = 3;
+export const ANCHOR_FORMAT = 4;
 
 /** 组都在 feed-inner 的直接子级；不可在新增每个流式片段时遍历整本书的正文后代。 */
-export function mountedGroups(inner: HTMLElement) {
-  return Array.from(inner.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el.hasAttribute('data-group-id'));
-}
-
-/** 同轮上方组件增高与下方内容收缩可能互相抵消。只额外观察阅读块前相邻的组件。 */
-export function readingBoundary(anchor: ScrollAnchor | null) {
-  const prev = anchor?.[linePin]?.node.closest('[data-block-id]')?.previousElementSibling;
-  return prev instanceof HTMLElement && prev.classList.contains('story-composition') ? prev : null;
+function mountedGroups(inner: HTMLElement) {
+  return Array.from(inner.children).filter((el): el is HTMLElement => el.hasAttribute('data-group-id'));
 }
 
 /** 组节点（组内第一个带 data-group-id 的兄弟节点）。 */
-export function groupElement(feed: HTMLElement, id: string): HTMLElement | null {
+function groupElement(feed: HTMLElement, id: string): HTMLElement | null {
   if (!id) return null;
   const inner = feed.querySelector<HTMLElement>('.feed-inner') ?? feed;
-  for (const el of inner.children) if (el instanceof HTMLElement && el.dataset.groupId === id) return el;
+  for (const el of inner.children) if (el.getAttribute('data-group-id') === id) return el as HTMLElement;
   return null;
 }
 
@@ -93,7 +90,7 @@ export function findAnchorElement(feed: HTMLElement): HTMLElement | null {
   const rect = feed.getBoundingClientRect();
   const x = Math.min(rect.right - 1, Math.max(rect.left + 1, rect.left + rect.width / 2));
   const y = Math.min(rect.bottom - 1, rect.top + 1);
-  const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-group-id]');
+  const hit = feed.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>('[data-group-id]');
   if (hit && feed.contains(hit)) return hit;
   // 已挂载节点按文档序即视觉序，二分找第一个「底边越过视口顶」的节点。
   // 空回复在排版中不占位，rect.bottom 却是 0，混入二分会打破位置有序性。
@@ -106,119 +103,98 @@ export function findAnchorElement(feed: HTMLElement): HTMLElement | null {
 }
 
 /** 仅在捕获时探测有限个点，避免顶部留白、遮罩和段间距。更新期直接读命中元素。 */
-function readingLine(group: HTMLElement, view: DOMRect, precise: boolean) {
+function readingLine(group: HTMLElement, view: DOMRect) {
   if (!group.classList.contains('assistant-group')) return;
   const x = view.left + view.width / 2;
   for (const y of [12, 44, 76, 108]) {
-    const node = document.elementFromPoint(x, view.top + y)?.closest<HTMLElement>('.prose-para, .report-line, .story-composition');
+    const node = group.ownerDocument.elementFromPoint(x, view.top + y)?.closest<HTMLElement>('.prose-para, .report-line, .story-composition');
     if (!node || !group.contains(node)) continue;
     // 正在阅读长段时先找第一行完整字，下一整段只是找不到原字的降级。
-    const word = precise ? pinGlyph(node, view, group) : undefined;
+    const word = pinGlyph(node, view, group);
     if (word) return word;
     const next = node.nextElementSibling;
     let target = node, offset = node.getBoundingClientRect().top - view.top;
-    if (offset < 8 && next instanceof HTMLElement && next.matches('.prose-para, .report-line')) {
+    if (offset < 8 && next?.matches('.prose-para, .report-line')) {
       const top = next.getBoundingClientRect().top - view.top;
-      if (top < view.height / 2) { target = next; offset = top; }
+      if (top < view.height / 2) { target = next as HTMLElement; offset = top; }
     }
     return { node: target, offset };
   }
 }
 
-/** 捕获组锚：组 id + 组内偏移 + 视口偏移。 */
-export function captureAnchor(feed: HTMLElement, precise = false, controlPanel?: HTMLElement): ScrollAnchor | null {
-  const panel = controlPanel?.classList.contains('story-composition') && feed.contains(controlPanel) ? controlPanel : undefined;
-  const panelGroup = panel?.closest<HTMLElement>('[data-group-id]');
-  const el = panelGroup ?? findAnchorElement(feed);
-  if (!el) return null;
-  const id = el.dataset.groupId;
-  if (!id) return null;
+// Only the active paragraph is scanned, at rest, not for every frame.
+// The inline markup may change between runs (e.g. new character links).
+type ReadingLine = NonNullable<ScrollAnchor[typeof linePin]>;
+function addressOf(group: HTMLElement, pin: ReadingLine | undefined): LineAddress | undefined {
+  if (!pin?.node.matches('.prose-para')) return;
+  const paragraph = Array.from(group.querySelectorAll('.prose-para')).indexOf(pin.node);
+  if (paragraph < 0) return;
+  const address: LineAddress = { paragraph, length: pin.node.textContent?.length ?? 0, offset: pin.offset };
+  if (pin.glyph) {
+    const walker = pin.node.ownerDocument.createTreeWalker(pin.node, pin.node.ownerDocument.defaultView!.NodeFilter.SHOW_TEXT);
+    let start = 0;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n === pin.glyph.text) return { ...address, character:start + pin.glyph.offset, y:pin.glyph.y };
+      start += (n as Text).length;
+    }
+  }
+  return address;
+}
+
+function resolveLine(group: HTMLElement, address: LineAddress | undefined): ReadingLine | undefined {
+  if (!address || !Number.isSafeInteger(address.paragraph) || address.paragraph < 0 ||
+      !Number.isFinite(address.offset)) return;
+  const node = group.querySelectorAll<HTMLElement>('.prose-para')[address.paragraph];
+  if (!node || node.textContent?.length !== address.length) return;
+  const pin: ReadingLine = { node, offset:address.offset };
+  const { character, y } = address;
+  if (character === undefined || y === undefined || !Number.isSafeInteger(character) ||
+      character < 0 || character >= address.length || !Number.isFinite(y)) return pin;
+  const walker = node.ownerDocument.createTreeWalker(node, node.ownerDocument.defaultView!.NodeFilter.SHOW_TEXT);
+  let offset = character;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const text = n as Text;
+    if (offset < text.length) return { ...pin, glyph:{ text, offset, y } };
+    offset -= text.length;
+  }
+  return pin;
+}
+
+export function captureAnchor(feed: HTMLElement): ScrollAnchor | null {
+  const el = findAnchorElement(feed);
+  const id = el?.dataset.groupId;
+  if (!el || !id) return null;
   const feedRect = feed.getBoundingClientRect();
   const elRect = el.getBoundingClientRect();
   const groupEl = groupElement(feed, id) ?? el;
   const groupOffset = elRect.top - groupEl.getBoundingClientRect().top;
   const viewportOffset = elRect.top - feedRect.top;
   const gi = Number(el.dataset.groupIndex);
+  const line = readingLine(el, feedRect);
   return {
-    [linePin]: panel && panelGroup ? { node:panel, offset:panel.getBoundingClientRect().top-feedRect.top }
-      : readingLine(el, feedRect, precise),
+    [linePin]: line,
+    line: addressOf(el, line),
     id, absoluteTop: feed.scrollTop + viewportOffset, viewportOffset, groupOffset,
     groupIndex: Number.isInteger(gi) && gi >= 0 ? gi : undefined, v: ANCHOR_FORMAT,
   };
 }
 
-/** A pending width change must not promote an unmounted paragraph to a
- * navigation target. The regular group fallback is reserved for other restores. */
-export function hasLiveGlyph(feed: HTMLElement, anchor: ScrollAnchor): boolean {
-  const line = anchor[linePin];
-  return !!line?.glyph && feed.contains(line.node) && line.node.contains(line.glyph.text)
-    && line.node.closest<HTMLElement>('[data-group-id]')?.dataset.groupId === anchor.id;
-}
-
-// Reflow and native inertia can be delivered in the same frame. Keep the
-// observed displacement; restore only the component due to the line wrapping.
-// A jump or a detached group is not a continuation of the current reading.
-export function rebaseWidthAnchor(feed: HTMLElement, anchor: ScrollAnchor): boolean {
-  const pin = anchor[linePin];
-  if (!pin?.glyph || !hasLiveGlyph(feed, anchor)) return false;
-  const movement = feed.scrollTop - anchorExpectedTop(anchor);
-  if (Math.abs(movement) > Math.min(feed.clientHeight / 2, 128)) return false;
-  pin.glyph.y -= movement;
-  pin.offset -= movement;
-  anchor.viewportOffset -= movement;
-  return true;
-}
-
-/**
- * 按组锚恢复滚动位置。
- * 换段之后组节点的高度/位置变了，用「组节点当前位置 + 组内偏移」反推目标 scrollTop，
- * 顺带把锚点上方的高度变化一并补回来（补偿量即上方高度差）。
- * @returns 是否真的恢复了（组没挂载时返回 false，调用方需降级）。
- */
-export function restoreAnchor(feed: HTMLElement, anchor: ScrollAnchor | null, smooth = false): boolean {
-  if (!anchor) return false;
+// Restoring a mark is a measurement. Only useStoryViewport may apply it.
+export function measureAnchor(feed: HTMLElement, anchor: ScrollAnchor | null) {
+  if (!anchor) return;
   const groupEl = groupElement(feed, anchor.id);
-  if (!groupEl) return false;
+  if (!groupEl) return;
   const feedRect = feed.getBoundingClientRect();
   const groupOffset = anchor.groupOffset ?? 0;
   const current = groupEl.getBoundingClientRect().top - feedRect.top + groupOffset;
-  const pin = anchor[linePin];
-  const live = pin && feed.contains(pin.node) && pin.node.closest<HTMLElement>('[data-group-id]')?.dataset.groupId === anchor.id;
-  const glyphY = live && pin.glyph ? glyphTop(pin.glyph,pin.node) : undefined;
-  const delta = !live ? current - anchor.viewportOffset :
+  const cached = anchor[linePin];
+  const pin = cached && feed.contains(cached.node) &&
+    cached.node.closest<HTMLElement>('[data-group-id]')?.dataset.groupId === anchor.id &&
+    (!cached.glyph || cached.node.contains(cached.glyph.text))
+    ? cached : resolveLine(groupEl, anchor.line);
+  const glyphY = pin?.glyph ? glyphTop(pin.glyph,pin.node) : undefined;
+  const delta = !pin ? current - anchor.viewportOffset :
     glyphY !== undefined && pin.glyph ? glyphY - feedRect.top - pin.glyph.y :
       pin.node.getBoundingClientRect().top - feedRect.top - pin.offset;
-  const start = feed.scrollTop;
-  const target = start + delta;
-  // D1：目标与当前位置一致就不写——同值写 scrollTop 也会取消浏览器正在跑的
-  // 平滑滚动动画（程序 scrollTo smooth / 键盘翻页起步帧），且是无谓的布局写。
-  if (Math.abs(delta) <= 0.5) return true;
-  const previous = feed.style.scrollBehavior;
-  if (!smooth) feed.style.scrollBehavior = 'auto';
-  feed.scrollTop = Math.max(0, target);
-  if (!smooth) feed.style.scrollBehavior = previous;
-  if (live) {
-    // 重基准：自写补偿不是用户滚动。持久化仍为原有组坐标；亚像素残差由原行锚吸收。
-    anchor.absoluteTop = start + current;
-    anchor.viewportOffset = anchor.absoluteTop - feed.scrollTop;
-  }
-  return true;
-}
-
-export function isSameAnchor(a: ScrollAnchor | null, b: ScrollAnchor | null) { return !!a && !!b && a.id === b.id; }
-
-/** 锚点捕获时 feed 的 scrollTop（锚点内容坐标 - 视口偏移）。 */
-export function anchorExpectedTop(anchor: ScrollAnchor): number {
-  return anchor.absoluteTop - anchor.viewportOffset;
-}
-
-/**
- * 锚点是否已过期：当前位置已离开锚点预期位置超容差，说明捕获之后用户又
- * 滚动过（典型：桌面滚轮平滑滚动尾段 scroll 事件被判自写、锚点停在中途）。
- * 过期锚点绝不能拿来恢复——那会把视图拉回捕获时的旧位置（真机：等回复时
- * 滚轮上翻 540px 被拉回底部）；必须按当前位置重捕获。尺寸补偿只在位置仍
- * 停在锚点附近时才成立。
- */
-export function isAnchorStale(scrollTop: number, anchor: ScrollAnchor | null, tolerance = 2): boolean {
-  return !!anchor && Math.abs(scrollTop - anchorExpectedTop(anchor)) > tolerance;
+  return { target: feed.scrollTop + delta, live: !!pin, delta };
 }

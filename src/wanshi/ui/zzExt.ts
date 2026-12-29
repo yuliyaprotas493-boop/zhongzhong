@@ -13,11 +13,11 @@ function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function lsSet(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}
 function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
 function jparse(s){try{return JSON.parse(s)}catch(e){return null}}
-/* 主题变量写在 .game-shell / .settings-view 上（不在 html），挂到 body 的面板/提示要从那里抄一份，才能跟随 night、liquid 等主题 */
+/* 主题变量写在 .book-frame / .settings-view 上（不在 html），挂到 body 的面板/提示要从那里抄一份，才能跟随 night、liquid 等主题 */
 var THEME_VARS=['--paper-rgb','--surface-rgb','--ink-rgb','--muted-rgb','--line-rgb','--accent-rgb','--red-rgb','--shade-rgb','--paper','--surface','--ink','--muted','--line','--accent','--red','--glass-panel-fill','--glass-panel-blur','--glass-panel-border','--glass-panel-shadow'];
 function syncTheme(target){
   if(!target)return;
-  var src=(sheetFromSettings&&D.querySelector('.settings-view'))||D.querySelector('.game-shell')||D.querySelector('.app')||H;
+  var src=(sheetFromSettings&&D.querySelector('.settings-view'))||D.querySelector('.book-frame')||D.querySelector('.app')||H;
   var cs=getComputedStyle(src);
   THEME_VARS.forEach(function(v){var x=cs.getPropertyValue(v);if(x&&x.trim())target.style.setProperty(v,x.trim());else target.style.removeProperty(v)});
 }

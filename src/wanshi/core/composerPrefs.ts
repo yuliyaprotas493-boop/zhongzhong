@@ -1,25 +1,16 @@
 // 输入框偏好设置：Enter 行为
 import { store } from './storage';
 
-const ENTER_PREF_KEY = 'wanshi.composer.enter-pref.v1';
+import { ENTER_PREF_KEY, initialEnterPreference, type EnterBehavior } from '../shell/useImeComposer'
+export type { EnterBehavior }
 
-export type EnterBehavior = 'send' | 'newline';
-
-/** 读取 Enter 行为偏好（默认 'send'） */
+/** 两个输入框共用：用户的选择优先；触屏键盘默认换行，以免选词时误发。 */
 export function readEnterPreference(): EnterBehavior {
-  try {
-    const value = store.get(ENTER_PREF_KEY);
-    return value === 'newline' ? 'newline' : 'send';
-  } catch {
-    return 'send';
-  }
+  return initialEnterPreference(store.get)
 }
 
 /** 保存 Enter 行为偏好 */
-export function saveEnterPreference(behavior: EnterBehavior): void {
-  try {
-    store.set(ENTER_PREF_KEY, behavior);
-  } catch {
-    // 静默失败
-  }
+export function saveEnterPreference(behavior: EnterBehavior): boolean {
+  try { return store.set(ENTER_PREF_KEY, behavior) }
+  catch { return false }
 }

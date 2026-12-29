@@ -1,4 +1,5 @@
 import { hasModelProfile, prepareModel } from './wanshi/core/modelPort'
+import { bookTicket } from './wanshi/core/bookTicket'
 import {KEY} from './wanshi/text/storageKeys'
 import './wanshi/ui/theme/tokens.css'
 import './entry.css'
@@ -12,7 +13,7 @@ import {
   parseAutoReloadState, type BootStage,
 } from './bootResilience'
 declare const __EGI_RUST_ENABLED__: boolean
-export type Launch = {action:'browse'|'model'|'saves'|'settings';query?:string;id?:string}
+export type Launch = {action:'draft'|'chat'|'browse'|'model'|'saves'|'settings';draft?:string;query?:string;id?:string;pickOnly?:boolean;mode?:import('./wanshi/text/mechanisms').MechanismId}
 
 // 与 index.html 内联看门狗的共享状态：阶段/心跳/备注/失败文件。
 type BootWindow = Window & {
@@ -78,7 +79,8 @@ function takePendingLaunch(): Launch | undefined {
     const raw = sessionStorage.getItem(PENDING_LAUNCH_KEY)
     sessionStorage.removeItem(PENDING_LAUNCH_KEY)
     const parsed = raw ? JSON.parse(raw) : undefined
-    if (parsed && ['browse', 'model', 'saves', 'settings'].includes(parsed.action)) return parsed as Launch
+    if (parsed && ['draft', 'chat', 'browse', 'model', 'saves', 'settings'].includes(parsed.action)
+        && (parsed.draft === undefined || typeof parsed.draft === 'string')) return parsed as Launch
   } catch { /* 坏记录忽略 */ }
   return undefined
 }
@@ -159,7 +161,7 @@ function bootApp() {
   void startAppearance()
   const pendingLaunch = takePendingLaunch()
   // 有同步存档键必走 restore：立刻并行下载 runtime，不等存档探测/雾面样式串行门。
-  if (hasSyncSaveKeys()) {
+  if (hasSyncSaveKeys() || bookTicket(location)) {
     void enter(pendingLaunch).catch(error => retry('runtime', error))
     return
   }

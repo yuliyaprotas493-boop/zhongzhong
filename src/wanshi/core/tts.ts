@@ -193,11 +193,11 @@ export function speakTts(id: string, text: string, opts: TtsPlaybackOptions = {}
   stopTts();
   const provider = getExternalProviders().tts;
   setPlayback({ id, provider: provider === 'browser' || provider === 'deepseek' ? provider : null, phase: 'loading' });
-  if (provider === 'none') { finishTts('朗读未开启：请先在设置 → 外部能力 → 朗读中选择引擎。', 'settings'); return; }
+  if (provider === 'none') { finishTts('朗读未开启：请先在设置 → 朗读中选择引擎。', 'settings'); return; }
   if (provider === 'own') { finishTts('自研朗读引擎未接入，已降级为只看文字。'); return; }
   if (!text.trim()) { finishTts('本段没有可朗读的正文。'); return; }
   if (provider === 'browser') { speakBrowser(id, text, opts); return; }
-  if (!ttsKey.value.trim()) { const pending = ttsPlayback.value; ttsPlayback.value = { ...pending, phase: 'error', error: '朗读未配置。' }; ttsNotify('请先在设置 → 外部能力 → 朗读中填写 DeepSeek API Key。', 'settings'); return; }
+  if (!ttsKey.value.trim()) { const pending = ttsPlayback.value; ttsPlayback.value = { ...pending, phase: 'error', error: '朗读未配置。' }; ttsNotify('请先在设置 → 朗读中填写 DeepSeek API Key。', 'settings'); return; }
   const body = ttsRequestBody(text, ttsVoice.value);
   if (!body) { finishTts('这段正文太长，超过朗读单次上限。'); return; }
   try {

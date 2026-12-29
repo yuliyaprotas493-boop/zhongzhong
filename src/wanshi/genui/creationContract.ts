@@ -1,5 +1,5 @@
-// 创角 P0：唯一业务字段集合来自当前题材，不来自模型 state 或全局字段注册表。
-// 本模块不渲染、不写盘、不调用模型；只检查已通过 GenUI 通用校验的结构。
+// 模型自拟字段只从可操作的绑定控件收集；题材字段用于参考及旧手填入口。
+// 不渲染、不写盘、不调用模型；补齐确认控件不授予提交权限。
 import { findGenreMeta } from '../text/genreMeta';
 import { getIdentityPool } from '../text/identityPools';
 import { ruleForField } from './creationRegistry';
@@ -10,6 +10,7 @@ import { COMPOSITION_LIMITS, STATE_KEY_PATTERN } from './schema/composition';
 import type { CreationPlan } from './creationPlan';
 import { repairFenceJson, completeFenceJson } from './fenceRepair';
 import { isCompositionFenceTag, looksLikeEnvelopeBody, scanFences } from './fenceAlias';
+import { prunedOf } from './pruneComposition';
 
 export const CREATION_INTENT = '落笔定命';
 export const CUSTOM_SPIRIT = '灵根自定义';
@@ -41,9 +42,7 @@ export function creationValueError(field: string, value: string): string | undef
   if ((field === '年龄' || field === '年岁') && (normalizeCreationAge(value) === undefined || Number(normalizeCreationAge(value)) < 1 || Number(normalizeCreationAge(value)) > 200)) return `「${field}」须填写 1 至 200 的整数`;
   return undefined;
 }
-/** 通用创角骨架：所有世界共用，世界字段只往后加。模型漏给时 inspectCreation
- * 判缺失，宿主恢复表单补齐（enrichCreationPlan 投影保留模型已给的选项，
- * 只补缺的，不覆盖）；骨架字段自由填写、可留空，强制的是「有输入能力」。 */
+/** 仅供题材键参考及手动恢复。模型信封不必包含这些键。 */
 export const CREATION_SKELETON = ['姓名', '性别', '年龄'] as const;
 export function creationFields(genreId: string | undefined): string[] {
   const genre = findGenreMeta(genreId);
@@ -81,7 +80,8 @@ const validCreationKey = (key: string) => key.length <= 40 && new RegExp(STATE_K
 const allowedCreationKey = (key: string, genre: string) => validCreationKey(key) && key !== getIdentityPool(genre)?.field;
 function legalOption(field: string, value: string, genre: string): boolean {
   if (creationValueError(field, value)) return false;
-  const allowed = categoriesForGenre(genre)[field];
+  const categories = categoriesForGenre(genre);
+  const allowed = own(categories, field) ? categories[field] : undefined;
   return !allowed || (field === '灵根' ? isSpiritRootOption(value) && (!/(?:自定义|自设|其他)/u.test(value) || isCustomSpirit(value)) : allowed.includes(value));
 }
 export function inspectCreation(spec: CompositionSpec, genre: string): CreationCoverage {
@@ -101,7 +101,12 @@ export function inspectCreation(spec: CompositionSpec, genre: string): CreationC
     const p = node.props ?? {}, b = node.bind ?? {};
     const nodeState = (node as CompositionNode & { state?: unknown }).state;
     if (nodeState !== undefined) errors.push('创角字段不能使用独立房间状态');
-    const visible = reachable && p.disabled !== true && !own(b, 'disabled') && nodeState === undefined;
+    // A conditional subtree can vanish before confirmation. The same
+    // predicate gates both the recovery UI and the final field snapshot:
+    // no invisible answers and no panel with an unreachable submit.
+    // Conditional explanatory text remains valid; only controls depend on it.
+    const visible = reachable && node.when === undefined && node.repeat === undefined &&
+      p.disabled !== true && !own(b, 'disabled') && nodeState === undefined;
     if (interactive.has(node.type)) {
       const key = typeof p.name === 'string' ? p.name : '';
       const valueBinding = b.value;
@@ -131,7 +136,10 @@ export function inspectCreation(spec: CompositionSpec, genre: string): CreationC
     }
     if (node.type === 'Button') {
       const action = p.action as { type?: unknown; value?: unknown } | undefined;
-      if (visible && action?.type === 'submitIntent' && action.value === CREATION_INTENT) submits++;
+      // Generic life actions may set state before dispatch. In creation,
+      // confirmation must take the player's snapshot without mutating it.
+      if (visible && !own(b, 'action') && action?.type === 'submitIntent' && action.value === CREATION_INTENT &&
+          own(action, 'type') && own(action, 'value') && !own(action, 'set') && Object.keys(action).length === 2) submits++;
       else errors.push('创角按钮未获授权或不可达');
     }
     for (const child of node.children ?? []) visit(child, visible && safeParents.has(node.type), depth + 1);
@@ -140,6 +148,38 @@ export function inspectCreation(spec: CompositionSpec, genre: string): CreationC
   const missing: string[] = [];
   if (submits !== 1) errors.push('创角须有且仅有一个有效提交按钮');
   return { complete: found.size > 0 && !errors.length, missing, errors, controls: found };
+}
+
+/** Only for a completed live creation envelope before host validation.
+ * An unambiguous set of blank bound controls is useful even if the model
+ * forgot the submit button. Never turn a broken or gated action into a grant.
+ * Keep the original envelope intact for replay, revalidation and diagnosis. */
+export function completeCreationSubmit(spec: CompositionSpec, genre: string): CompositionSpec {
+  const initial = spec.state;
+  if (!initial || !Object.keys(initial).length || !findGenreMeta(genre) || prunedOf(spec).length) return spec;
+  function plain(node: CompositionNode, depth: number): boolean {
+    if (!node || depth > COMPOSITION_LIMITS.maxDepth || node.type === 'Button' || node.when !== undefined ||
+        node.repeat !== undefined || node.derived !== undefined || own(node, 'state') ||
+        node.props?.action !== undefined || node.props?.disabled === true || node.bind?.disabled !== undefined ||
+        node.type === 'Disclosure' || node.type === 'Collapse') return false;
+    return !node.children || (Array.isArray(node.children) && node.children.every(child => plain(child, depth + 1)));
+  }
+  if (!plain(spec.root, 1)) return spec;
+  const confirm: CompositionNode = { type: 'Button', props: {
+    label: '确认人物，进入故事', action: { type: 'submitIntent', value: CREATION_INTENT },
+  } };
+  const root: CompositionNode = spec.root.type === 'Column'
+    ? { ...spec.root, children: [...(spec.root.children ?? []), confirm] }
+    : { type: 'Column', children: [spec.root, confirm] };
+  const candidate = { ...spec, root };
+  const checked = inspectCreation(candidate, genre);
+  if (!checked.complete || checked.controls.size !== Object.keys(initial).length) return spec;
+  for (const [name, control] of checked.controls) {
+    const value = initial[name];
+    if (control.kind === 'sliderpick' ? value !== control.min
+      : control.kind === 'mchoice' ? !Array.isArray(value) || value.length !== 0 : value !== '') return spec;
+  }
+  return candidate;
 }
 
 /** 恢复表单保留已校验的模型选项；不从 Markdown 猜测选项，不复制未经校验的默认值。 */
@@ -241,13 +281,15 @@ export function validateCreationFieldValues(genre: string, values: Readonly<Reco
   const errors: string[] = [], answers: Record<string, string> = Object.create(null);
   for (const [key, value] of Object.entries(values)) {
     if (!allowedCreationKey(key, genre)) { errors.push(`字段名无效：${key}`); continue; }
-    if (typeof value !== 'string' || value.length > 200) { errors.push(`字段值无效：${key}`); continue; }
+    if (typeof value !== 'string') { errors.push(`字段值无效：${key}`); continue; }
+    if (value.length > 200) { errors.push(`「${key}」最多 200 字，请删减 ${value.length - 200} 字后再确认`); continue; }
     const trimmed = value.trim();
     if (!trimmed || isPlaceholderValue(trimmed)) continue;
     const error = creationValueError(key, trimmed);
     if (error) { errors.push(error); continue; }
     if (key === '灵根' && genre === 'xianxia' && !context?.customFields?.includes(key) && (/(?:自定义|自设|其他)/u.test(trimmed) || !isSpiritRootOption(trimmed))) { errors.push('「灵根」不符合合法分类，请选择合法灵根'); continue; }
-    if (context?.options?.[key]?.length && !context.options[key].includes(trimmed) && !context.customFields?.includes(key)) { errors.push(`「${key}」不在本局选项中`); continue; }
+    const options = context?.options && own(context.options, key) ? context.options[key] : undefined;
+    if (options?.length && !options.includes(trimmed) && !context?.customFields?.includes(key)) { errors.push(`「${key}」不在本局选项中`); continue; }
     answers[key] = trimmed;
   }
   const delegated = Object.values(values).some(value => typeof value === 'string' && isPlaceholderValue(value));

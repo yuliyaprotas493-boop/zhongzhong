@@ -1,23 +1,23 @@
 <script setup lang="ts">
-// 【存档页 P07-B03/B04】独立存档管理页：真实统计 / 卡片列表（B04 信息完善）/ 新建（防重）/ 载入 / 基础管理。
-// 卡片信息经 core/saveCard.ts 防御式派生：角色名号 = character.道号/姓名（A02 固定键，A03 [角色] 块写入）；
-// 境界 = cultivation.realm/realmTier（A03 [境] 块写入）；境界章上色复用 A 队列 resolveGrade（Tooltip.vue）；
-// 修行时长无可靠来源（gameTime 扩展位未启用），以正文派生章数作进度摘要，不伪造时长。
-// 分工：B05 接管确认弹层与 streaming 操作矩阵，B06 统一导入导出入口。
-// 样式：复用全局 CSS 变量与既有类，新增样式 scoped（不触碰 A 队列领地 styles.css）。
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+// The inline picker and the management sheet share the same switching and
+// save-safety path. Only explicit management opens recovery and statistics.
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { draftKeyForSlot, readDraft } from '../../core/composerDraft';
 import { activeSlot, captureTurnHead, flushSaves, getSaveWriteBlockReason, getSaves, replaceWorldConfirmed, purgeSlotColdSegments, saveState, type SaveSlot } from '../../core/storage';
 import { commitPendingImport, createSlotSafe, downloadSlotExport, importBlockReason, preflightImportFile, removeSlotSafe, renameSlotSafe, restoreArchiveBackup, switchSlotSafe, type ImportSettingsChoice, type ImportWorldsChoice, type PendingImport } from '../../core/saveIo';
-import { readSlotMeta, type SaveCardMeta } from '../../core/saveCard';
+import { Check, Ellipsis, Plus, ArrowDownToLine } from '../icons';
+import Binding from '../edition/Binding.vue';
+import { readSlotMeta, saveChoices } from '../../core/saveCard';
 import { playSound } from '../../core/sound';
-import { resolveGrade } from '../Tooltip.vue';
-import { STAT_META } from '../../text/statsMeta';
 import ConfirmDialog from '../ConfirmDialog.vue';
 import { newGameState, type GameState } from '../../types';
 
 const props = defineProps<{ streaming: boolean; state: GameState; embedded?: boolean }>();
 const emit = defineEmits<{
   (e: 'back'): void;
+  (e: 'manage'): void;
+  (e: 'clear'): void;
+  (e: 'choose', id:string|null): void;
   (e: 'load', enterGame: boolean): void;
   (e: 'notice', text: string): void;
 }>();
@@ -38,7 +38,7 @@ const verifiedBackups = ref<Array<{ slotId: string; name: string; createdAt: str
 const restoringBackupId = ref<string | null>(null);
 // 打开存档页先清存量孤儿（目录不可信时拒绝清扫），再对账恢复材料：
 // 已提交草稿清理、未提交只明示不自动重放、迁移备份逐份验指纹可恢复为新槽。
-void (async () => {
+if (!props.embedded) void (async () => {
   try {
     const tx = await import('../../core/transaction/index');
     const sweep = await tx.sweepOrphanSlotRecords();
@@ -87,64 +87,56 @@ async function restoreBackup(backup: { slotId: string; name: string }) {
 }
 const deleting = ref(false);
 
-/* —— 顶部真实统计（本地派生，不造数据） ——
-   响应性说明：storage 层对模块单例是原始对象直改（绕过 reactive 代理），派生 computed 不会自动重算，
-   故以 listVersion 手动失效——页面自身每个操作后 bump，App 层换档（导入/开局/清空）经 props.state 引用变化 bump。 —— */
+// Storage commits mutate the singleton without going through the Vue proxy.
 const listVersion = ref(0);
 function bump() { listVersion.value++; }
-watch(() => props.state, () => { listVersion.value++; });
-
-const slotCount = computed(() => { listVersion.value; return saves.slots.length; });
-const progressCount = computed(() => { listVersion.value; return saves.slots.filter(s => s.state && s.state.messages.length).length; });
-const activeName = computed(() => { listVersion.value; return activeSlot()?.name || '—'; });
-
-/* —— 卡片元数据（B04）：防御式派生，缺失字段 null → 界面「未记录」 —— */
-const metas = computed(() => {
-  listVersion.value;
-  return saves.slots.map(s => readSlotMeta(s, saves.activeId));
+watch(() => props.state, bump);
+function refreshDraftLabel(event:StorageEvent) {
+  if (!event.key || event.key.startsWith(draftKeyForSlot(''))) bump();
+}
+window.addEventListener('storage', refreshDraftLabel);
+onBeforeUnmount(() => window.removeEventListener('storage', refreshDraftLabel));
+const managingId = ref<string|null>(null);
+const choices = computed(() => {
+  void listVersion.value;
+  const rows = saveChoices(saves.slots,saves.activeId,id => !!readDraft(id).trim())
+  return props.embedded ? rows.filter(row=>!row.active) : rows
 });
-
 const filterText = ref('')
 const visibleSaves = computed(() => {
   const term = filterText.value.trim().toLowerCase()
-  return !term ? metas.value : metas.value.filter(m =>
-    [m.name,m.daoName,m.charName,m.genreLabel,m.realm].join(' ').toLowerCase().includes(term))
+  return !term ? choices.value : choices.value.filter(m =>
+    [m.title,m.slot.name,m.character,m.genre].join(' ').toLowerCase().includes(term))
 })
+function loadLabel(m:(typeof choices.value)[number]) {
+  return (m.active ? '返回主对话 · ' : '切换存档 · ')+m.title+(m.detail?' · '+m.detail:'')
+}
 function fmtTime(iso: string) {
-  try { const d = new Date(iso); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } catch { return ''; }
+  try { const d = new Date(iso); if (!Number.isFinite(d.getTime())) return '时间未记录'; return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } catch { return ''; }
 }
-function idLabel(m: SaveCardMeta) { return m.daoName ? '道号' : m.charName ? '姓名' : '名号'; }
-function idValue(m: SaveCardMeta) { return m.daoName ?? m.charName ?? ''; }
-function hasId(m: SaveCardMeta) { return !!(m.daoName || m.charName); }
-function realmFull(m: SaveCardMeta) { return m.realm ? m.realm + (m.realmTier ? '·' + m.realmTier : '') : ''; }
-function realmKnown(m: SaveCardMeta) { return !!resolveGrade(realmFull(m)); }
-function realmColor(m: SaveCardMeta) { return (resolveGrade(realmFull(m)) as { color?: string } | null)?.color || ''; }
-function statChips(m: SaveCardMeta) {
-  if (!m.statsSnapshot) return [];
-  return Object.entries(STAT_META)
-    .filter(([k]) => typeof m.statsSnapshot?.[k] === 'number')
-    .map(([k, [label, color]]) => ({ key: k, label: label.charAt(0), full: label, color, value: m.statsSnapshot![k] }));
-}
-
 /* —— 载入 / 继续：切换前先 flush 当前进度（数据安全），切换失败保留原状；随后走 App 统一载入流程 —— */
 const loadingSlotId = ref<string | null>(null);
 async function load(slot: SaveSlot) {
-  if (loadingSlotId.value || deleting.value || importing.value || pendingImport.value || props.streaming) { emit('notice', '当前操作尚未结束，暂不能切换存档'); return; }
-  if (slot.id === saves.activeId) return;
+  if (loadingSlotId.value || creating.value || deleting.value || importing.value || pendingImport.value || props.streaming) { emit('notice', '当前操作尚未结束，暂不能切换存档'); return; }
   loadingSlotId.value = slot.id;
   try {
+  if (slot.id === saves.activeId) {
+    if (!(await flushCurrentProgress())) { reportFailure('当前进度还没保存，暂不能重新载入。'); return; }
+    emit('load', true);
+    return;
+  }
   const sw = await switchSlotSafe(props.state, slot);
   bump();
   if (!sw.ok) { reportFailure(sw.error || '切换失败，停留在原存档'); return; }
   emit('load', true);
-  emit('notice', `已切换到「${slot.name}」`);
+  emit('notice', `已切换到「${choices.value.find(row=>row.active)?.title || slot.name}」`);
   } finally { loadingSlotId.value = null; }
 }
 
 /* —— 新建存档槽：防重复点击 + 持久化检查（失败回滚）；建槽即切当前槽（既有接口语义），随后载入空档回山门开局。
    流式生成中禁止新建（新建会切换 activeId，B01-Q3/P1-1 已定性）。 —— */
 function createSlot() {
-  if (creating.value || deleting.value || importing.value || pendingImport.value) return;
+  if (creating.value || loadingSlotId.value || deleting.value || importing.value || pendingImport.value) return;
   if (props.streaming) { emit('notice', '生成中，暂不能新建存档'); return; }
   creating.value = true;
   void (async () => {
@@ -153,7 +145,7 @@ function createSlot() {
       bump();
       if (!created.ok || !created.slot) { reportFailure(created.error || '新建存档失败'); return; }
       emit('load', false);
-      emit('notice', `新存档槽「${created.slot.name}」已创建，点「开始新的人生」开局`);
+      emit('notice', `已创建存档「${created.slot.name}」`);
     } finally {
       setTimeout(() => { creating.value = false; }, 600);
     }
@@ -191,7 +183,7 @@ async function shareSlot(slot: SaveSlot) {
   if (!slot.state) { emit('notice', '空存档无可分享'); return; }
   const r = await downloadSlotExport(slot, 'share');
   if (!r.ok) { emit('notice', r.error ?? '分享导出失败，请稍后重试'); return; }
-  emit('notice', '已导出分享卷：不含世界种子和接口，对方导入后能续玩，也能看到这一卷的全部剧情');
+  emit('notice', '已导出分享卷：不含接口、世界种子和个人标记，对方能续玩并看到完整剧情');
 }
 
 /* —— 导入：预检零写入 → 预览确认 → 建新槽；附带设定默认不生效 —— */
@@ -317,7 +309,7 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
       if (result !== 'saved') { reportFailure(getSaveWriteBlockReason() ?? '清空未能保存，请先备份并重新载入'); return; }
       void purgeSlotColdSegments(oldId);
       emit('load', false);
-      emit('notice', '存档已清空，可点「开始新的人生」重新开局');
+      emit('notice', '存档已清空');
     } finally { deleting.value = false; }
     return;
   }
@@ -334,14 +326,7 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
 </script>
 
 <template>
-  <div :class="props.embedded ? 'saves-page saves-embedded' : 'page-pane saves-page'">
-    <header class="saves-head">
-      <div class="saves-head-main">
-        <p class="saves-sub">进度自动保存在此浏览器。</p>
-      </div>
-    </header>
-
-    <p class="saves-stats" role="status">共 {{ slotCount }} 段存档 · 有进度 {{ progressCount }} 段 · 当前「{{ activeName }}」</p>
+  <div :class="embedded ? 'quick-picker' : 'saves-page ed-saves'">
     <p v-if="recoveryNote" class="saves-stats" role="status">{{ recoveryNote }}</p>
     <div v-if="verifiedBackups.length" class="backup-list" aria-label="迁移前备份">
       <p v-for="b in verifiedBackups" :key="b.slotId" class="save-meta">
@@ -350,74 +335,56 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
       </p>
     </div>
 
-    <div v-if="!saves.slots.length" class="saves-empty">
-      
-      <p>本机还没有存档。<br>新建或导入存档即可开始。</p>
-      <button type="button" class="action-btn" :disabled="creating" @click="createSlot"><span>新建存档</span></button>
-    </div>
-
-    <div v-else class="saves-list">
-      <input v-if="metas.length > 5 || filterText" class="save-search" type="search" v-model="filterText" placeholder="搜索存档、姓名或题材" aria-label="搜索存档">
-      <p v-if="!visibleSaves.length" role="status">没有匹配的存档</p>
-      <article v-for="(m, index) in visibleSaves" :key="m.id" class="save-card" :class="{ current: m.active }" :style="{ '--i': Math.min(index, 8) }">
-        <div class="save-card-head">
-          <input
-            v-if="renamingId === m.id" :ref="setRenameEl" class="form-input save-rename" type="text" :value="m.name"
-            aria-label="存档名称" maxlength="24"
-            @blur="commitRename(saves.slots.find(s => s.id === m.id)!, $event)"
-            @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-            @keydown.esc.prevent="cancelRename()"
-          />
-          <template v-else>
-            <span class="save-name">{{ m.name }}</span>
-            <span v-if="m.active" class="badge-now">当前</span>
-          </template>
+    <div class="slot-list" :aria-label="embedded ? '其他存档' : '我的存档'" role="group">
+      <input v-if="choices.length > 8 || filterText" class="save-search" type="search" v-model="filterText" placeholder="按名称查找" aria-label="查找存档">
+      <p v-if="filterText && !visibleSaves.length" role="status">没有匹配的存档</p>
+      <article v-for="m in visibleSaves" :key="m.slot.id" class="slot" :class="{current:m.active}">
+        <div class="slot-head">
+          <div v-if="renamingId===m.slot.id" class="slot-rename">
+            <Binding :title="m.title" :unwritten="m.empty"/>
+            <input :ref="setRenameEl" class="form-input save-rename" type="text" :value="m.slot.name"
+              aria-label="存档名称" maxlength="24" @blur="commitRename(m.slot,$event)"
+              @keydown.enter.prevent="!$event.isComposing && ($event.target as HTMLInputElement).blur()"
+              @keydown.esc.prevent.stop="cancelRename()"/>
+          </div>
+          <button v-else type="button" class="slot-select" :aria-label="loadLabel(m)" :title="m.title"
+            :aria-current="m.active ? 'true' : undefined"
+            :disabled="!!loadingSlotId || creating || deleting || importing || !!pendingImport || streaming"
+            @click="embedded ? emit('choose',m.slot.id) : load(m.slot)">
+            <Binding :title="m.title" :unwritten="m.empty"/>
+            <span class="slot-name">{{m.title}}</span>
+            <small v-if="m.detail">{{m.detail}}</small>
+            <Check v-if="m.active" aria-hidden="true"/>
+          </button>
+          <button v-if="!embedded" type="button" class="slot-more" :aria-label="'管理'+m.title"
+            :aria-expanded="managingId===m.slot.id" @click="managingId=managingId===m.slot.id ? null : m.slot.id">
+            <Ellipsis/>
+          </button>
         </div>
-
-        <template v-if="!m.empty">
-          <div v-if="hasId(m)" class="save-row save-person" :aria-label="idLabel(m)">
-            <span class="save-id">{{ idValue(m) }}</span>
-            <span v-if="m.daoName && m.charName && m.daoName !== m.charName" class="save-id-sub">本名 {{ m.charName }}</span>
+        <div v-if="!embedded && managingId===m.slot.id" class="save-manage">
+          <div class="save-ops">
+            <button type="button" @click="startRename(m.slot)">改名</button>
+            <button type="button" :disabled="m.empty" @click="exportSlot(m.slot)">导出备份</button>
+            <button type="button" :disabled="m.empty" @click="shareSlot(m.slot)">导出分享版</button>
           </div>
-          <div class="save-row">
-            <span class="save-id">{{ m.genreLabel }}</span>
-            <span
-              v-if="m.realm" class="save-realm" :class="{ known: realmKnown(m) }"
-              :style="realmKnown(m) ? { color: realmColor(m), borderColor: realmColor(m) } : undefined"
-            >{{ realmFull(m) }}</span>
-            <span class="save-turns">{{ m.chapterCount }} 章</span>
-          </div>
-          <p class="save-meta">
-            <span class="save-state">{{ m.statusLabel }}</span>
-            <span>{{ fmtTime(m.savedAt) }}</span>
-          </p>
-        </template>
-        <p v-else class="save-meta">
-          <span class="save-state">空存档</span>
-          <span>{{ fmtTime(m.savedAt) }}</span>
-        </p>
-
-        <div class="save-controls">
-          <button type="button" class="u-btn u-btn-secondary" v-if="!m.active" @click="load(saves.slots.find(s => s.id === m.id)!)"><span>载入存档</span></button>
-          <details class="save-manage">
-            <summary :aria-label="'管理' + m.name">管理</summary>
-            <div v-if="!m.empty && statChips(m).length" class="save-stats">
-              <span v-for="c in statChips(m)" :key="c.key" class="save-stat" :style="{ '--c': c.color }" :title="c.full">
-                <i class="save-stat-dot" aria-hidden="true"></i>{{ c.label }} {{ c.value }}
-              </span>
-            </div>
-            <div class="save-ops">
-              <button type="button" class="u-btn u-btn-secondary" @click="startRename(saves.slots.find(s => s.id === m.id)!)"><span>改名</span></button>
-              <button type="button" class="u-btn u-btn-secondary" :disabled="m.empty" @click="exportSlot(saves.slots.find(s => s.id === m.id)!)"><span>备份导出</span></button>
-              <button type="button" class="u-btn u-btn-secondary" :disabled="m.empty" @click="shareSlot(saves.slots.find(s => s.id === m.id)!)"><span>分享这一卷</span></button>
-              <button type="button" class="u-btn u-btn-danger" @click="askDelete(saves.slots.find(s => s.id === m.id)!)"><span>删除</span></button>
-            </div>
+          <details v-if="saves.slots.length>1 || !m.empty" class="ed-save-reset">
+            <summary>{{saves.slots.length===1?'清空存档':m.active&&!m.empty?'清空与删除':'删除存档'}}</summary>
+            <button v-if="m.active && !m.empty" type="button" class="ed-clear"
+              :disabled="streaming || !!loadingSlotId || importing || deleting || !!pendingImport || creating"
+              @click="emit('clear')">清空当前存档</button>
+            <button v-if="saves.slots.length>1" type="button" class="ed-clear"
+              :disabled="streaming || !!loadingSlotId || importing || deleting || !!pendingImport || creating"
+              @click="askDelete(m.slot)">删除「{{m.title}}」</button>
           </details>
         </div>
       </article>
     </div>
+    <div v-if="embedded" class="quick-actions">
+      <button type="button" :disabled="creating || !!loadingSlotId || streaming" @click="emit('choose',null)"><Plus/>新建存档</button>
+      <button type="button" :disabled="creating || !!loadingSlotId" @click="emit('manage')">管理</button>
+    </div>
 
-
+    <template v-else>
     <section v-if="pendingImport" class="import-preview" aria-label="导入预览">
       <p class="save-meta"><span class="save-state">导入预览</span><span>{{ pendingImport.preview.fileName }} · {{ Math.max(1, Math.round(pendingImport.preview.fileSize / 1024)) }} KB · {{ pendingImport.preview.mode === 'envelope' ? '新版存档' : '旧版存档' }}</span></p>
       <p class="save-row">
@@ -466,24 +433,82 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
     </section>
 
     <div class="saves-actions">
-      <button type="button" class="action-btn" :disabled="creating" @click="createSlot"><span>新建存档</span></button>
-      <button type="button" class="action-btn" :disabled="importing || !!pendingImport" @click="pickImport"><span>导入存档</span></button>
+      <button type="button" class="action-btn" :disabled="creating || !!loadingSlotId || streaming" @click="createSlot"><Plus/><span>新建存档</span></button>
+      <button type="button" class="action-btn" :disabled="importing || !!pendingImport" @click="pickImport"><ArrowDownToLine/><span>导入存档</span></button>
       <input ref="importInputEl" class="file-hidden" type="file" accept="application/json,.json" @change="onImportFile" />
-      <p class="saves-hint">导入时会新建存档，已有内容会保留。</p>
+      <p class="saves-hint">仅保存在此浏览器。导入不会覆盖已有存档。</p>
     </div>
 
     <Teleport to="body">
-      <ConfirmDialog
+      <ConfirmDialog :class="{ 'settings-confirm': !embedded }"
         :open="confirmDlg.open" :title="confirmDlg.title" :body="confirmDlg.body"
         danger confirm-text="删除"
         @confirm="onConfirmDialog"
         @cancel="confirmDlg.open = false"
       />
     </Teleport>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.slot-list,.quick-picker {min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
+.slot-list,.quick-actions {
+  --slot-quiet:var(--chat-quiet,var(--pref-dim));
+  --slot-leaf:var(--chat-leaf,var(--pref-river));
+  --slot-line:var(--chat-frame,var(--pref-rule));
+  --slot-over:var(--chat-hover,var(--pref-tint));
+}
+.slot-list {gap:3px}
+.slot-list>.slot:nth-child(n+9) {content-visibility:auto;contain-intrinsic-block-size:auto 76px}
+.quick-picker .slot-list>.slot:nth-child(n+9) {contain-intrinsic-block-size:auto 66px}
+.slot-list .slot {min-width:0;border-radius:16px}
+.slot-list .current {background:var(--pref-tint)}
+.slot-head,.slot-select,.slot-rename,.quick-actions,.slot-more,.quick-actions button {
+  display:flex;align-items:center;box-sizing:border-box;min-width:0
+}
+.slot-head button,.quick-actions button {
+  margin:0;border:0;background:none;color:inherit;cursor:pointer;text-align:start;
+  font:500 16px/1.5 var(--sans);transition:background .15s,color .15s;border-radius:14px
+}
+.slot-list .slot-select,.slot-rename {flex:1;gap:14px;min-height:76px;padding:10px 12px}
+.slot-list .binding {width:35px}
+.slot-list .slot-name {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot-list small {color:var(--slot-quiet);font:13px/1.5 var(--sans);max-width:43%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot-list .slot-more {width:44px;height:44px;margin-right:2px;justify-content:center;color:var(--slot-quiet);border-radius:50%}
+.slot-list .slot-more svg,.slot-list .slot-select svg,.quick-actions svg {width:19px;height:19px;stroke-width:1.75;flex:none}
+.slot-list .slot-select svg {color:var(--slot-leaf)}
+.slot-rename input {min-width:0;width:100%;font-size:16px}
+.save-search {width:100%;min-width:0;box-sizing:border-box;border:0;border-radius:14px;padding:10px 12px;margin:0 0 8px;
+  font:16px/1.5 var(--sans);background:var(--slot-over);color:inherit}
+.quick-picker {border-top:1px solid var(--chat-frame);padding-top:7px}
+.quick-picker .slot-list {gap:1px}
+.quick-picker .slot-select {min-height:61px;gap:13px;padding:8px 8px;font:450 15px/1.5 var(--sans)}
+.quick-picker .binding {width:28px}
+.quick-actions {gap:4px;justify-content:space-between;margin-top:7px;border-top:1px solid var(--slot-line);padding-top:6px}
+.quick-actions button {justify-content:center;padding:0 10px;min-height:44px;gap:7px;font-size:14px}
+.quick-actions button:first-child {color:var(--slot-leaf);padding-inline-start:8px}
+.quick-actions button:last-child {color:var(--slot-quiet)}
+.quick-actions button:disabled,.slot-head button:disabled {opacity:.55;cursor:default}
+.quick-picker .slot-list:empty {display:none}
+.quick-picker .slot-list:empty + .quick-actions {border:0;padding-top:0;margin-top:0}
+.slot-select:enabled:active,.slot-more:is(:active,[aria-expanded=true]),.quick-actions button:enabled:active {background:var(--slot-over)}
+@media(hover:hover){
+  .slot-select:enabled:hover,.slot-more:hover,.quick-actions button:enabled:hover {background:var(--slot-over)}
+}
+@media(max-width:959px) {
+  .quick-picker .slot-select {min-height:66px;font-size:16px}
+  .quick-picker .binding {width:30px}
+  .quick-actions button {font-size:15px}
+}
+@media(max-height:660px) {
+  .quick-picker .slot-select {min-height:52px;padding-block:6px}
+  .quick-picker .binding {width:25px}
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quick-picker {animation:picker-in .18s var(--chat-ease)}
+  @keyframes picker-in {from {opacity:0;transform:translateY(-3px)}}
+}
 @layer components {
 
 .saves-embedded { display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -560,18 +585,6 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
   color: var(--accent); letter-spacing: .05em;
 }
 
-.saves-list { display: flex; flex-direction: column; gap: var(--sp-2); }
-.save-card {
-  border: 1px solid var(--grey-2); border-radius: 10px;
-  background: var(--surface);
-  padding: var(--sp-3) var(--sp-3);
-  display: flex; flex-direction: column; gap: var(--sp-2);
-}
-
-.save-card-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.save-name { font-size: var(--fs-14); color: var(--grey-9); letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.save-rename { max-width: 220px; }
-
 .save-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font: var(--fs-14)/1.6 ui-sans-serif, system-ui, sans-serif; color: var(--grey-9); }
 .save-label {
   flex: none; font-size: var(--fs-12); letter-spacing: .08em; color: var(--grey-6);
@@ -587,9 +600,6 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
 .save-realm.known { background: rgba(var(--hi-rgb), .45); }
 .save-turns { margin-left: auto; flex: none; font-size: var(--fs-12); color: var(--grey-7); }
 
-.save-stats { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
-.save-stat { display: inline-flex; align-items: center; gap: var(--sp-1); font: var(--fs-12) ui-sans-serif, system-ui, sans-serif; color: var(--grey-7); }
-.save-stat-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c); display: inline-block; }
 
 .save-meta {
   margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3);
@@ -614,17 +624,5 @@ async function doDelete(slot: SaveSlot, isLast: boolean) {
 .import-choice input { margin-top: 4px; flex: none; }
 .backup-list { display: flex; flex-direction: column; gap: var(--sp-1); }
 .backup-list .save-meta { align-items: center; justify-content: space-between; }
-.saves-empty {
-  border: 1px dashed var(--line); border-radius: 10px;
-  padding: var(--sp-6) var(--sp-4); text-align: center;
-  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
-}
-.saves-empty p { margin: 0; font: var(--fs-14)/1.9 ui-sans-serif, system-ui, sans-serif; color: var(--grey-7); }
-.saves-empty-mark { font-size: var(--fs-20); opacity: .6; }
-
-@media (max-width: 380px) {
-  .save-rename { max-width: 100%; width: 100%; }
-}
-
 }
 </style>

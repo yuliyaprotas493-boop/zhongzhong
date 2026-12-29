@@ -133,7 +133,6 @@
 .feed { padding-bottom: calc(var(--nav-clearance) + var(--sp-6)); }
 
 /* 真类名补修（截图验证后） */
-.tabbar { background: rgba(var(--paper-rgb), .9); }
 .mechanism-toggle { border: 0 !important; }
 
 /* 存档页真类名紧凑 */

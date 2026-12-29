@@ -1,0 +1,262 @@
+/* 手机是翻动的整页；桌面仍使用目录双栏和独立的快捷面板。 */
+.ed-settings .memory-heading {min-height:56px; display:flex; align-items:center}
+.ed-settings .pref-footnote {
+  margin:8px 12px 20px; color:var(--pref-dim); font:13px/1.65 var(--sans); overflow-wrap:anywhere
+}
+@media (max-width:1023px) {
+  .app .settings-view.ed-settings {
+    --leaf-paper:#f0f1ea;
+    --leaf-group:#fbfcf8;
+    --leaf-dye:#366e5b;
+    --leaf-radius:19px;
+    --leaf-rule:color-mix(in srgb,var(--chat-ink) 18%,transparent);
+    --leaf-edge:max(0px,var(--safe-top,env(safe-area-inset-top,0px)));
+    --pref-pad:clamp(16px,4.9vw,28px);
+    --row-pad:clamp(14px,4vw,20px);
+    --pref-heading:"Songti SC","STSong","Noto Serif CJK SC",var(--chat-serif);
+    --chat-subtle:none; --chat-float:none; --chat-shadow:none;
+    --pref-gap:18px;
+    padding:0; background:var(--chat-shade)
+  }
+  :root[data-theme=night] .app .settings-view.ed-settings {
+    --leaf-paper:#151c1a; --leaf-group:#212b28; --leaf-dye:#99cdb4
+  }
+  :root[data-skin=mist] .app .settings-view.ed-settings {
+    --leaf-paper:color-mix(in srgb,var(--mist-glow) 78%,var(--mist-2));
+    --leaf-group:color-mix(in srgb,var(--mist-glow) 34%,#fff);
+    --leaf-dye:#295a50
+  }
+  :root .app .settings-view.ed-settings,
+  :root[data-skin=mist] .app .settings-view.ed-settings {
+    --pref-surface:var(--leaf-paper); --pref-card:var(--leaf-group);
+    --pref-river:var(--leaf-dye); --pref-rule:var(--leaf-rule);
+    --chat-leaf:var(--leaf-dye)
+  }
+  .app .ed-settings .settings-viewport {
+    width:min(100%,640px); height:100%; border-radius:0;
+    box-shadow:none; overscroll-behavior-x:contain;
+    transition:translate .22s var(--pref-ease),scale .27s var(--pref-ease),filter .23s var(--pref-ease)
+  }
+  .app .ed-settings:has([data-setting=save]:not([inert])):has(~ .overlay.open > .confirm-dialog) .settings-viewport {scale:.972; filter:blur(4px)}
+  body:has(.settings-confirm.open) .ed-settings .settings-viewport {scale:.972}
+  .ed-settings *, .settings-confirm * {scrollbar-width:none}
+  .ed-settings *::-webkit-scrollbar,.settings-confirm *::-webkit-scrollbar {display:none}
+  .app .ed-settings .settings-page {
+    position:relative; isolation:isolate; background:var(--pref-surface);
+    transition:transform .28s var(--pref-ease)
+  }
+  .app .ed-settings .settings-page.is-behind {
+    transform:translateX(calc(82% * (1 - var(--pref-swipe,0)))) scale(calc(.974 + .026 * var(--pref-swipe,0)))
+  }
+  .ed-settings .settings-page.is-swipe-underlay {visibility:visible!important}
+  .ed-settings .settings-viewport.is-swiping :is(.settings-track,.settings-page) {transition:none!important}
+  .app .ed-settings .settings-page .settings-body:not(.is-playground) {
+    touch-action:pan-y pinch-zoom; scrollbar-width:none;
+    scroll-padding-block:calc(72px + var(--leaf-edge)) 36px
+  }
+  .app .ed-settings .settings-page .settings-content {
+    padding-top:calc(123px + var(--leaf-edge)); padding-bottom:calc(34px + var(--chat-safe))
+  }
+  .app .ed-settings .settings-page .settings-body.is-playground {padding-top:calc(116px + var(--leaf-edge))}
+  .app .ed-settings .settings-page .ed-settings-foot {border:none; background:none}
+  /* 同一行标题从书页左上移到导航中轴。标题不随滚动区重排。 */
+  .app .ed-settings .settings-page[data-setting] .settings-nav {
+    position:absolute; z-index:3; inset:0 0 auto; display:flex; height:calc(62px + var(--leaf-edge));
+    padding:var(--leaf-edge) calc(var(--pref-pad) - 4px) 0; background:transparent
+  }
+  .app .ed-settings .settings-page .settings-nav::before {display:none}
+  .app .ed-settings .settings-page[data-setting] .settings-nav h2 {
+    --t:var(--pref-collapse,0); --indent:calc(var(--pref-pad) - 9px);
+    position:absolute; top:calc(var(--leaf-edge) + 83px - 52px * var(--t));
+    left:calc(var(--indent) + (50% - var(--indent)) * var(--t));
+    transform:translate(calc(-50% * var(--t)),-50%) scale(calc(1 - .42 * var(--t)));
+    transform-origin:left center; translate:calc(21% * var(--t) * var(--t)) 0;
+    width:max-content; max-width:min(calc(100% - 2 * var(--indent)),calc(170% - 225px)); margin:0; padding:0;
+    text-align:left; font:600 30px/1.36 var(--pref-heading); letter-spacing:.045em;
+    text-overflow:clip; mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent);
+    padding-inline:14px; box-sizing:border-box; -webkit-text-stroke:0
+  }
+  .app .ed-settings .settings-nav .settings-close {margin-left:auto}
+  .app .ed-settings .settings-page .settings-nav .icon-btn {isolation:isolate; width:48px; height:46px}
+  .app .ed-settings .settings-page .settings-nav .icon-btn::before {
+    inset:3px 1px; border-radius:999px; box-shadow:none;
+    border:1px solid color-mix(in srgb,var(--chat-lift) 55%,transparent);
+    background:linear-gradient(155deg,color-mix(in srgb,var(--chat-lift) 86%,transparent),color-mix(in srgb,var(--leaf-group) 52%,transparent));
+    -webkit-backdrop-filter:saturate(165%) blur(9px); backdrop-filter:saturate(165%) blur(9px)
+  }
+  .ed-settings .settings-nav .settings-water {
+    inset:var(--leaf-edge) 0 auto; height:133px; overflow:hidden;
+    opacity:calc(1 - var(--pref-collapse,0)); pointer-events:none;
+    mask-image:linear-gradient(to right,transparent 7%,#0009 37%,#000 65%)
+  }
+  .ed-settings .settings-water .waterline {
+    background-color:var(--leaf-paper);
+    mask-image:linear-gradient(to bottom,transparent,#000 24%,#000 70%,transparent 99%)
+  }
+  .ed-settings .pref-imprint {
+    position:absolute; left:calc(var(--pref-pad) + 76px); top:calc(var(--leaf-edge) + 69px);
+    writing-mode:vertical-rl; white-space:nowrap; color:#a45139; font:600 10px/1.2 var(--pref-heading);
+    letter-spacing:.06em; padding:2px 1px; border:1px solid; border-radius:3px;
+    opacity:clamp(0,1 - 6 * var(--pref-collapse,0),1); pointer-events:none
+  }
+  :root[data-theme=night] .ed-settings .pref-imprint {color:#df9b7f}
+  .app .ed-settings .ed-directory .quick-reading {padding:0 var(--row-pad) 15px}
+  .app .ed-settings .ed-directory .quick-reading>.ed-setting {
+    padding:0; min-height:51px; border-radius:12px; gap:10px
+  }
+  .app .ed-settings .ed-directory .quick-reading>.ed-setting::after {display:none}
+  .app .ed-settings .settings-page[data-setting=root] .settings-content {padding-bottom:calc(24px + var(--chat-safe))}
+  .ed-settings .quick-reading .ed-setting span {font-size:13px; font-variant-numeric:tabular-nums}
+  .app .ed-settings .ed-directory .quick-reading+.pref-card {margin-top:14px}
+  .ed-settings .ed-directory .ed-skins.paper-swatches .ed-skin {height:clamp(58px,8.1dvh,76px)}
+  .ed-settings .ed-directory .pref-card .ed-setting {min-height:clamp(48px,6.25dvh,55px)}
+  .app .ed-settings .ed-directory .pref-caption {margin:17px 0 7px 9px; letter-spacing:.08em}
+  @media (max-width:354px) {
+    .app .ed-settings .ed-directory .quick-reading>.ed-setting {gap:6px; font-size:15px}
+    .ed-settings .quick-reading .ed-setting span {font-size:12px}
+  }
+  /* 同向叠加窄、中、宽三层，最靠近正文的一层最薄。底部羽化在末行归零。 */
+  .pref-feather {
+    --edge:to bottom; --depth:calc(88px + var(--leaf-edge));
+    position:relative; z-index:2; flex:0 0 0; pointer-events:none;
+    --edge-alpha:var(--pref-collapse,0)
+  }
+  .pref-feather.pref-bottom {--edge:to top; --depth:46px; --edge-alpha:var(--pref-tail,0)}
+  .pref-feather::before,.pref-feather::after,.pref-feather i {
+    content:""; position:absolute; inset:0 0 auto; height:var(--depth); opacity:var(--edge-alpha);
+    mask-image:linear-gradient(var(--edge),#000 var(--stop),transparent);
+    -webkit-backdrop-filter:blur(var(--blur)); backdrop-filter:blur(var(--blur))
+  }
+  .pref-bottom::before,.pref-bottom::after,.pref-bottom i {inset:auto 0 0}
+  .pref-feather::before {--blur:2px; --stop:55%; background:linear-gradient(var(--edge),var(--leaf-paper),transparent)}
+  .pref-feather i {--blur:6px; --stop:48%; height:calc(.89 * var(--depth))}
+  .pref-feather::after {--blur:12px; --stop:42%; height:calc(.77 * var(--depth)); background:var(--leaf-paper)}
+  .ed-settings .pref-caption {
+    margin:23px 0 8px 10px; font:520 13px/1.5 var(--sans);
+    letter-spacing:.075em; color:var(--pref-dim)
+  }
+  .ed-settings .pref-caption:first-child {margin-top:4px}
+  .ed-settings .ed-directory .pref-footnote {margin:10px 10px 0}
+  .app .ed-settings :is(.pref-card,.sd-group,.settings-group,.ed-saves .slot-list,.ed-find) {
+    background:var(--leaf-group); border:none; border-radius:var(--leaf-radius); box-shadow:none
+  }
+  .app .ed-settings .settings-body *,
+  .app .ed-settings .settings-body *::after,
+  .app .ed-settings .settings-body *::before {box-shadow:none!important}
+  .app .ed-settings .type-range input::-webkit-slider-thumb {box-shadow:none; background:var(--leaf-dye); border:3px solid var(--leaf-group)}
+  .app .ed-settings .type-range input::-moz-range-thumb {box-shadow:none; background:var(--leaf-dye); border:3px solid var(--leaf-group)}
+  .app .ed-settings .settings-body :focus-visible:not(h2) {outline:2px solid var(--leaf-dye); outline-offset:-2px}
+  .app .ed-settings .ed-setting {
+    grid-template-columns:21px minmax(0,max-content) minmax(0,1fr) auto; gap:12px;
+    min-height:58px; font:500 16px/1.5 var(--sans)
+  }
+  .ed-settings .ed-setting>svg:first-child,.ed-settings .pref-fold summary>svg:first-child {
+    width:20px; height:20px; stroke-width:1.65; color:var(--leaf-dye)
+  }
+  .ed-settings .ed-setting>svg:last-child {width:16px; height:16px; stroke-width:1.7}
+  .app .ed-settings .pref-card>:is(.ed-setting,.pref-choice,.ed-api-profile)::after {content:none}
+  .app .ed-settings .pref-card>:is(.ed-setting,.pref-choice,.ed-api-profile):has(~ :not([hidden],[style*="display: none"]))::after {
+    content:""; position:absolute; left:var(--row-pad); right:0; bottom:0;
+    height:1px; transform:scaleY(.5); transform-origin:bottom; background:var(--leaf-rule); pointer-events:none
+  }
+  .app .ed-settings .pref-card>.ed-setting:not(:last-child)::after {left:calc(var(--row-pad) + 33px)}
+  .app .ed-settings .settings-page :is(.sd-row,.pref-fold) {position:relative; border-block:0}
+  .app .ed-settings .settings-page .sd-group>.sd-row:not(:first-child)::before,
+  .app .ed-settings .settings-content>.pref-fold:has(+.pref-fold)::after {
+    content:""; position:absolute; inset:0 0 auto; height:1px; background:var(--leaf-rule);
+    transform:scaleY(.5); pointer-events:none
+  }
+  .app .ed-settings .settings-content>.pref-fold:has(+.pref-fold)::after {inset:auto 0 0 33px}
+  .app .ed-settings .settings-content>.pref-fold[open]::after {content:none}
+  .ed-settings .settings-content>.pref-fold summary {gap:13px}
+  .ed-settings .ed-setting span,.ed-settings .ed-api-main :is(b,small),
+  .app .ed-settings .slot-list :is(.slot-name,small) {
+    text-overflow:clip; mask-image:linear-gradient(to right,#000 calc(100% - 12px),transparent);
+    padding-right:12px; margin-right:-12px
+  }
+  .ed-settings .ed-setting span {font-size:14px}
+  .ed-settings .ed-setting .needs-setup {color:var(--leaf-dye)}
+  /* 真正的按钮仍覆盖整行，滑块只负责触感。 */
+  .ed-settings .ed-setting[role=switch] i, .app .ed-settings .sd-switch.world-switch {
+    height:28px; width:48px; border:0; border-radius:999px; padding:0; background:color-mix(in srgb,var(--chat-ink) 23%,var(--leaf-group));
+    transition:background .2s
+  }
+  .ed-settings .ed-setting[aria-checked=true] i, .app .ed-settings .sd-switch.world-switch[aria-checked=true] {background:var(--leaf-dye)}
+  .ed-settings .ed-setting[role=switch] i::after, .app .ed-settings .sd-switch.world-switch::after {
+    content:""; position:absolute; inset:3px auto auto 3px; width:22px; height:22px; border-radius:20px;
+    background:var(--chat-on-send); transform:translateX(0);
+    transition:transform .34s cubic-bezier(.26,1.55,.45,1),width .31s cubic-bezier(.26,1.6,.45,1)
+  }
+  .ed-settings .ed-setting[aria-checked=true] i::after, .app .ed-settings .sd-switch.world-switch[aria-checked=true]::after {transform:translateX(20px)}
+  .ed-settings .ed-setting[role=switch]:active i::after, .app .ed-settings .sd-switch.world-switch:active::after {width:27px; transition-duration:.1s}
+  .ed-settings .ed-setting[aria-checked=true]:active i::after, .app .ed-settings .sd-switch.world-switch[aria-checked=true]:active::after {transform:translateX(15px)}
+  .app .ed-settings .pref-inline {
+    display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding-block:10px
+  }
+  .app .ed-settings .pref-inline h3 {margin:0; font-weight:500}
+  .ed-settings .pref-inline .pref-steps {min-width:50%}
+  .app .ed-settings .pref-steps {
+    --count:2; --index:0;
+    position:relative; isolation:isolate; padding:3px; gap:0; border-radius:999px;
+    background:color-mix(in srgb,var(--chat-ink) 7%,var(--leaf-group));
+    touch-action:pan-y pinch-zoom; user-select:none
+  }
+  .ed-settings .pref-steps:has(>:nth-child(3)) {--count:3}
+  .ed-settings .pref-steps:has(>:nth-child(4)) {--count:4}
+  .ed-settings .pref-steps:has(>:nth-child(2)[aria-pressed=true]) {--index:1}
+  .ed-settings .pref-steps:has(>:nth-child(3)[aria-pressed=true]) {--index:2}
+  .ed-settings .pref-steps:has(>:nth-child(4)[aria-pressed=true]) {--index:3}
+  .ed-settings .pref-steps::before {
+    content:""; position:absolute; z-index:-1; inset:3px auto 3px 3px; border-radius:inherit;
+    background:var(--chat-lift); width:calc((100% - 6px) / var(--count));
+    transform:translateX(calc(var(--segment-drag,var(--index)) * 100%));
+    transition:transform .29s cubic-bezier(.24,1.24,.35,1)
+  }
+  .ed-settings .pref-steps.is-dragging::before {transition:none}
+  .app .ed-settings .pref-steps button {
+    min-height:44px; min-width:44px; padding:0 6px; color:var(--pref-dim); background:none;
+    border-radius:inherit; touch-action:pan-y pinch-zoom
+  }
+  .app .ed-settings .pref-steps button[aria-pressed=true] {color:var(--leaf-dye)}
+  .ed-settings .skin-tone:is([aria-pressed=true],.is-custom) i {outline:1.5px solid var(--leaf-dye); outline-offset:3px}
+  .ed-settings .skin-tones {border:none}
+  /* 仅命中设置和设置内存档的确认框。保留取消优先的焦点与键盘行为。 */
+  /* 清空当前档由主壳确认，删除其他档由存档页确认。 */
+  .overlay.settings-confirm,
+  .ed-settings:has([data-setting=save]:not([inert])) ~ .overlay:has(> .confirm-dialog) {
+    background:rgba(24,34,28,.24); backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
+    & .confirm-dialog {
+      position:absolute; inset:auto auto max(12px,var(--safe-bottom,0px)) 50%; width:min(490px,calc(100% - 24px));
+      max-width:none; max-height:calc(100dvh - 40px - var(--safe-bottom,0px)); overflow:auto; overscroll-behavior:contain;
+      transform:translate(-50%,110%); border:none; border-radius:26px;
+      background:var(--surface); box-shadow:none; padding:24px 14px 14px; text-align:center;
+      transition:transform .28s cubic-bezier(.22,.8,.2,1),opacity .18s
+    }
+    &.open .confirm-dialog {transform:translate(-50%,0)}
+    & .confirm-title {font:600 17px/1.5 var(--sans); color:var(--ink); margin:0 8px; overflow-wrap:anywhere}
+    & .confirm-body {font:14px/1.6 var(--sans); color:var(--muted); margin:8px 12px 20px; overflow-wrap:anywhere}
+    & .confirm-actions {display:flex; flex-direction:column-reverse; gap:9px}
+    & .confirm-actions .confirm-btn {
+      border:0; width:100%; min-height:50px; padding:10px; border-radius:16px;
+      background:color-mix(in srgb,var(--ink) 6%,transparent); font:550 16px/1.4 var(--sans)
+    }
+    & .confirm-actions .confirm-danger {background:color-mix(in srgb,var(--danger) 9%,transparent); color:var(--danger)}
+    & .confirm-actions .confirm-ok {background:#28594b; color:#f7faf6}
+    & .confirm-actions .confirm-btn:active {opacity:.7}
+    @media (prefers-reduced-motion:reduce) {& .confirm-dialog {transition:none}}
+  }
+  @media (max-height:370px), (prefers-reduced-motion:reduce) {
+    .ed-settings .pref-imprint {display:none}
+  }
+  @media (max-height:370px) {
+    .app .ed-settings .settings-page[data-setting] .settings-nav h2 {--t:1}
+    .app .ed-settings .settings-page .settings-content {padding-top:calc(70px + var(--leaf-edge))}
+    .ed-settings .settings-water {display:none}
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .ed-settings *, .ed-settings *::after,.ed-settings *::before,.settings-confirm .confirm-dialog {transition:none!important; animation:none!important}
+    .app .ed-settings .settings-page[data-setting] .settings-nav h2 {--t:1}
+    .app .ed-settings .settings-page .settings-content {padding-top:calc(72px + var(--leaf-edge))}
+    .ed-settings .settings-water {display:none}
+  }
+}

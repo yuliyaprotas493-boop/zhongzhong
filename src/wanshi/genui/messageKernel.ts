@@ -1,5 +1,7 @@
 import { observeGenui, warmGenui, compiledFrame, closedFrame } from './genuiCompiler';
 import { PendingProse } from './pendingProse';
+import { storyLine } from '../protocol/proseMarker';
+import { completeCreationSubmit } from './creationContract';
 import { viewingOnly } from './storyPresentation';
 import { equal } from './validation/data';
 import { LiveEnvelope } from './liveEnvelope';
@@ -365,6 +367,7 @@ export class GenuiMessageStream implements TurnParser {
 
   // 只读投影。未换行的内容不进入块列表、提交记录或事务。
   get pendingProse(): string {
+    if (this.ctx.activeWidget!=null) return '';
     if (this.bareLines || (this.lineBuffer.trimStart().startsWith('{') && (this.initialLine || mixedBarePrefix(this.lineBuffer))) || this.mode !== 'text' || this.ctx.pendingMindSecret || this.ctx.bareChoice || this.ctx.pendingForm) return '';
     if (!this.lineBuffer) return '';
     // No projection work for replay, hidden records or consumers that never
@@ -373,7 +376,7 @@ export class GenuiMessageStream implements TurnParser {
       this.pending = new PendingProse();
       this.pending.feed(this.lineBuffer);
     }
-    return this.pending.value;
+    return storyLine(this.pending.value,true);
   }
 
   push(chunk: string, final = false, batchPreview = false): void {
@@ -418,6 +421,9 @@ export class GenuiMessageStream implements TurnParser {
   }
 
   private consumeLine(line: string, rawLine = line): void {
+    // Widget code may itself contain markdown or JSON examples. Once open,
+    // only the widget parser owns its lines; never promote them to new UI.
+    if (this.ctx.activeWidget!=null) { this.legacy.push(line+'\n'); return; }
     if (this.bareLines) { this.bareLines.push(rawLine); return; }
     if (this.initialLine && line.trim()) {
       this.initialLine = false;
@@ -1030,6 +1036,13 @@ export class GenuiMessageStream implements TurnParser {
         // frame if old/new framing disagree. Fail closed instead of reusing an action.
         if ((host.mode === 'replay' || host.reopening === true) && message.wireFraming !== 2 && (this.ambiguousHistoricalIdentity ??= (hasMixedBareWork(message.content) || (message.wireFraming !== 1 && changedFenceIdentity(message.content))))) { fallback(part.raw, ['ambiguous historical fence identity']); return; }
         const saved = message.compositions?.[index];
+        // A missing action is repairable only on the current editable form.
+        // Do not grant an old, unvalidated or already consumed panel new authority.
+        if (host.mode === 'live' && host.save.state?.phase === 'character' && !host.save.state.ended &&
+            Number(host.messageId) === host.save.state.messages.length-1 && !message.silent && !message.planning &&
+            message.turnKind !== 'meta' && message.wireFraming === 2 && (!host.reopening || saved?.validated === true) &&
+            !saved?.submitted && !saved?.settlement && !saved?.lifeRequest)
+          part.spec = completeCreationSubmit(part.spec, host.genre);
         if (message.wireFraming === 2 && host.save.state?.phase === 'life') {
           recoverLifeChoiceBinding(part.spec);
           if (host.mode === 'live' && !saved?.submitted && !saved?.settlement && !saved?.lifeRequest &&

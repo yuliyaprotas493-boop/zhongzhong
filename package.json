@@ -5,11 +5,13 @@
   "type": "module",
   "scripts": {
     "build": "vue-tsc --noEmit && vite build",
-    "check": "npm run build && node scripts/check-invariants.mjs",
+    "check": "npm run build && node scripts/check-invariants.mjs && npm run test:story",
+    "test:story": "node scripts/check-stories.mjs",
     "dev": "vite",
     "preview": "vite preview",
     "verify:release": "bash release/verify-release.sh",
     "stage:release": "node release/acceptance.mjs stage",
+    "build:widget": "node scripts/build-widget.mjs",
     "build:rust": "node scripts/build-egi-rust.mjs"
   },
   "dependencies": {

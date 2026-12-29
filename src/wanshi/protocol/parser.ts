@@ -1,4 +1,6 @@
-import { visibleMarkedProse } from './proseMarker';
+import { chronicleText, isFormLabel } from '../core/storyDetails';
+import { outsideWidgets, WIDGET_TAG_OPEN_RE, widgetOpening, closesWidget, strayWidgetEnd } from './widgetFence';
+import { storyLine, visibleMarkedProse } from './proseMarker';
 // 块协议解析器：把主持输出的每一行解析成块对象（对齐 v59 parseLine + BlockParser）
 import { reactive } from 'vue';
 import { isXianxia } from '../text/genreMeta';
@@ -203,6 +205,26 @@ export function applyStats(text: string, st: GameState) {
   st.decisions.push({ type: 'state', text, at: Date.now() });
 }
 
+// A public impression is not a numeric relationship. Keep the old scored
+// format readable, but don't turn an omitted score into a display of hostility.
+export function parseRelations(fields:string[]): DashPerson[] {
+  const input=fields.join(' :: ').replace(/：：/gu,'::')
+  if (input.includes('::')) {
+    const [name,role,...body]=input.split('::').map(v=>v.trim())
+    const note=body.join('：').trim()
+    if (!name || isFormLabel(name) || !role || !note || name.length>18 || role.length>32 ||
+        /[\s，。、；：:|｜<>\[\]{}]/u.test(name) || Object.hasOwn(Object.prototype,name) ||
+        /仅后台|主角未知|仅主持|主持可见|未公开|hidden|秘密[:：]|\[密\]/iu.test(role+note)) return []
+    return [{name,role,note:note.slice(0,180)}]
+  }
+  return input.split(/[,｜]/).map((a):DashPerson=>{
+    const [name='',role='',val='',...tail] = a.split(/[:：]/)
+    if (val && !tail.length && !/^-?\d+$/.test(val.trim()))
+      return {name:name.trim(),role:role.trim(),note:val.trim()}
+    return {name:name.trim(),role:role.trim(),val:Math.max(0,Math.min(100,parseInt(val,10)||0)),note:tail.join(':').trim()}
+  }).filter(a=>a.name && !isFormLabel(a.name))
+}
+
 const bits = (s: string, cut: number) => s.slice(cut).trim().split('::').map(x => x.trim());
 // 全角括号兜底（v1.3.29）：模型常把协议标记写成中文括号【单选】，解析器只认半角 []，整行就掉成正文。
 // 行首标记统一先转半角再判；正文里的【】极少见，转了也不影响阅读。
@@ -211,7 +233,17 @@ const protocolMarker = /^\[[^\[\]]+\]/;
 const WIRE_LIST_PREFIX = /^[-*+•]\s+(?=\[)/u;
 // These engine records are neither prose nor unknown author-defined blocks.
 // Keep one marker test for the interactive transcript and chapter projection.
-const HIDDEN_NARRATIVE_MARKER = /^\[(?:摘要|险|果|界)\]/u;
+// Some streams leave an unattached combining mark or a repeated stray
+// glyph after a closed line of dialogue. Clean only this display projection;
+// never change the saved wire, panel HTML, quoted speech or action input.
+function dialogueLine(line: string) {
+  line=storyLine(line);
+  if (!/[”」』]/u.test(line)) return line;
+  return line.replace(/([。！？…—][”」』])\p{M}[\p{M}\p{L}]{0,2}$/u, '$1')
+    .replace(/([。！？…—][”」』])((?![哈呵嘻嘿呜啊呀哦唉叮嗒滴哒咚咔啪咳喂啦哼砰嗡嘟铃喵汪轰哗沙呼咯嗷噗嘎唰嘭咕嘶嘀嘘嘤咣哐嗖嗯哟])\p{Script=Han})\2{3,}$/u, '$1');
+}
+
+const HIDDEN_NARRATIVE_MARKER = /^\[(?:摘要|悬钩|悬钩册|险|果|界)\]/u;
 // 已知内部协议标记（只读面剥离）；不在名单内的未知标记放开时保全为可见正文。
 const KNOWN_PROTOCOL_MARKER = /^\[(?:章|思|状|选|问|账|背包|关系|卷宗|卷宗删|卡片|终|角色|境|计|报|密|场|事实|言|谣|期|期取消|诺|诺结|诺改|诺免|欲|欲足|承|物|物转|输入|多选|单选|下拉|滑块|按钮|定|表格|任务|抉择|错误|图集|时|勘误|货币|正文|叙事|故事)\]/u;
 // [报] 结算行原文（登场|人名|身份、交易|…、决定/承诺/钩子|…）不是正文：
@@ -243,7 +275,7 @@ export function readNarrativeBlocks(content: string) {
   // 组件信封围栏（wanshi-ui/别名/genui/疑似信封）不是正文：阅卷等只读面整段剥离，
   // 与叙事页 GenuiMessageStream 同口径（fenceAlias 单源判定）；普通代码块不误吞，
   // 未闭合的信封围栏残段同样不印。纯读派生，不写状态，回放幂等不受影响。
-  const rawLines = (leadingWireEnvelope(content)?.rest ?? content).split('\n');
+  const rawLines = outsideWidgets(leadingWireEnvelope(content)?.rest ?? content).split('\n');
   const envelopeLines = new Set<number>();
   const trailingProse = new Map<number, string>();
   for (const span of scanFences(rawLines.map(line => line.replace(/\r$/, '')))) {
@@ -262,7 +294,7 @@ export function readNarrativeBlocks(content: string) {
     // Explicit prose owns its contents (including a quoted protocol-like
     // label). Unprefixed ">" is still the legacy thought channel.
     if (marked !== undefined) {
-      if (marked) lines.push(marked);
+      if (marked) lines.push(dialogueLine(marked));
       continue;
     }
     const line = stripped;
@@ -280,7 +312,7 @@ export function readNarrativeBlocks(content: string) {
         if (text) blocks.push({ kind: 'prose', text });
       }
     } else {
-      lines.push(line);
+      lines.push(dialogueLine(line));
     }
   }
   flush();
@@ -351,10 +383,21 @@ export function stripMindSettlementText(text: string): string {
   return out.join('\n');
 }
 
-const WIDGET_TAG_OPEN_RE = /^<{2,3}\s*widget(?:\s+title\s*=\s*["'“”]?([^"'“”>]+?)["'“”]?|\s+([^>]+?))?\s*>{2,3}\s*$/i;
-const WIDGET_TAG_CLOSE_RE = /^<{2,3}\s*(?:\/widget|end)\s*>{2,3}\s*$/i;
-const WIDGET_MD_OPEN_RE = /^```(?:widget|html-ui|ui)(?:\s+(.+))?\s*$/i;
-const WIDGET_MD_CLOSE_RE = /^```\s*$/;
+// Legacy [卷宗] can supply an update, not replace the host's append-only
+// history. Preserve every earlier row here, before the independent fact gate.
+// In particular a replay is not a second write to a loaded timeline.
+function writeBookLine(ctx: ParseCtx, book: string, text: string, replace = false) {
+  const st = ctx.state;
+  if (!book || !text || ['__proto__','constructor','prototype'].includes(book)) return;
+  if (!st.chronicle || typeof st.chronicle !== 'object') st.chronicle = {};
+  const prior = st.chronicle[book] || '';
+  if (book === '大事记') {
+    if (isReplayCtx(ctx) || prior.split('\n').includes(text)) return;
+    st.chronicle[book] = prior ? prior + '\n' + text : text;
+  } else {
+    st.chronicle[book] = replace ? text : (prior + '\n' + text).trim();
+  }
+}
 
 export function parseLine(line: string, ctx: ParseCtx) {
   const B = ctx.blocks;
@@ -364,7 +407,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
   if (ctx.activeWidget != null) {
     const wb = B[ctx.activeWidget] as WidgetBlock | undefined;
     if (wb && wb.type === 'widget') {
-      const isClose = wb.fence === 'md' ? WIDGET_MD_CLOSE_RE.test(trimmed) : WIDGET_TAG_CLOSE_RE.test(trimmed);
+      const isClose = closesWidget(trimmed,wb.fence);
       if (isClose) {
         wb.streaming = false;
         ctx.activeWidget = null;
@@ -377,11 +420,10 @@ export function parseLine(line: string, ctx: ParseCtx) {
     ctx.activeWidget = null;
   }
 
-  const tagOpen = trimmed ? trimmed.match(WIDGET_TAG_OPEN_RE) : null;
-  const mdOpen = trimmed && !tagOpen ? trimmed.match(WIDGET_MD_OPEN_RE) : null;
-  if (tagOpen || mdOpen) {
-    const title = (tagOpen ? (tagOpen[1] || tagOpen[2]) : mdOpen?.[1])?.trim() || '交互组件';
-    B.push({ id: nextId(), type: 'widget', title, code: '', streaming: true, fence: tagOpen ? 'tag' : 'md' });
+  if (strayWidgetEnd(trimmed)) return;
+  const open = trimmed && widgetOpening(trimmed,WIDGET_TAG_OPEN_RE.exec(trimmed));
+  if (open) {
+    B.push({ id: nextId(), type: 'widget', ...open, code: '', streaming: true });
     ctx.activeWidget = B.length - 1;
     ctx.lastProse = ctx.lastThink = null;
     ctx.pendingChronicle = null;
@@ -410,7 +452,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
     if (ctx.pendingChronicle && !isPreBoundaryReplay(ctx, st)) {
       if (!st.chronicle || typeof st.chronicle !== 'object') st.chronicle = {};
       const book = ctx.pendingChronicle.book;
-      st.chronicle[book] = ((st.chronicle[book] || '') + '\n' + s).trim();
+      writeBookLine(ctx, book, s);
     }
     ctx.lastProse = ctx.lastThink = null;
     return;
@@ -426,7 +468,9 @@ export function parseLine(line: string, ctx: ParseCtx) {
     if (!isPreBoundaryReplay(ctx, st)) {
       if (!st.chronicle || typeof st.chronicle !== 'object') st.chronicle = {};
       const book = ctx.pendingChronicle.book;
-      st.chronicle[book] = ((st.chronicle[book] || '') + '\n' + s).trim();
+      const kept=chronicleText(book,s);
+      if (!kept) { ctx.lastProse = ctx.lastThink = null; return; }
+      writeBookLine(ctx, book, kept);
       if (!isReplayCtx(ctx)) st.chronicleTurns = st.messages.length;
     }
     if (!ctx.pendingChronicle.receipted) {
@@ -729,7 +773,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
     // E13：只渲染、不直接写状态；结算器把 [卷宗] 转 [报] 卷宗行入册（不置 pendingChronicle）。
     if (ctx.e13) { appendLedgerRow(ctx, s, true); return; }
     const b = bits(s, 4);
-    const book = (b[0] || '').trim(); const txt = b.slice(1).join('::').trim();
+    const book = (b[0] || '').trim(); const txt = chronicleText(book,b.slice(1).join('::').trim());
     if (book === '案底' && st.genre === 'locked-mystery') {
       if (txt && !st.chronicle[book] && !isReplayCtx(ctx)) {
         st.chronicle[book] = txt.slice(0, 1400);
@@ -739,7 +783,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
       return;
     }
     if (book && txt) {
-      st.chronicle[book] = txt;
+      writeBookLine(ctx, book, txt, true);
       if (!isReplayCtx(ctx)) st.chronicleTurns = st.messages.length;
       appendLedgerRow(ctx, '【卷宗·' + book + '】已入册', true);
     }
@@ -756,7 +800,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
     // 雷总 11-23 令：卷宗要跟着剧情清账——[卷宗删] 册名 :: 条目关键词，删除该册中含关键词的整行
     const b = bits(s, 5);
     const book = (b[0] || '').trim(); const kw = b.slice(1).join('::').trim();
-    if (book === '案底' && st.genre === 'locked-mystery') return;
+    if (book === '大事记' || (book === '案底' && st.genre === 'locked-mystery')) return;
     if (book && kw && st.chronicle[book]) {
       const lines = st.chronicle[book].split('\n');
       const kept = lines.filter(l => !l.includes(kw));
@@ -854,7 +898,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
     ['[表格]', 'dtable', b => ({ head: (b[0] || '').split(',').map(x => x.trim()).filter(Boolean), rows: (b[1] || '').split(';').map(r => r.split(',').map(c => c.trim())).filter(r => r.some(c => c)) })],
     ['[任务]', 'quests', b => (b[0] || '').split(/[,｜]/).map((a): QuestItem => { const c = a.split(':'); return { name: (c[0] || '').trim(), status: (c[1] || '进行').trim(), desc: c.slice(2).join(':').trim() }; }).filter(a => a.name)],
     ['[背包]', 'inventory', b => ({ title: b[0] || '', items: (b[1] || '').split(/[,｜]/).map((a): DashItem => { const c = a.split(':'); const desc0 = c.slice(2).join(':').trim(); const gm = /^\[([^\]]+)\](?:\(([^)]+)\))?/.exec(desc0); const it: DashItem = { name: (c[0] || '').trim(), qty: parseInt(c[1], 10) || 1, desc: gm ? desc0.slice(gm[0].length).trim() : desc0 }; if (gm && gm[1] && gm[1].trim()) it.grade = gm[1].trim(); if (gm && gm[2] && gm[2].trim()) it.source = gm[2].trim(); const up = extractUnitPrice(it.desc); if (up) { it.price = up.price; if (up.priceCurrency) it.priceCurrency = up.priceCurrency; } return it; }).filter(a => a.name) })],
-    ['[关系]', 'relations', b => (b[0] || '').split(/[,｜]/).map((a): DashPerson => { const c = a.split(':'); return { name: (c[0] || '').trim(), role: (c[1] || '').trim(), val: Math.max(0, Math.min(100, parseInt(c[2], 10) || 0)), note: c.slice(3).join(':').trim() }; }).filter(a => a.name)],
+    ['[关系]', 'relations', parseRelations],
     ['[抉择]', 'staged', b => ({ title: b[0] || '', steps: (b[1] || '').split(';').map(seg => { const i = seg.indexOf(':'); if (i < 0) return null; const opts = seg.slice(i + 1).split(/[|｜]/).map(x => x.trim()).filter(Boolean); return opts.length ? { q: seg.slice(0, i).trim(), opts } : null; }).filter(Boolean) })],
   ];
   for (const [mark, kind, mk] of formKinds) {
@@ -888,6 +932,7 @@ export function parseLine(line: string, ctx: ParseCtx) {
       if (!ctx.e13 && kind === 'relations') {
         if (!st.dash) st.dash = { items: [], people: [] };
         for (const p of payload as DashPerson[]) {
+          if (p.name===st.character?.姓名) continue
           const ex = st.dash.people.find(q => q.name === p.name);
           if (ex) Object.assign(ex, p); else st.dash.people.push(p);
         }
@@ -941,8 +986,9 @@ export function parseLine(line: string, ctx: ParseCtx) {
     // 以前被当未知标记整段折进「本轮记录」，玩家第一眼像正文没了。正文类标记后的内容
     // 就是正文，走正文块不折叠；其余未知标记仍进本轮记录（不把内部标记放进正文）。
     // 回放幂等：纯分类不写状态，流式与回放按同一原文派生同一块。
-    const text = visibleMarkedProse(s);
-    if (text !== undefined) {
+    const marked = visibleMarkedProse(s);
+    if (marked !== undefined) {
+      const text = dialogueLine(marked);
       if (text) {
         const last = ctx.lastProse != null ? B[ctx.lastProse] : null;
         if (last && last.type === 'prose') last.text += '\n' + text;
@@ -988,7 +1034,9 @@ export function parseLine(line: string, ctx: ParseCtx) {
       if (ctx.pendingChronicle) {
         if (!isPreBoundaryReplay(ctx, st)) {
           const book = ctx.pendingChronicle.book;
-          st.chronicle[book] = ((st.chronicle[book] || '') + '\n' + cells.join('：')).trim();
+          const kept=chronicleText(book,cells.join('：'));
+          if (!kept) { ctx.lastProse = ctx.lastThink = null; return; }
+          writeBookLine(ctx, book, kept);
           if (!isReplayCtx(ctx)) st.chronicleTurns = st.messages.length;
         }
         if (!ctx.pendingChronicle.receipted) {
@@ -1052,8 +1100,9 @@ export function parseLine(line: string, ctx: ParseCtx) {
 
   // 普通正文：连续行合并
   const last = ctx.lastProse != null ? B[ctx.lastProse] : null;
-  if (last && last.type === 'prose') last.text += '\n' + s;
-  else { B.push({ id: nextId(), type: 'prose', text: s }); ctx.lastProse = B.length - 1; }
+  const prose = dialogueLine(s);
+  if (last && last.type === 'prose') last.text += '\n' + prose;
+  else { B.push({ id: nextId(), type: 'prose', text: prose }); ctx.lastProse = B.length - 1; }
   ctx.lastThink = null;
 }
 
@@ -1105,9 +1154,9 @@ export class BlockParser {
   finishPartial(): void {
     // REPORT-112：尾巴同行尾随的五形结算段先剥（与 parseLine 同口径），
     // 否则中断收尾会把 [密] 原样拼进正文。
-    const tail = this.ctx.pendingMindSecret ? '' : stripMindSettlementText(this.buffer.replace(/\r$/, ''));
+    const tail = this.ctx.pendingMindSecret ? '' : storyLine(stripMindSettlementText(this.buffer.replace(/\r$/, '')));
     this.buffer = '';
-    if (tail && !/^\s*[\[［【]/u.test(tail)) {
+    if (this.ctx.activeWidget==null && tail && !/^\s*(?:[\[［【<]|::|#\d|\x60\x60\x60)/u.test(tail)) {
       const blocks = this.ctx.blocks;
       const last = this.ctx.lastProse != null ? blocks[this.ctx.lastProse] : null;
       if (last && last.type === 'prose') last.text += '\n' + tail;

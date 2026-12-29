@@ -2,11 +2,17 @@
 import { store } from './storage';
 
 const QUOTE_KEY_PREFIX = 'wanshi.composer.quote.';
+export const QUOTE_LIMIT = 200;
+export function quoteExcerpt(text: string): string {
+  return text.trim().slice(0, QUOTE_LIMIT).replace(/[\uD800-\uDBFF]$/u, '');
+}
 
 /** 消息引用：关联消息定位+摘录内容 */
 export interface MessageQuote {
   /** 消息组 ID */
   groupId: number;
+  /** New drafts pin the source revision, not a transient rendered group id. */
+  messageId?: string;
   /** 消息下标（messages 数组索引） */
   messageIndex: number;
   /** 段落下标（blocks 数组索引，可选） */
@@ -23,6 +29,16 @@ function quoteKeyForSlot(slotId: string): string {
 }
 
 /** 读取草稿引用 */
+export function quoteForMessages(quote:MessageQuote|null, messages:readonly {id?:string}[]):MessageQuote|null {
+  if (!quote || !Number.isSafeInteger(quote.messageIndex) || quote.messageIndex<0) return null;
+  const at=quote.messageIndex;
+  if (quote.messageId && messages[at]?.id!==quote.messageId) {
+    const moved=messages.findIndex(m=>m.id===quote.messageId);
+    return moved<0 ? null : {...quote,messageIndex:moved};
+  }
+  return messages[at] ? quote : null;
+}
+
 export function readDraftQuote(slotId: string): MessageQuote | null {
   if (!slotId) return null;
   try {
@@ -39,12 +55,12 @@ export function readDraftQuote(slotId: string): MessageQuote | null {
 }
 
 /** 保存草稿引用 */
-export function saveDraftQuote(slotId: string, quote: MessageQuote): void {
-  if (!slotId) return;
+export function saveDraftQuote(slotId: string, quote: MessageQuote): boolean {
+  if (!slotId) return false;
   try {
-    store.set(quoteKeyForSlot(slotId), JSON.stringify(quote));
+    return store.set(quoteKeyForSlot(slotId), JSON.stringify(quote));
   } catch {
-    // 静默失败
+    return false;
   }
 }
 

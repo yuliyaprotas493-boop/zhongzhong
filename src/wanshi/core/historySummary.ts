@@ -1,3 +1,4 @@
+import { decisionText, memoryText } from './storyDetails';
 import { modelHistoryText } from './kernel/proseFraming';
 import { omittedNote } from './mind/omittedNote';
 import { isRoundPair, isStoryMessage } from './turnKind';
@@ -327,7 +328,9 @@ export function parseSummaryBlock(assistantContent: string): { promise?: string;
   const out: { promise?: string; hook?: string; change?: string; trunc?: HistorySummary['trunc'] } = {};
   const keys: Record<string, 'promise' | 'hook' | 'change'> = { '承诺': 'promise', '钩子': 'hook', '变化': 'change' };
   const put = (field: 'promise' | 'hook' | 'change', raw: string) => {
-    const value = raw.replace(/\s+/gu, ' ').trim().replace(/[。；;]+$/u, '').trim();
+    const original = raw.replace(/\s+/gu, ' ').trim().replace(/[。；;]+$/u, '').trim();
+    // A promised action and a plot hook are not form metadata.
+    const value = field==='change' ? memoryText(original) : original;
     if (!value || value === '无' || value === '沿用') return;
     const folded = foldChoiceTrunc(value);
     out[field] = folded.text;
@@ -384,7 +387,7 @@ export function summarizeRoundFullScan(st: GameState, assistantIndex: number): H
   const assistantContent = modelHistoryText(st.messages[assistantIndex]);
   if (!input || !assistantContent.trim()) return null;
   const extras = parseSummaryBlock(assistantContent);
-  const foldedLine = foldChoiceTrunc(input);
+  const foldedLine = foldChoiceTrunc(decisionText(input));
   const trunc = { ...extras.trunc, ...(foldedLine.omitted > 0 ? { line: foldedLine.omitted } : {}) };
   const round = roundNumberOfAssistant(st, assistantIndex) ?? undefined;
   return {
@@ -451,6 +454,21 @@ function truncEqual(a: HistorySummary['trunc'], b: HistorySummary['trunc']): boo
 }
 
 /** 核对一条摘要是否还跟原文对得上：版本（v1 只记选择、v2 记四项都认）、下标、指纹、行文全对才算有效；有一项不对就作废（走原文回退）。（全量版） */
+function agreesWithSource(st:GameState, at:number, r:HistorySummary, rebuilt:HistorySummary|null) {
+  if (!rebuilt || rebuilt.fingerprint!==r.fingerprint || rebuilt.promise!==r.promise ||
+      rebuilt.hook!==r.hook || rebuilt.change!==r.change) return false;
+  if (r.line===rebuilt.line) return r.trunc===undefined || truncEqual(rebuilt.trunc,r.trunc);
+  // Older v2 summaries folded the attached document into the choice. Accept
+  // ONLY a byte-for-byte reconstruction of that old line and its old truncation.
+  // This neither trusts an imported excerpt nor re-injects it into the model.
+  if (!r.line.startsWith('（')) return false;
+  const original=playerInputOf(st.messages[at-1]);
+  if (!original || decisionText(original)===original) return false;
+  const old=foldChoiceTrunc(original);
+  return old.text===r.line && (r.trunc===undefined ||
+    truncEqual({...rebuilt.trunc,line:old.omitted},r.trunc));
+}
+
 export function validSummaryFullScan(st: GameState, assistantIndex: number, record: unknown): record is HistorySummary {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
   const r = record as HistorySummary;
@@ -458,10 +476,7 @@ export function validSummaryFullScan(st: GameState, assistantIndex: number, reco
   if (typeof r.line !== 'string' || !r.line) return false;
   if (r.round !== undefined && (!isRoundStamp(r.round))) return false;
   const rebuilt = summarizeRoundFullScan(st, assistantIndex);
-  if (!rebuilt) return false;
-  return rebuilt.line === r.line && rebuilt.fingerprint === r.fingerprint
-    && rebuilt.promise === r.promise && rebuilt.hook === r.hook && rebuilt.change === r.change
-    && (r.trunc === undefined || truncEqual(rebuilt.trunc, r.trunc));
+  return agreesWithSource(st,assistantIndex,r,rebuilt);
 }
 
 /** 核对一条摘要是否还跟原文对得上（索引已就绪版；供同模块内复用，不重复核对前缀）。 */
@@ -472,10 +487,7 @@ function validSummaryAt(index: MessageIndex, st: GameState, assistantIndex: numb
   if (typeof r.line !== 'string' || !r.line) return false;
   if (r.round !== undefined && (!isRoundStamp(r.round))) return false;
   const rebuilt = summarizeRoundAt(index, st, assistantIndex);
-  if (!rebuilt) return false;
-  return rebuilt.line === r.line && rebuilt.fingerprint === r.fingerprint
-    && rebuilt.promise === r.promise && rebuilt.hook === r.hook && rebuilt.change === r.change
-    && (r.trunc === undefined || truncEqual(rebuilt.trunc, r.trunc));
+  return agreesWithSource(st,assistantIndex,r,rebuilt);
 }
 
 /** 核对一条摘要是否还跟原文对得上：版本（v1 只记选择、v2 记四项都认）、下标、指纹、行文全对才算有效；有一项不对就作废（走原文回退）。 */
@@ -902,8 +914,12 @@ export function historySummaryLines(st: GameState): string[] {
     const record = st.historySummaries[index]!;
     while (pair >= 0 && current.pairs[pair]!.assistantIndex > index) pair--;
     const round = current.pairs[pair]?.round;
-    const { promise, hook, change, line } = record;
-    const trunc = record.trunc ?? current.rebuilt.get(index)?.record?.trunc;
+    const { promise, hook, change } = record;
+    // Use the canonical decision even when the original save still has an
+    // audited pre-editing summary with a long citation prefix.
+    const rebuilt=current.rebuilt.get(index)?.record;
+    const line=rebuilt?.line ?? decisionText(record.line);
+    const trunc=rebuilt ? rebuilt.trunc : record.trunc;
     entries.push({ round, decide: line, promise, hook, change, trunc,
       promiseSettled: summaryFieldSettled(promise, settledTexts.promise),
       hookSettled: summaryFieldSettled(hook, settledTexts.hook) });

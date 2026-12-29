@@ -25,7 +25,7 @@ export function embark(host:HTMLElement,labels:string[],position:number,quiet:bo
  },close(){
    if(launched)return
    water.suspend()
-   if(document.querySelector('.game-shell.active'))return water.dispose()
+   if(document.querySelector('.book-frame'))return water.dispose()
    waiting=water
    timer=window.setTimeout(()=>{if(waiting===water){water.dispose();waiting=undefined}},310)
  }}
@@ -90,13 +90,15 @@ function harbour(labels:string[],position:number,quiet:boolean,light:boolean){
   eye.advance(stamp,quiet)
   compose(v,rail.reel.x,play,mobile,dt,flight,reading,pressure,quiet,rail,eye.x.x,eye.y.x,eye.z.x)
   const detail=v.weather.label
-  if(node.dataset.current!==detail)node.dataset.current=detail
   try{scene.paint(v)}catch(e){
+    host?.removeAttribute('data-painted')
     console.warn('渲染中断，保留开局控件',e)
     if(scene.path.startsWith('WebGPU'))fallback()
     else{scene.close();scene=undefined;node.remove()}
     return
   }
+  if(node.dataset.current!==detail)node.dataset.current=detail
+  if(host&&!host.hasAttribute('data-painted'))host.setAttribute('data-painted','')
   if(!quiet&&!departed)redraw()
  }
  function cancel(){cancelAnimationFrame(frameId);frameId=0}
@@ -119,12 +121,13 @@ function harbour(labels:string[],position:number,quiet:boolean,light:boolean){
   if(closed||departed||scene?.path==='WebGL2')return
   cancel()
   scene?.close();scene=undefined
+  host?.removeAttribute('data-painted')
   const fresh=document.createElement('canvas')
   node.replaceWith(fresh);node=fresh
   try{
    const alternate=shoreGL(node,land)
    if(!alternate){node.remove();return}
-   node.addEventListener('webglcontextlost',e=>{if(!closed){e.preventDefault();cancel()}},{once:true})
+   node.addEventListener('webglcontextlost',e=>{if(!closed){e.preventDefault();cancel();host?.removeAttribute('data-painted');delete node.dataset.current}},{once:true})
    node.addEventListener('webglcontextrestored',()=>{if(!closed){scene=undefined;fallback()}},{once:true})
    ready(alternate)
   }catch(e){node.remove();console.warn('此设备无法使用立体场景',e)}

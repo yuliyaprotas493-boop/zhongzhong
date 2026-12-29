@@ -216,7 +216,7 @@ export const DEFAULT_KINDS = {
 
 <script setup lang="ts">
 // @ts-nocheck
-import { ref, computed, watch, inject, h, nextTick, onMounted, onBeforeUnmount, useSlots } from 'vue'
+import { ref, computed, watch, inject, h, nextTick, onBeforeUnmount, useSlots, useId } from 'vue'
 
 const props = defineProps({
   content: { type: [String, Object, Array], default: '' },
@@ -228,6 +228,10 @@ const props = defineProps({
 const slots = useSlots()
 
 const open = ref(false)
+const tipId=useId()
+const prepared=ref(false)
+let generation=0
+let pinned=false
 const flip = ref(false)
 const root = ref(null)
 const pop = ref(null)
@@ -239,7 +243,7 @@ const gInj = inject(TIP_GRADES, null)
 const kInj = inject(TIP_KINDS, null)
 const gradeMap = computed(() => normalizeGrades(gInj, props.grades))
 const kindMap = computed(() => ({ ...DEFAULT_KINDS, ...(kInj || {}), ...(props.kinds || {}) }))
-const gradeOf = (g) => resolveGrade(g, gradeMap.value)
+const gradeOf = (g) => g ? resolveGrade(g, gradeMap.value) : null
 const kindOf = (k) => (k ? kindMap.value[k] || { label: k } : null)
 
 /* ---------- 内容统一成物品结构 ---------- */
@@ -381,28 +385,49 @@ function place() {
 }
 async function show() {
   if (open.value) return
+  const token=++generation
+  // A long chapter can contain hundreds of references to the same person.
+  // Build the actual card only on first interaction, never while scanning prose.
+  if (!prepared.value) { prepared.value=true; await nextTick() }
+  if (token!==generation || !pop.value || !root.value) return
   place()
-  await nextTick(); pop.value.offsetWidth
+  await nextTick()
+  if (token!==generation || !pop.value) return
+  void pop.value.offsetWidth
   open.value = true
 }
-function hide() { open.value = false }
+function hide() { generation++; pinned=false; open.value = false }
+function onTriggerClick(e) {
+  // Hover may have previewed the card before click. Pin it on that first
+  // click; a second click, Escape or tapping outside dismisses it.
+  if (e.pointerType==='mouse' && !pinned) { pinned=true; void show(); return }
+  toggle()
+}
 function toggle() { open.value ? hide() : show() }
 
 watch(() => props.content, async () => {
   if (!open.value) return
   replay.value++
-  await nextTick(); place()
+  await nextTick(); if (open.value && pop.value && root.value) place()
 }, { deep: true })
 
 const mouse = (fn) => (e) => { if (e.pointerType === 'mouse') fn() }
 const onEnter = mouse(show)
-const onLeave = mouse(hide)
+const onLeave = mouse(()=>{ if (!pinned) hide() })
 function onDoc(e) { if (open.value && !root.value.contains(e.target)) hide() }
 function onKey(e) { if (e.key === 'Escape') hide() }
 function onTrigKey(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle() } }
 
-onMounted(() => { document.addEventListener('pointerdown', onDoc); document.addEventListener('keydown', onKey) })
-onBeforeUnmount(() => { document.removeEventListener('pointerdown', onDoc); document.removeEventListener('keydown', onKey) })
+watch(open,(visible,_,cleanup)=>{
+  if (!visible) return
+  document.addEventListener('pointerdown', onDoc)
+  document.addEventListener('keydown', onKey)
+  cleanup(()=>{
+    document.removeEventListener('pointerdown', onDoc)
+    document.removeEventListener('keydown', onKey)
+  })
+})
+onBeforeUnmount(()=>{ generation++ })
 
 defineExpose({ show, hide, toggle })
 </script>
@@ -411,9 +436,9 @@ defineExpose({ show, hide, toggle })
   <span ref="root" class="tip" :class="{ 'is-open': open }"
     :style="trigGrade ? { '--_trig': trigGrade.color } : null"
     @pointerenter="onEnter" @pointerleave="onLeave" @focusout="hide">
-    <span class="tip-trigger" role="button" tabindex="0" :aria-expanded="open"
-      @click.stop="toggle" @keydown="onTrigKey"><slot /></span>
-    <span ref="pop" class="tip-pop" :class="flip ? 'is-bottom' : 'is-top'"
+    <span class="tip-trigger" role="button" tabindex="0" :aria-expanded="open" :aria-describedby="open ? tipId : undefined"
+      @click.stop="onTriggerClick" @keydown="onTrigKey"><slot /></span>
+    <span v-if="prepared" :id="tipId" ref="pop" class="tip-pop" :class="flip ? 'is-bottom' : 'is-top'"
       :style="{ ...unfurl, '--_g': itemGrade?.color }" role="tooltip"
       :aria-label="slots.content ? null : plain" :aria-hidden="!open">
       <span class="tip-face" :key="replay" :aria-hidden="slots.content ? null : 'true'">

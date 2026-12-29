@@ -100,7 +100,7 @@ export function buildStateGraph(st: GameState): StateGraph {
   for (const p of st.dash?.people ?? []) {
     if (keyOf(p.name) === keyOf(hero)) continue; // 主角本人不建自环边
     const person = g.node(p.name, '人物', p.note ? { 备注: p.note } : {});
-    g.edge(hero, p.role || '关系未记', person, Number.isFinite(p.val) ? { 好感: p.val } : undefined);
+    g.edge(hero, p.role || '关系未记', person, typeof p.val === "number" && Number.isFinite(p.val) ? { 好感: p.val } : undefined);
   }
   for (const item of st.dash?.items ?? []) {
     const node = g.node(item.name, '物品', {

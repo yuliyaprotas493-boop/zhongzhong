@@ -48,7 +48,17 @@ console.log('Running Zhongzhong architectural invariant checks...');
 // 4. 自由流式组件宽容解析与后台泄漏拦截
 {
   const parser = read('src/wanshi/protocol/parser.ts');
-  assert.ok(parser.includes('<{2,3}'), 'parser.ts must tolerate 2 or 3 angle brackets on widget tags');
+  const {default: ts} = await import('typescript');
+  const source = read('src/wanshi/protocol/widgetFence.ts');
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const { outsideWidgets } = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
+  assert.ok(parser.includes('outsideWidgets(') && parser.includes('WIDGET_TAG_OPEN_RE'), 'the reader and live parser must share the fence grammar');
+  for (const [open, close] of [['<<widget>>', '<<end>>'], ['<<<widget title="案卷">>>', '<<<end>>>'], ['```widget', '```']]) {
+    const text = ['前', open, '<p>内容</p>', '[界] {}', close, '后'].join('\n');
+    assert.equal(outsideWidgets(text), '前\n\n后');
+    assert.equal(outsideWidgets(text.split(close)[0]), '前\n');
+    assert.doesNotMatch(outsideWidgets(text, true), /内容|\[界\]/);
+  }
   assert.ok(parser.includes('isChronicleContLine'), 'parser.ts must absorb multi-line chronicle continuations');
   console.log('  [PASS] 4. Tolerant widget tag parser & multi-line chronicle leak guard');
 }

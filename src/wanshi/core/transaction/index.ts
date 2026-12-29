@@ -49,7 +49,7 @@ import { isStableId } from '../ids/id';
 import { sha256 } from '../random/sha256';
 import { runV2Transaction, STORE_ID, v2Available, compareAndSwapSavesJsonInTx, SAVES_SNAPSHOT_STORE, commitHistoryWriteSetInTx, archiveRowsInTx, archiveCountInTx, stageArchiveInTx, historyHotKey, HISTORY_EVENTS_STORE, HISTORY_HOT_STORE, type StoredHistoryState, type V2StoreTx } from '../saveIdb';
 import { checkSlotInvariants, isValidPendingOpenPayload, receiptIdsOf, TRUSTED_ACTORS, type ReceiptRecord } from './invariants';
-import { readSnapshotInTx, salvageSnapshotInTx } from '../saveSnapshotRecords';
+import { readActiveHeaderInTx, readSnapshotInTx, salvageSnapshotInTx } from '../saveSnapshotRecords';
 /** history.* 载荷校验只用纯函数（不改 history/*）：指纹重算与来源形状。 */
 import { contentFingerprint, sha256Hex } from '../history/canonical';
 import { EVENT_FINGERPRINT_DOMAIN, SOURCE_FINGERPRINT_DOMAIN, parseVersionKey, versionKey } from '../history/event';
@@ -1815,6 +1815,34 @@ export async function submitTurnRegistration(state: GameState, command: Batch) {
 
 // All preflights observed the same original head. Only account for revision
 // bumps from our own registrations after checking that head inside the CAS.
+// Legacy streaming writes (including notes and stat changes) are published in
+// kv/saves, not always as standalone V2 commands. Use the same committed world
+// for BOTH preview and final reset. Keep the branch, revision, receipt and CAS
+// guards; never replace the expected prior with a value from the new story.
+async function branchBase(tx: V2StoreTx, batch: Batch, slot: V2SlotRecord | undefined) {
+  if (!slot?.state || (slot.state.mechanism && slot.state.mechanism !== 'time-loop') ||
+      !batch.commands.some(c => c.kind === 'branch.transition' && isRecord(c.payload) && c.payload.move === 'restart')) return slot;
+  const header = await readActiveHeaderInTx(tx, batch.slotId);
+  if (!header || !isRecord(header.state)) throw new TxAbort('CONFLICT', 'branch.transition active snapshot missing');
+  const world = header.state;
+  if (world.mechanism !== 'time-loop' && !slot.state.mechanism) return slot;
+  const prior = slot.state.timeline;
+  if (world.mechanism !== 'time-loop' || (header.branchId ?? 'main') !== batch.branchId || !prior || !isRecord(world.timeline)
+      || world.timeline.iteration !== prior.iteration || world.timeline.boundary !== prior.boundary
+      || world.timeline.checkpointTurn !== prior.checkpointTurn
+      || JSON.stringify(world.timeline.checkpoint) !== JSON.stringify(prior.checkpoint)
+      || (slot.state.worldSeed && slot.state.worldSeed !== world.worldSeed)) {
+    throw new TxAbort('CONFLICT', 'branch.transition checkpoint changed');
+  }
+  const state = { ...slot.state };
+  for (const key of SETTLEMENT_RESET_FIELDS) {
+    const data = state as unknown as Record<string, unknown>;
+    if (Object.hasOwn(world,key)) data[key] = world[key];
+    else delete data[key];
+  }
+  return { ...slot, state };
+}
+
 async function attachSettlement(tx: V2StoreTx, slotId: string, state?: GameState) {
   if (!state || !hasStagedTurn(state)) return;
   const settlement = stagedTurns.get(state);
@@ -1875,7 +1903,7 @@ async function attachSettlement(tx: V2StoreTx, slotId: string, state?: GameState
     throw new TxAbort('CONFLICT', 'settlement publication and snapshot disagree');
   }
   const batch = await checked(settlement, slot);
-  await commitSettlement(tx, batch, hashBatch(batch), slot);
+  await commitSettlement(tx, batch, hashBatch(batch), await branchBase(tx,batch,slot));
   await consumeReceipts(tx, batch, await loadReceipts(tx, batch));
 }
 
@@ -2076,7 +2104,7 @@ async function executeInternal(batch: Batch, turnSnapshot?: TurnSnapshotAttachme
     // history 批的事务还要覆盖历史两个 store（其余族的事务范围不动）。
     const stores: readonly string[] = family === 'history'
       ? ['slots', 'tx', 'outbox', 'meta', 'backups', HISTORY_EVENTS_STORE, HISTORY_HOT_STORE, SAVES_SNAPSHOT_STORE]
-      : ['slots', 'tx', 'outbox', 'meta', 'backups', ...(mode?.archive ? [SAVES_SNAPSHOT_STORE] : [])];
+      : ['slots', 'tx', 'outbox', 'meta', 'backups', ...(mode?.archive || (mode?.preview && batch.commands.some(c => c.kind === 'branch.transition')) ? [SAVES_SNAPSHOT_STORE] : [])];
     await runV2Transaction(stores, mode?.preview ? 'readonly' : 'readwrite', async tx => {
       // 事务内重读幂等记录：同键同内容 → 返回原结果；同键异内容 → 幂等冲突（策略 §4.2）。
       const existing = (await tx.get('tx', batch.batchId)) as V2TxRecord | undefined;
@@ -2129,7 +2157,7 @@ async function executeInternal(batch: Batch, turnSnapshot?: TurnSnapshotAttachme
               throw new TxAbort('CONFLICT', `turn ${pub.turn} was already published by batch ${String(guard.batchId)}`);
             }
           }
-          planSettlement(batch, slotRec);
+          planSettlement(batch, await branchBase(tx,batch,slotRec));
         }
         outcome = { status: 'prepared' };
         return;

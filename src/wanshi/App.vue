@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { createChoiceGuard, createChoiceWriter } from './ui/choiceWriter';
+import { createChoiceWriter } from './ui/choiceWriter';
 import { motionClock } from './ui/streamReveal';
 import { updateTurnFeedback, visibleTurnStatus, type TurnFeedback, type TurnFeedbackEvent } from './ui/turnFeedback';
 import { createLocalMediaPool } from './genui/resources/localMedia';
@@ -16,28 +16,25 @@ import { createReplaySnapshotFactory } from './core/replaySnapshot';
 import { planColdSplit } from './core/mind/coldPlan';
 import { commitColdMind } from './core/mind/coldCommit';
 // 种种 · Vue 3 版：流式对话 + 存档 + 设置（本轮全链路接通）
-import { spacerCssHeight } from './viewport/segments';
-import { classifyFeedScroll, hasScrollDrift, isScrollbarPointer, shouldTreatKeyAsFeedScroll } from './viewport/scrollIntent';
-import { ReadAhead, nextIndices } from './viewport/readAhead';
-import {
-  ViewportWindow, computePins, HeightEstimator,
-  SHORT_STORY_LIMIT, MAX_ACTIVE, ESTIMATE_HEIGHT,
-  type PinInput, type ViewportSegment, type WindowPlan,
-} from './viewport/window';
+import BookFrame from './ui/edition/BookFrame.vue'
+import StorySurface from './ui/edition/StorySurface.vue'
+import StoryComposer from './ui/edition/StoryComposer.vue'
+import { writingPhase } from './shell/writingPhase'
+import { useBookNavigation } from './shell/useBookNavigation'
+import { useStoryViewport, type ReadingSurface } from './viewport/useStoryViewport'
 import { createTurnAudit } from './core/sgrAudit';
-import { reactive, ref, shallowRef, nextTick, computed, onMounted, onBeforeUpdate, onBeforeUnmount, watch, toRaw, markRaw, h } from 'vue';
-import { Expand, Plus, Archive, ArrowDownToLine, BookOpen, BookOpenText, Settings, Gem, Type, MapPin, CirclePlus, Search, PanelLeft, FlaskConical } from './ui/icons';
-import { newGameState, type CompositionReceipt, type ChoiceAuthorization, type ChoiceSubmission, type GameBlock, type GameState, type PendingLedgerEntry, type ThinkBlock } from './types';
+import { reactive, ref, shallowRef, nextTick, computed, onMounted, onBeforeUnmount, watch, toRaw, markRaw, h } from 'vue';
+import { ArrowDownToLine } from './ui/icons';
+import { newGameState, newChatState, type CompositionReceipt, type ChoiceAuthorization, type ChoiceSubmission, type GameBlock, type GameState, type StoryMark, type PendingLedgerEntry, type ThinkBlock } from './types';
 import { closePendingEntry, reopenPendingEntry } from './core/ledger';
 import { ReadOnlyReply, readOnlyReplyText } from './protocol/readOnlyReply';
 import { BlockParser, reportCells, isSettlementMessage, newCtx, resetBlockSeq, applyStats, type ParseCtx } from './protocol/parser';
 import { resetGenuiBlockSeq } from './genui/toBlocks';
 import { GenuiMessageStream, stampProtocol, usesGenuiKernel, parseAssistantV2Compositions, type MessagePart, type TurnParser } from './genui/messageKernel';
 import { K3HostSession, sealPublishedPanels, type K3HostStats } from './genui/k3Host';
-import { playerChronicleNotes } from './core/playerNotes';
 import BlockRenderer from './protocol/BlockRenderer.vue';
 import { canOfferCompatibilityDraft, legacyDraftOptions } from './protocol/compatDraft';
-import { clearCreationDraft, creationDraftKey, loadCreationDraft, saveCreationDraft } from './genui/creationDraft';
+import { clearCreationDraft, creationDraftKey, creationDraftUnsaved, loadCreationDraft, saveCreationDraft } from './genui/creationDraft';
 import { CreationCommitGuard } from './genui/creationSubmit';
 import { CREATION_INTENT, creationFields, inspectCreation, enrichCreationPlan, recoverCreationOptions, validateCreationFieldValues, collectCreationComposition, type CreationValidationContext } from './genui/creationContract';
 import { buildCreationPlan, isCreationContentBlock } from './genui/creationPlan';
@@ -81,6 +78,7 @@ function asyncShellPage(loader: () => Promise<unknown>, tab: 'xiuxian' | 'reader
     },
   });
 }
+const SavePicker = defineAsyncComponent(loaderWithTimeout(() => import('./ui/pages/SavesPage.vue')));
 const loadSettingsPage = () => import('./ui/SettingsPage.vue');
 const SettingsPage = defineAsyncComponent({
   loader: loaderWithTimeout(loadSettingsPage),
@@ -105,23 +103,24 @@ import {
   coldHostPersist,
 } from './core/mind/coldHost';
 import ComposerExpanded from './ui/ComposerExpanded.vue';
-import { TabIcon, Cards } from './ui/icons';
+import { ChevronDown, ArrowRight, X } from './ui/icons';
+import { MECHANISMS } from './text/mechanisms';
+import { quotedAction, storyMemories } from './core/storyDetails';
+import TimeCompare from './ui/edition/TimeCompare.vue'
+const TimeImprint = defineAsyncComponent(() => import('./ui/edition/TimeImprint.vue'));
 import { createOverlayFocus, trapTabKey } from './ui/focusTrap';
-import ModelSwitchList from './ui/ModelSwitchList.vue';
 
 const loadXiuxianPage = () => import('./ui/pages/XiuxianPage.vue');
 const XiuxianPage = asyncShellPage(loadXiuxianPage, 'xiuxian', '人物页');
 const loadReaderPage = () => import('./ui/pages/ReaderPage.vue');
 const ReaderPage = asyncShellPage(loadReaderPage, 'reader', '正文页');
 import { readChapters } from './core/chapters';
-import { readSceneAnchor } from './core/sceneAnchor';
 import { readCharacter } from './core/character';
 import { hasNewMajorBreakthrough, isBreakthroughEvent, jumpToMilestone, readMilestones, readStoryMilestones, type StoryMilestone } from './core/milestones';
 import { playSound, soundEnabled, unlockSound } from './core/sound';
-import { setTtsNotifier, speakingId } from './core/tts';
+import { setTtsNotifier, speakingId, speakTts, stopTts } from './core/tts';
 const loadTujianPage = () => import('./ui/pages/TujianPage.vue');
 const TujianPage = asyncShellPage(loadTujianPage, 'tujian', '图鉴页');
-import SidebarOverview from './ui/SidebarOverview.vue';
 import type { SidebarCategory } from './genui/art-policy/sidebar';
 const loadMorePage = () => import('./ui/pages/MorePage.vue');
 const MorePage = asyncShellPage(loadMorePage, 'more', '更多页');
@@ -141,7 +140,9 @@ function prefetchChunk(name: string) {
 function scheduleChunkPrefetch() {
   const conn = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return;
-  const queue = ['xiuxian', 'reader', 'tujian', 'more', 'settings'];
+  // The two likely next screens are small. Keep the catalog, library and
+  // connection editor on demand, especially when the phone is on cellular.
+  const queue = ['xiuxian', 'reader'];
   const step = () => {
     const name = queue.shift();
     if (!name) return;
@@ -155,7 +156,25 @@ function scheduleChunkPrefetch() {
   idle(step);
 }
 import ConfirmDialog from './ui/ConfirmDialog.vue';
-import StartPage from './ui/StartPage.vue';
+import { intervalsIn, returnsIn, roundLabel, sceneNumbers } from './core/storyIndex';
+import { storyStart, prepareOpening, preparedOpening } from './core/storyStart';
+import ChatStart from './ui/ChatStart.vue';
+import { ChatReply, chatBlocks } from './protocol/chatReply';
+import ChatText from './ui/edition/ChatText.vue';
+import StoryGallery from './ui/StoryGallery.vue';
+import ChatIndex from './ui/edition/ChatIndex.vue';
+import StoryShelf from './ui/edition/StoryShelf.vue';
+import { chatSaveName, hasMainConversation, storySaveName } from './core/mainConversation';
+import { bookTicket } from './core/bookTicket';
+const BookHandoff = defineAsyncComponent(loaderWithTimeout(() => import('./ui/BookHandoff.vue')));
+const incomingBook = ref(bookTicket(location));
+function closeBookHandoff() {
+  incomingBook.value = '';
+  if (bookTicket(location)) history.replaceState(history.state,'',location.pathname + location.search);
+}
+function checkBookHandoff() { incomingBook.value=bookTicket(location); }
+onMounted(()=>window.addEventListener('hashchange',checkBookHandoff));
+onBeforeUnmount(()=>window.removeEventListener('hashchange',checkBookHandoff));
 const GenrePicker = defineAsyncComponent({
   loader: loaderWithTimeout(() => import('./ui/GenrePicker.vue')),
   loadingComponent: ShellOverlayLoading,
@@ -171,9 +190,9 @@ const GenrePicker = defineAsyncComponent({
 });
 import { findGenreMeta, getGenreMeta, isXianxia, type GenreId } from './text/genreMeta';
 import type { MechanismId } from './text/mechanisms';
-import { creationRequest } from './text/creationRequest';
+
 import { STEPS } from './text/steps';
-import { applyReceipts, interactiveOrdinal, isInteractiveBlock, protocolDisplayText, restoreInteractiveDrafts, snapshotInteractiveDrafts, writeReceipt, type InteractiveDraft } from './protocol/forms';
+import { applyReceipts, hasLaterAssistant, interactiveOrdinal, isInteractiveBlock, protocolDisplayText, restoreInteractiveDrafts, snapshotInteractiveDrafts, writeReceipt, type InteractiveDraft } from './protocol/forms';
 import type { TurnOptions } from './core/engine';
 import { expandPanelEdits, hasUnappliedPanelEdit, withoutIncompleteEdits } from './genui/editWire';
 import { sealPreviousInputs } from './genui/renderer/carryDraft';
@@ -188,39 +207,12 @@ import type { Launch } from '../main'
 import { defineAsyncComponent } from 'vue'
 import { loadApis,loadWorlds } from './core/storage'
 import { DEFAULT_CFG,DEFAULT_CFG_GEMINI } from './text/defaultCfg'
-import { useShellConfirm, useImeComposer, useScrollHeader, CommandPalette } from './shell'
+import type { SceneSource } from './core/sceneSearch'
+import { useShellConfirm, useImeComposer, CommandPalette } from './shell'
 const bootProps=defineProps<{launch?:Launch}>()
 loadApis(DEFAULT_CFG,DEFAULT_CFG_GEMINI)
 loadWorlds()
 
-// createViewportController 是 2b 集成内容，本轮（2a）只用纯状态机函数
-import {
-  transitionOnUserScroll,
-  transitionOnJumpToBottom,
-  transitionOnAnimationEnd,
-  shouldAutoJumpOnResize,
-  transitionOnUserInterrupt,
-  type ScrollMode,
-  type StateMachineContext,
-  type ScrollMetrics,
-} from './viewport/stateMachine';
-// 2b：Scroll Anchoring 集成
-import {
-  ANCHOR_FORMAT,
-  captureAnchor,
-  hasLiveGlyph,
-  rebaseWidthAnchor,
-  mountedGroups,
-  readingBoundary,
-  isAnchorStale,
-  restoreAnchor,
-  type ScrollAnchor,
-} from './viewport/anchoring';
-// 2b：阅读位置持久化
-import {
-  saveReadingPosition,
-  loadReadingPosition,
-} from './viewport/positionStorage';
 import { bindVisibilityAutoPause } from './core/kernel/visibilityPause';
 import { boundedSuspendedProse, loadSuspendedTurn, clearSuspendedTurn, hasLegacySuspendedTurn, isSuspendResumeEnabled, type SuspendedProsePreview, type SuspendedTurn } from './core/kernel/turnSuspension';
 import { characterCores, peekTujian } from './core/tujian';
@@ -234,15 +226,19 @@ import { stampNewMessage } from './core/messageIdentity';
 import { parseOpenItemField, recordMissedOpenItemEcho, trimTerminalOpenItems, updateOpenItems } from './core/openItems';
 import { applyCandidateRollback, gateCandidateSave, snapshotCandidateBaseline, type CandidateBaseline } from './core/awareness/wire';
 import { appendInferenceAnnotations } from './core/awareness/annotations';
-import { carryTurnImages, hasPendingTurnImages } from './core/kernel/turnImages';
-import { activeApi, isApiConfigured, isHostProfile, saveApiProfile, bootSaves, loadState, saveState, saveStateConfirmed, replaceWorldConfirmed, commitScopedRecord, commitCompositionRecord, type ScopedEditResult, getSaveWriteBlockReason, getSaves, activeSlot, getRawSlotJson, switchSlot, getWorlds, safeParse, captureTurnHead, turnHeadMatches, saveTurnCandidate, historyScopeForState, readWorldClockForSlot, getApis, switchApi, isPresetApiProfile, presetProfileForModel, presetOwnModel, isSavesCorrupt, getSavesCorruptInfo, purgeSlotColdSegments, type SaveSlot, type TurnHead } from './core/storage';
+import { carryTurnImages, hasPendingTurnImages, msgImgs } from './core/kernel/turnImages';
+import { activeApi, isApiConfigured, bootSaves, loadState, saveState, saveStateConfirmed, replaceWorldConfirmed, commitScopedRecord, commitCompositionRecord, type ScopedEditResult, getSaveWriteBlockReason, getSaves, activeSlot, getRawSlotJson, getWorlds, safeParse, captureTurnHead, turnHeadMatches, getApis, saveTurnCandidate, historyScopeForState, readWorldClockForSlot, isSavesCorrupt, getSavesCorruptInfo, purgeSlotColdSegments, type SaveSlot, type TurnHead } from './core/storage';
+import { createSlotSafe, switchSlotSafe } from './core/saveIo';
 import { KEY, BACKGROUND_TURN_KEY } from './text/storageKeys';
-import { readDraft, saveDraft, draftUnsaved, readHistory, addToHistory } from './core/composerDraft';
+import { readDraft, saveDraft, transferOpeningDraft, draftUnsaved, readHistory, addToHistory } from './core/composerDraft';
 import { readEnterPreference, saveEnterPreference, type EnterBehavior } from './core/composerPrefs';
-import { readDraftQuote, saveDraftQuote, clearDraftQuote, createBookmarkIndex, bookmarkKeyForSlot, saveBookmark, deleteBookmark, hasBookmark, makeBookmarkId, type MessageQuote, type MessageBookmark } from './core/messageRef';
+import { readDraftQuote, quoteExcerpt, quoteForMessages, saveDraftQuote, clearDraftQuote, bookmarkKeyForSlot, type MessageQuote } from './core/messageRef';
 
 
+import { CLUE_LIMIT, type Passage, carryMarks, findPassage, hasMark, keptIn, passageAt, storyMarks, updateMark } from './core/storyMarks'
 const state = ref<GameState>(newGameState());
+const memoryCount = computed(()=>storyMemories(state.value.timeline?.memory,state.value.character?.姓名).length);
+const returnMoments = computed(() => returnsIn(state.value));
 const pendingLifeActions = computed(()=>pendingLifeRequests(state.value));
 // Only the caller still dispatching this exact ID may say it is in progress.
 // Restarted, detached or failed requests remain subject to manual review.
@@ -268,7 +264,7 @@ const savesNewer = ref(false);
 const bootSettled = ref(false);
 const genre = computed(() => getGenreMeta(state.value.genre));
 const genreSupported = computed(() => !!findGenreMeta(state.value.genre));
-const xianxia = computed(() => isXianxia(genre.value.id));
+const xianxia = computed(() => !state.value.chat && isXianxia(genre.value.id));
 
 
 const genrePickerOpen = ref(false);
@@ -282,9 +278,25 @@ const skeletonShape = skeletonPresentationFor;
 function skeletonSlotKey(entry: Extract<MessagePart, { kind: 'composition' }>, path: string): string {
   return entry.partial?.stream?.entries.find(e => e.path === path)?.slotId ?? path;
 }
-async function browse(query='', id='') {
-  initialQuery.value = query;
+let pendingStoryStart: (() => void) | undefined;
+const pendingPremise = ref('');
+const initialMode = ref<MechanismId>();
+function chooseWorld(id:GenreId, mode?:MechanismId, path?:'quick') {
+  startNew(id, mode,pendingPremise.value,path);
+}
+async function browse(id='', pickOnly=false, mode?:MechanismId, query='') {
+  const { genre: selected, mechanism: inferred } = storyStart(query,id);
+  const mechanism = mode ?? inferred;
+  if (selected && !pickOnly) {
+    const begin = () => startNew(selected.id,mechanism,query.trim());
+    if (!bootSettled.value) pendingStoryStart = begin;
+    else begin();
+    return;
+  }
+  pendingPremise.value = query.trim();
+  initialQuery.value = '';
   initialGenre.value = id;
+  initialMode.value = mechanism;
   // Mount on first use only: the picker pulls the full genre catalogue,
   // which must not download on the first screen. Mount closed first so
   // the picker's open watcher fires after the async chunk resolves.
@@ -314,26 +326,22 @@ watch(pendingLeave, active => {
   else window.removeEventListener('beforeunload', guardUnsavedTurn);
 }, { flush: 'sync' });
 onBeforeUnmount(() => window.removeEventListener('beforeunload', guardUnsavedTurn));
-const appRoot = ref<HTMLElement | null>(null);
-const storyFeed = ref<HTMLElement | null>(null);
-const feedInner = ref<HTMLElement | null>(null);
-const composerWrap = ref<HTMLElement | null>(null);
-const input = ref('');
+const storySurface = shallowRef<ReadingSurface | null>(null)
+const input = ref(bootProps.launch?.draft ?? '');
 // 输入框当前内容属于哪个槽：切档时 activeSlot 已是新槽，草稿必须按归属槽落盘，
 // 不能按 activeSlot 落（v1.3.149 真机：甲乙切档串草稿，旧话写进新槽再读回）。
 let draftSlotId = '';
-const inputEl = ref<HTMLTextAreaElement | null>(null);
+const composer = shallowRef<InstanceType<typeof StoryComposer> | null>(null)
+const inputEl = computed(() => composer.value?.editor ?? null)
 const choiceWriter = createChoiceWriter(() => draftSlotId, persistDraft, () => {
   closeHistory();
   inputEl.value?.focus({ preventScroll: true });
 });
 const writing = choiceWriter.active;
-const writeGuard = createChoiceGuard();
 const editorText = computed({
   get: () => writing.value?.block.freeText ?? input.value,
   set: (v:string) => { if (writing.value) writing.value.block.freeText = v; else if (v !== input.value) editDraft(v); },
 });
-watch(writing, () => nextTick(resizeInput));
 const writeLabel = computed(() => {
   const t = writing.value;
   if (!t) return '';
@@ -364,17 +372,10 @@ const toast = ref('');
 const toastAction = ref<{ label: string; run: () => void } | null>(null);
 const screen = ref<'home' | 'game'>('home');
 // 存档已并入设置抽屉的存档子页（唯一存档页），不再有独立存档页；各入口统一打开抽屉存档子页。
-const activeTab = ref<'story' | 'xiuxian' | 'reader' | 'tujian' | 'more'>('story');
-const visited = reactive(new Set<string>())
-watch(activeTab, tab=>visited.add(tab), {flush:'sync'})
-/* perf：切页 rise-in 只播首次进入——v-show 切 display 会重启动画，
-   复访页签加 .pane-settled 关掉，内容即时到位。 */
-const enteredTabs = new Set<string>(['story'])
-const settledTabs = reactive(new Set<string>())
-watch(activeTab, tab=>{
-  if (enteredTabs.has(tab)) settledTabs.add(tab);
-  else enteredTabs.add(tab);
-}, {flush:'sync'})
+const {
+  activeTab, worldView, showWorld, visited, readerImmersive,
+  sidebarCollapsed, toggleSidebar, selectPage, resetPages
+} = useBookNavigation()
 /* perf：等当前帧真正画完再跑重活（双 rAF：第二帧回调在首帧绘制之后）。
    发送/选项先上屏气泡+thinking，持久化与开跑延后一帧。 */
 function afterPaint(fn: () => void) {
@@ -415,52 +416,6 @@ watch(settingsVisible, visible => {
     settingsWatchdog = null;
   }
 });
-const readerImmersive = ref(false);
-// The persisted bookmark intentionally stores no DOM nodes. Keep one visible
-// word only for this same mounted story view while the reader visits another
-// in-app tab; phone rotation/reflow must not reuse the old pixel position.
-let offTabStoryWord: { slot: string; anchor: ScrollAnchor } | undefined;
-
-// 2b：切页时保存/恢复阅读位置
-watch(activeTab, (newTab, oldTab) => {
-  const slot = activeSlot();
-  if (!slot) return;
-
-  // Capture before v-show hides the DOM, and while the player really was
-  // reading. Following, a stale slot, and a removed paragraph use the old path.
-  if (oldTab === 'story') {
-    const feed = storyFeed.value;
-    const live = feed?.clientHeight && scrollMachine.value.mode === 'reading' ? captureAnchor(feed, true) : null;
-    offTabStoryWord = feed && live && hasLiveGlyph(feed, live) ? { slot: slot.id, anchor: live } : undefined;
-    if (feed && live) {
-      scrollAnchor.value = live;
-      // Switching views ends the old reading gesture. Its short grace period
-      // must not veto a quick return; a fresh user scroll can still veto it.
-      userGestureUntil = 0;
-      pendingReaderIntent = false;
-      markSelfScroll(feed);
-    }
-    persistReadingPosition();
-  }
-
-  // 进入叙事页时恢复位置（unless following mode）
-  if (newTab === 'story') {
-    const parked = offTabStoryWord;
-    offTabStoryWord = undefined;
-    nextTick(() => {
-      const feed = storyFeed.value;
-      if (!feed?.clientHeight || activeTab.value !== 'story' || activeSlot()?.id !== slot.id) return;
-
-      const sameLiveWord = parked?.slot === slot.id && hasLiveGlyph(feed, parked.anchor);
-      const savedAnchor = sameLiveWord ? parked.anchor : loadReadingPosition(slot.id);
-      if (savedAnchor) {
-        if (sameLiveWord) markSelfScroll(feed);
-        scrollAnchor.value = savedAnchor;
-        void restoreSavedViewport(feed, savedAnchor);
-      }
-    });
-  }
-});
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 interface Group { userEcho?: string; apiAction?: boolean; awaitingSave?: readonly Extract<MessagePart, { kind: 'composition' }>[]; interrupted?:boolean; withdrewPanel?:boolean; userIndex?:number; meta?: boolean; id: number; blocks: GameBlock[]; userText: string | null; userImages: string[]; thinking: boolean; feedback?: TurnFeedback; assistantIndex?: number; compositions?: readonly Extract<MessagePart, { kind: 'composition' }>[]; draftKeep?: InteractiveDraft[] }
@@ -478,455 +433,44 @@ function syncK3(published?: Group) {
 }
 onBeforeUnmount(resetK3);
 
-/* ── U05 窗口化阅读（接入点） ───────────────────────────────────────────────
- * 渲染模型：组 → 段（spacer/group）。活动组有上限（MAX_ACTIVE），短篇（≤ SHORT_STORY_LIMIT）
- * 全渲染与旧路径逐像素等价；锚点由我们托管（.feed overflow-anchor:none，禁掉浏览器原生锚定）。
- * 纯逻辑全在 viewport/window.ts 里，这里只做 DOM 接线。 */
-const viewportWindow = new ViewportWindow();
-const groupIds=computed(()=>groups.map(g=>g.id))
-let indexedIds:readonly number[]|undefined,indexedGap=-1
-const basePins=computed(()=>computePins(viewportPinInputs(),{
-  liveIndex:groups.length-1,characterPhase:state.value.phase==='character'
-}))
-const viewportPlan = shallowRef<WindowPlan | null>(null);
-const viewportGap = ref(40);
-/** 实际渲染的段序列。计划还没算出来时用有界兜底窗口，绝不留空（首屏不闪空）。 */
-const viewportSegments = computed<ViewportSegment[]>((previous) => {
-  const plan = viewportPlan.value;
-  if (!plan || plan.groupCount !== groups.length) return fallbackSegments(groups.length, viewportGap.value);
-  // 实组高度归 DOM 管，只有组身份或空档范围/高度变化才需重绘。
-  const next = plan.segments;
-  return previous && previous.length === next.length && next.every((s,i) => {
-    const p = previous[i];
-    return s.type === 'group' ? p.type === 'group' && s.index === p.index
-      : p.type === 'spacer' && s.start === p.start && s.end === p.end && s.height === p.height;
-  }) ? previous : next;
+// A reference is a discrete navigation request. Rendering the tab and selecting
+// the leaf are one transaction; no delayed restoration competes with the result.
+function locateStorySource(source: SceneSource) {
+  const slot = activeSlot()
+  const message = state.value.messages[source.index]
+  if (!slot || !message) return
+  const index = groups.findIndex(g => g.assistantIndex === source.index || g.userIndex === source.index)
+  if (index < 0) { notify('原文不在这份存档里。'); return }
+  activeTab.value = 'story'
+  void openSource(index, el => targetPassage(el,index,source))
+}
+function targetPassage(feed:HTMLElement, i:number, source:SceneSource) {
+  if (state.value.messages[source.index]?.role==='user')
+    return feed.querySelector<HTMLElement>('.user-message[data-group-index="'+i+'"]') ?? undefined
+  const group=feed.querySelector<HTMLElement>('.assistant-group[data-group-index="'+i+'"]')
+  if (!group) return
+  if (source.widget) {
+    return Array.from(group.querySelectorAll<HTMLElement>('.zz-widget,.zz-widget-pill')).find(el=>
+      (el.querySelector('.zz-pill-text')?.textContent?.trim() || el.getAttribute('aria-label'))===source.widget)
+  }
+  const plain=(s:string)=>s.replace(/\{([^{}|]+)\|[^{}]*\}/gu,'$1').replace(/[\s*]+/gu,'')
+  const text=plain(source.text.split('\n')[0])
+  return Array.from(group.querySelectorAll<HTMLElement>('.prose-para,.chat-text :is(li,h2,h3,blockquote,pre)')).find(el=>plain(el.innerText).includes(text))
+}
+const reader = computed(() => readChapters(state.value, 'reading'));
+const roleName = computed(() => {
+  const {道号,姓名} = readCharacter(state.value);
+  return [道号,姓名].find(name=>typeof name==='string' && name.trim())?.trim() || '尚未留名';
 });
-let viewportFrame = 0, viewportApplying = false, viewportNeedsMeasure = true;
-let viewportDirection = 0, viewportLastTop = 0;
-let viewportPinOverflows = 0;
-// 用户手势时钟：手指/滚轮动过之后一段时间内，吸底与锚点补偿一律让位。
-// 没有它会出现死循环——上滑触发 scheduleViewport，updateViewport 在 following
-// 模式把视图吸回底部并续上 120ms 程序滚动窗口，窗口内的用户滚动又不翻
-// reading，于是怎么滑都滑不动（创角表单在场、内容频繁重排时最明显）。
-let userGestureUntil = 0;
-const userGesturing = () => performance.now() <= userGestureUntil;
-// D1：自写 scrollTop 的落点登记。scroll 事件位置偏离落点超容差 = 外部滚动
-// （键盘/滚动条/程序跳位），不靠时间窗猜，见 viewport/scrollIntent.ts。
-let viewportExpectedTop: number | null = null;
-// 刷新/载入恢复阅读位置期间：禁止吸底与锚点过期重捕获。开机 feed 先落底
-// （following），恢复的 updateViewport 若按当前位置判锚点过期、或贴底翻
-// following 清锚，随后吸底就把中段位置冲回卷尾（v1.3.149 真机刷新跳底）。
-let restoringViewport = false;
-let viewportSettleTimer: ReturnType<typeof setTimeout> | null = null;
-function markSelfScroll(feed: HTMLElement) {
-  viewportExpectedTop = feed.scrollTop;
+const pbCatalogFocus = shallowRef<{ category: SidebarCategory|'全部'; name?:string; revision: number }>();
+function openCatalogEntry(name?:string) {
+  pbCatalogFocus.value={category:'全部',name,revision:++pbCatalogRevision}
+  activeTab.value='tujian'
 }
-// 外部/手势滚动期间补偿让位；停稳后补一次 updateViewport 做锚点补偿与窗口收尾。
-function scheduleViewportSettle() {
-  if (viewportSettleTimer) clearTimeout(viewportSettleTimer);
-  const wait = Math.max(50, userGestureUntil - performance.now() + 50);
-  viewportSettleTimer = setTimeout(() => {
-    viewportSettleTimer = null;
-    if (!userGesturing() && !settingsOpen.value && !drawerOpen.value) pinSettledWord();
-    scheduleViewport();
-  }, wait);
-}
-let viewportObserver: ResizeObserver | null = null;
-const viewportObserved = new Set<HTMLElement>();
-/** IME 组字中的组 id → 宽限到期时间戳（组字结束后仍保守 pin 一会儿，等草稿落定）。 */
-const composingGroups = new Map<string, number>();
-/** 文本高度估算器：按实测样本在线校准，供预热时精修未挂载组的高度。 */
-const heightEstimator = new HeightEstimator();
-
-/**
- * 本地预热（read-ahead）：窗口移动方向上相邻未挂载组，按本地已解析内容精修高度估算。
- * 纯本地同步计算，不调模型、不联网；走有界调度（并发上限 + 缓存上限）与过期取消。
- */
-const localReadAhead = new ReadAhead<number>((i, { signal }) => {
-  if (signal.aborted) return 0;
-  const g = groups[i];
-  if (!g) return 0;
-  const base = g.userText ? 44 : 0;   // 用户气泡的固定部分（padding + 行高）
-  return heightEstimator.estimate(groupCharCount(i), base);
-}, {
-  maxPending: 4,
-  maxEntries: 24,
-  maxChars: 4344000,
-  sizeOf: () => 1,
-  onReady: (i, value) => {
-    if (value === undefined) return;
-    if (viewportWindow.refine(i, value)) scheduleViewport();
-  },
-});
-
-/**
- * 兜底段序列：计划还没跟上这一帧时用。
- * 短篇全渲染；长篇沿用上一次的挂载集（并补上末组 live），不让画面跳回开头。
- */
-function fallbackSegments(count: number, gap: number): ViewportSegment[] {
-  if (count <= 0) return [];
-  if (count <= SHORT_STORY_LIMIT) return groups.map((_, i) => ({ type: 'group' as const, index: i, height: 0 }));
-  const prev = viewportPlan.value?.active ?? [];
-  const active = [...new Set([...prev.filter(i => i >= 0 && i < count - 1), count - 1])].sort((a, b) => a - b);
-  if (!active.length) {
-    for (let i = 0; i < Math.min(MAX_ACTIVE, count - 1); i++) active.push(i);
-    active.push(count - 1);
-  }
-  // 索引还没跟上这一帧，先按估算高度铺占位，下一帧由计划接管。
-  const est = ESTIMATE_HEIGHT + gap;
-  const segments: ViewportSegment[] = [];
-  let cursor = 0;
-  for (const i of active) {
-    if (i > cursor) { segments.push({ type: 'spacer', start: cursor, end: i, height: (i - cursor) * est }); cursor = i; }
-    segments.push({ type: 'group', index: i, height: 0 });
-    cursor = i + 1;
-  }
-  if (cursor < count) segments.push({ type: 'spacer', start: cursor, end: count, height: (count - cursor) * est });
-  return segments;
-}
-
-function viewportGroupId(target: EventTarget | null) {
-  return target instanceof Element ? target.closest<HTMLElement>('[data-group-id]')?.dataset.groupId : undefined;
-}
-/** 仍在组字宽限内的组 id（组字结束后再保守 pin 一小会儿，等草稿落定）。 */
-function activeComposingIds(now: number): Set<string> {
-  const live = new Set<string>();
-  for (const [id, until] of composingGroups) {
-    if (until > now) live.add(id); else composingGroups.delete(id);
-  }
-  return live;
-}
-function onFeedComposition(e: CompositionEvent) {
-  const id = viewportGroupId(e.target); if (!id) return;
-  // 组字结束后也不立刻放掉：宽限期内该组一直 pin，组字与草稿都不会丢。
-  composingGroups.set(id, performance.now() + 3000);
-  scheduleViewport();
-}
-/** 组内容字数（估高用；只数本地已解析文本，不调模型）。 */
-function groupCharCount(index: number): number {
-  const g = groups[index]; if (!g) return 0;
-  let chars = (g.userEcho ?? g.userText ?? '').length;
-  for (const b of g.blocks) {
-    const t = (b as { text?: string }).text;
-    if (typeof t === 'string') chars += t.length;
-  }
-  return chars;
-}
-/** 组参与 pin 判定所需的最小信息。 */
-function viewportPinInputs(): PinInput[] {
-  const last = groups.length - 1;
-  return groups.map((g, i) => ({
-    id: g.id,
-    hasDraft: !!g.draftKeep?.length,
-    // 历史 composition 是已结算回放（inert），卸载安全；只有近端未结算的才 pin，
-    // 否则长篇里每个带组件的组都常驻，活动集上限形同虚设。草稿/焦点/组字仍全程 pin。
-    hasComposition: i >= last - 16 && !!g.compositions?.length,
-    // 仍未决定的交互块可能攥着组件私有未提交状态：近端一律 pin，历史已结算的卸载安全。
-    hasOpenInteraction: i >= last - 16 && g.blocks.some(b => {
-      if (b.type !== 'choices' && b.type !== 'proposal' && b.type !== 'form') return false;
-      const x = b as { done?: boolean; sent?: string | null };
-      return !x.done && !x.sent;
-    }),
-  }));
-}
-/** 量已挂载组的盒高（组内首个兄弟节点顶 → 末个兄弟节点底），回填索引并校准估算器。 */
-function measureMounted(inner: HTMLElement): boolean {
-  const nodes = mountedGroups(inner);
-  const boxes = new Map<string, { top: number; bottom: number }>();
-  const mounted = new Set(nodes);
-  const boundary = readingBoundary(scrollAnchor.value);
-  if (boundary && inner.contains(boundary)) {
-    mounted.add(boundary);
-    if (!viewportObserved.has(boundary)) {
-      viewportObserver?.observe(boundary, { box: 'border-box' });
-      viewportObserved.add(boundary);
-    }
-  }
-  for (const node of viewportObserved) if (!mounted.has(node)) { viewportObserver?.unobserve(node); viewportObserved.delete(node); }
-  for (const node of nodes) {
-    if (!viewportObserved.has(node)) { viewportObserver?.observe(node); viewportObserved.add(node); }
-    const id = node.dataset.groupId; if (!id) continue;
-    const rect = node.getBoundingClientRect();
-    // 用户独占一组时，隐藏的空回复 rect.bottom 为 0：不能拿它和负坐标合算数万像素的假高度。
-    if (rect.height <= 0) continue;
-    const b = boxes.get(id);
-    if (b) { if (rect.bottom > b.bottom) b.bottom = rect.bottom; }
-    else boxes.set(id, { top: rect.top, bottom: rect.bottom });
-  }
-  let changed = false;
-  for (const [id,box] of boxes) {
-    const i = viewportWindow.indexOfId(id);
-    if (i < 0 || box.bottom <= box.top) continue;
-    const h = box.bottom - box.top;
-    if (viewportWindow.measure(i, h)) changed = true;
-    heightEstimator.sample(groupCharCount(i), h);
-  }
-  return changed;
-}
-/** feed 内容里第一组（索引原点）的位置：视口顶的索引坐标 = scrollTop - base。 */
-function viewportContentBase(feed: HTMLElement, inner: HTMLElement): number {
-  const first = inner.querySelector<HTMLElement>('[data-group-id], .viewport-spacer');
-  if (!first) return 0;
-  const feedRect = feed.getBoundingClientRect();
-  const innerRect = inner.getBoundingClientRect();
-  return feed.scrollTop + (first.getBoundingClientRect().top - innerRect.top) + (innerRect.top - feedRect.top);
-}
-function setFeedScrollTop(feed: HTMLElement, top: number) {
-  const previous = feed.style.scrollBehavior;
-  feed.style.scrollBehavior = 'auto';
-  feed.scrollTop = Math.max(0, top);
-  feed.style.scrollBehavior = previous;
-  markSelfScroll(feed);
-}
-/** 落到真文末（用真实 scrollHeight，不用索引估算）。 */
-function scrollFeedToBottom(feed: HTMLElement) {
-  const previous = feed.style.scrollBehavior;
-  feed.style.scrollBehavior = 'auto';
-  feed.scrollTop = feed.scrollHeight;
-  feed.style.scrollBehavior = previous;
-  markSelfScroll(feed);
-}
-function scheduleViewport() {
-  // 待执行的 rAF 本身就是脏标记；不能在消费它后无条件再排一次。
-  if (viewportFrame) return;
-  viewportFrame = requestAnimationFrame(() => { viewportFrame = 0; void updateViewport(); });
-}
-let restoreToken = 0;
-async function restoreSavedViewport(feed: HTMLElement, anchor: ScrollAnchor) {
-  if (!groups.length) return;
-  const token = ++restoreToken;
-  restoringViewport = true;
-  scrollMachine.value = { ...scrollMachine.value, mode: 'reading' };
-  scrollAnchor.value = anchor;
-  try {
-    await updateViewport();
-    // 稳定身份优先认组下标（组 id 是会话序号，载入次数不同会错位）；
-    // 旧锚无下标才走 id/绝对位置降级。
-    const i = anchor.groupIndex !== undefined && anchor.groupIndex >= 0 && anchor.groupIndex < groups.length
-      ? anchor.groupIndex
-      : viewportWindow.resolveAnchorIndex(anchor.id, anchor.absoluteTop, (anchor.v ?? 0) >= 2);
-    const resolved: ScrollAnchor = { ...anchor, id: String(viewportWindow.idAt(i) ?? anchor.id), groupIndex: i, v: ANCHOR_FORMAT };
-    scrollAnchor.value = resolved;
-    // 恢复不是一帧的事：窗口换段后实测高回填、spacer 收缩，scrollHeight
-    // 会在几帧内塌一截，浏览器把 scrollTop 钳到底，单次落位就被冲掉
-    // （v1.3.151 复验：桌面手机中段刷新都跳）。恢复期内逐帧按锚重落，
-    // 直到位置与总高连续三帧稳定；用户一动手立刻让位。
-    let stable = 0, lastHeight = -1, lastTop = -1;
-    for (let frame = 0; frame < 240 && stable < 5; frame++) {
-      if (token !== restoreToken || userGesturing()) break;
-      setFeedScrollTop(feed, viewportWindow.contentOffsetOf(i));
-      await updateViewport();
-      if (!restoreAnchor(feed, resolved)) setFeedScrollTop(feed, viewportWindow.contentOffsetOf(i));
-      markSelfScroll(feed);
-      await new Promise<void>(r => requestAnimationFrame(() => r()));
-      const top = feed.scrollTop, height = feed.scrollHeight;
-      // 锚点组真到预期位置才算稳定：被 scrollHeight 钳在卷尾时位置也
-      // 「稳定」，但那不是恢复成功（估算高塌陷期间最容易误判）。
-      const el = feed.querySelector<HTMLElement>(`[data-group-index="${i}"]`);
-      const reached = !!el && Math.abs((el.getBoundingClientRect().top - feed.getBoundingClientRect().top) - (resolved.viewportOffset - (resolved.groupOffset ?? 0))) <= 2;
-      if (reached && Math.abs(top - lastTop) <= 1 && height === lastHeight) stable++;
-      else stable = 0;
-      lastTop = top; lastHeight = height;
-    }
-    if (token !== restoreToken) return;
-    // 落位后补上只在本次阅读有效的段落锚。
-    scrollAnchor.value = captureAnchor(feed) ?? resolved;
-    markSelfScroll(feed);
-    // 恢复时忽略程序滚动；落点稳定后可能不再产生 scroll 事件，只同步回底入口。
-    if (storyFeed.value === feed && feed.clientHeight && scrollMachine.value.mode === 'reading') {
-      showJump.value = distanceFromBottom(feed) > followThreshold;
-    }
-  } finally { if (token === restoreToken) restoringViewport = false; dockLastScrollY = feed.scrollTop; dockAccum = 0; }
-}
-// 预绘制补偿与换段补偿共用同一写入口；布局位移不应算成手指下滑收起底栏。
-function compensateReading(feed: HTMLElement, anchor: ScrollAnchor) {
-  const before = feed.scrollTop;
-  if (!restoreAnchor(feed, anchor)) return;
-  const amount = Math.abs(feed.scrollTop - before);
-  if (!amount) return;
-  dockLastScrollY = feed.scrollTop;
-  markSelfScroll(feed);
-  feed.dataset.viewportCompensation = String(Math.round(amount));
-}
-function holdPrefix(segments: ViewportSegment[], prior: ViewportSegment[] | undefined, pin: number, shift: number, gap: number) {
-  if (Math.abs(shift) <= .5) return;
-  const i = segments.findIndex(s => s.type === 'spacer' && s.end <= pin);
-  const spacer = segments[i], old = prior?.[i];
-  if (spacer?.type !== 'spacer') return;
-  // 消除同一空档反复测量的亚像素噪声，避免长按滚动时正文逐帧滑移。
-  const size = Math.max(gap, spacer.height + shift);
-  spacer.height = old?.type === 'spacer' && old.start === spacer.start && old.end === spacer.end
-    && Math.abs(old.height - size) < 1 ? old.height : size;
-}
-async function updateViewport(forceTail = false) {
-  const feed = storyFeed.value, inner = feedInner.value;
-  if (!feed || !inner) return;
-  if (viewportApplying) { scheduleViewport(); return; }
-  if (!groups.length) { viewportPlan.value = null; return; }
-  const viewportHeight = feed.clientHeight;
-  if (!viewportHeight) return;  // 面板不可见：等可见了再算，别把窗口算塌
-  if (!forceTail) { restoreReaderWidth(feed); pauseAutoFollowingField(feed); }
-  viewportApplying = true;
-  try {
-    const gap = parseFloat(getComputedStyle(inner).rowGap) || 0;
-    if (gap !== viewportGap.value) viewportGap.value = gap;
-    if(indexedIds!==groupIds.value||indexedGap!==gap){
-      viewportWindow.setGroups(groupIds.value,gap)
-      indexedIds=groupIds.value
-      indexedGap=gap
-    }
-    // 先量旧窗口里已经挂着的组（高度回填后计划才准）。
-    if (viewportNeedsMeasure) { measureMounted(inner); viewportNeedsMeasure = false; }
-    const pins=basePins.value.slice()
-    const dynamic=new Set(activeComposingIds(performance.now()))
-    for (const {cue} of currentRevisions.value.values()) if (cue) dynamic.add(String(cue.groupId))
-    const focus=viewportGroupId(document.activeElement)
-    if(focus)dynamic.add(focus)
-    for(const id of dynamic){
-      const index=viewportWindow.indexOfId(id)
-      if(index>=0&&!pins.includes(index))pins.push(index)
-    }
-    const reading = !forceTail && (restoringViewport || scrollMachine.value.mode === 'reading');
-    // D1：手势/外部滚动进行中（键盘平滑、滚动条拖拽、程序跳位、触摸惯性），
-    // 锚点按当前位置现捕获，补偿让位——按旧锚点 restore 会把视图拉回、
-    // 还会取消平滑滚动动画。停稳后 scheduleViewportSettle 补补偿。
-    const drifted = hasScrollDrift(feed.scrollTop, viewportExpectedTop);
-    if (drifted) userGestureUntil = Math.max(userGestureUntil, performance.now() + 400);
-    const gesturing = userGesturing();
-    let anchor = reading
-      ? (restoringViewport ? scrollAnchor.value
-        : (viewportPanelAnchor ?? (gesturing ? (captureAnchor(feed) ?? scrollAnchor.value) : (scrollAnchor.value ?? captureAnchor(feed)))))
-      : null;
-    if (anchor && gesturing) scrollAnchor.value = anchor;
-    if (anchor && !restoringViewport && !gesturing && !drifted
-      && Math.abs(feed.scrollTop - (anchor.absoluteTop - anchor.viewportOffset)) > 2) {
-      const fresh = captureAnchor(feed);
-      if (fresh) { anchor = fresh; scrollAnchor.value = fresh; }
-      // 停稳时已在底部附近：回 following，按钮藏起，新内容继续吸底。
-      if (distanceFromBottom(feed) <= followThreshold) {
-        scrollMachine.value = { ...scrollMachine.value, mode: 'following', lastScrollTop: feed.scrollTop };
-        scrollAnchor.value = null;
-        anchor = null;
-        showJump.value = false;
-      }
-    }
-    // 手势内不写 scrollTop。按组锚把上方估高→实高的前缀差暂借给占位，停稳再补偿。
-    const pin = anchor ? viewportWindow.indexOfId(anchor.id) : -1;
-    if (pin >= 0 && !pins.includes(pin)) pins.push(pin);
-    const base = viewportContentBase(feed, inner);
-    // 停稳首帧仍按锚点换算索引坐标；归还占位前的 scrollTop 可能偏出一屏，
-    // 若按它选窗口，补偿落点旁正在读的几段会被卸载一帧。只有手势中才借占位。
-    const anchored = pin >= 0 && !restoringViewport && groups.length > SHORT_STORY_LIMIT
-      && anchor!.viewportOffset < viewportHeight;
-    const holding = anchored && gesturing;
-    const prior = holding ? viewportPlan.value?.segments : undefined;
-    const offset = anchored ? anchor!.absoluteTop - (anchor!.groupOffset ?? 0) - base : 0;
-    const shift = anchored ? offset - viewportWindow.contentOffsetOf(pin) : 0;
-    const beforeTop = anchor && !gesturing ? feed.scrollTop : -1;
-    const scrollTop = (forceTail || (!restoringViewport && autoStick.value && !userGesturing()))
-      ? Math.max(0, viewportWindow.contentHeight - viewportHeight)
-      : Math.max(0, feed.scrollTop - base - shift);
-    const plan = viewportWindow.plan({ scrollTop, viewportHeight, direction: viewportDirection, pins });
-    if (holding) holdPrefix(plan.segments, prior, pin, shift, gap);
-    if (plan.pinOverflow) viewportPinOverflows++;
-    viewportPlan.value = plan;
-    feed.dataset.viewportActive = String(plan.active.length);
-    if (k3HostStats.value) {
-      feed.dataset.k3Segments = String(k3HostStats.value.segments);
-      feed.dataset.k3Continued = String(k3HostStats.value.continued);
-      feed.dataset.k3Rejected = String(k3HostStats.value.rejected);
-    }
-    feed.dataset.viewportPinOverflows = String(viewportPinOverflows);
-    await nextTick();
-    // 新挂载的组再量一次；高度变了段高（spacer）跟着重算。
-    if (measureMounted(inner)) {
-      const segments = viewportWindow.segmentsFor(plan.active);
-      if (holding) holdPrefix(segments, prior, pin, offset - viewportWindow.contentOffsetOf(pin), gap);
-      viewportPlan.value = { ...plan, segments };
-      await nextTick();
-      scheduleViewport();
-    }
-    // D1：外部跳位可能落在未挂载区，换段前捕获的锚点组是错的；
-    // 窗口挪过来、量完高之后按当前位置重捕获，停稳补偿才不拉偏。
-    if (anchor && gesturing && anchor!==viewportPanelAnchor) {
-      const fresh = captureAnchor(feed);
-      if (fresh) { anchor = fresh; scrollAnchor.value = fresh; }
-    }
-    // 换段 / 改高之后按锚点补偿：锚点上方的高度差一并补回，阅读位置不动。
-    if (anchor && gesturing) {
-      scheduleViewportSettle();
-    } else if (anchor && !restoringViewport && isAnchorStale(feed.scrollTop, anchor)
-      && !(beforeTop > feed.scrollTop && distanceFromBottom(feed) <= 1 && !isAnchorStale(beforeTop, anchor))) {
-      // 过期锚点不恢复（滚轮上翻后被拉回的最后一道门）：按当前位置重捕获。
-      const fresh = captureAnchor(feed);
-      if (fresh) { anchor = fresh; scrollAnchor.value = fresh; }
-    } else if (anchor) {
-      compensateReading(feed, anchor);
-      scrollAnchor.value = anchor;
-    } else if (forceTail || (!restoringViewport && autoStick.value)) {
-      if (!forceTail && userGesturing()) scheduleViewportSettle();
-      else scrollFeedToBottom(feed);
-    }
-    markSelfScroll(feed);
-    if (!forceTail && scrollMachine.value.mode==='reading') showJump.value=distanceFromBottom(feed)>followThreshold;
-    localReadAhead.reconcile(nextIndices(plan.start, plan.end, groups.length, viewportDirection).filter(i => !plan.active.includes(i)));
-  } finally {
-    viewportApplying = false;
-  }
-}
-const reader = computed(() => readChapters(state.value));
-const storyHead = computed(() => {
-  const chapters = reader.value.chapters;
-  const current = chapters[chapters.length - 1];
-  const opening = state.value.phase === 'character';
-  const number = opening ? 0 : (current?.number ?? 1);
-  return {
-    volume: opening ? '序' : '第一卷',
-    turn: number ? `第 ${String(number).padStart(2, '0')} 回` : '卷首',
-    title: (!opening && current?.title?.trim()) || (xianxia.value ? '山门初启' : genre.value.label),
-    trail: xianxia.value ? '青岚山' : genre.value.label,
-    trailEnd: xianxia.value ? '山门' : '人生',
-  };
-});
-// 此地：开局为山门（游戏定死的开场地点，不是推测）；此后只用结构化场景锚点的可信地点，
-// 无可靠来源就留空、不显示（171 4c：不再从卷宗册名正则猜地名，不臆造）。
-const placeText = computed(() => {
-  if (xianxia.value && state.value.phase === 'character' && state.value.step === 0) return '青岚山 · 无名山门';
-  return readSceneAnchor(state.value).place;
-});
-// 时辰：无可靠数据源，一律留空（不显「未记」占位）；与事实锚点共用同一只读口径。
-const clockText = computed(() => readSceneAnchor(state.value).time);
-
-const storyRail = computed(() => {
-  const ch = readCharacter(state.value);
-  const dao = typeof ch.道号 === 'string' ? ch.道号.trim() : '';
-  const name = typeof ch.姓名 === 'string' ? ch.姓名.trim() : '';
-  const realm = typeof state.value.cultivation?.realm === 'string' ? state.value.cultivation.realm.trim() : '';
-  const called = dao || name;
-  const recent = playerChronicleNotes(state.value.chronicle, state.value.genre, 3);
-  return {
-    chapter: storyHead.value.title,
-    turn: storyHead.value.turn,
-    place: placeText.value,
-    clock: clockText.value,
-    seal: called ? called.slice(0, 1) : '未',
-    name: called || '尚未留名',
-    meta: dao && name ? name : realm || (called ? '名籍已录' : '名籍未录'),
-    recent,
-  };
-});
-// Existing 图鉴 route, with an explicit category request (not a new router).
-const pbCatalogFocus = shallowRef<{ category: SidebarCategory; revision: number }>();
 let pbCatalogRevision = 0;
-function openCatalogCategory(category: SidebarCategory) {
-  drawerAction(() => { pbCatalogFocus.value = { category, revision: ++pbCatalogRevision }; activeTab.value = 'tujian'; });
-}
-const pbRecentOpen = ref(false);
 const drawerOpen = ref(false);
 let drawerCssWarned = false;
-const drawerPage = ref<'main' | 'model'>('main');
-const menuButton = ref<HTMLButtonElement | null>(null);
+const menuButton = computed(() => storySurface.value?.menuButton ?? null)
 const drawerClose = ref<HTMLButtonElement | null>(null);
 const drawerLayer = ref<HTMLElement | null>(null);
 const drawerFocus = createOverlayFocus(() => drawerLayer.value);
@@ -938,11 +482,13 @@ function onDrawerKey(e: KeyboardEvent) {
 const drawerEl = ref<HTMLElement | null>(null);
 const drawerShadeEl = ref<HTMLElement | null>(null);
 let drawerHistoryToken = 0;
-function openDrawer() {
-  if (drawerOpen.value) return;
-  if (window.matchMedia('(min-width: 1024px)').matches) return; // 桌面侧栏常驻即导航，不再叠抽屉
+const dialRequest=shallowRef<{time:string; index?:number}>();
+function inspectClock(time:string,index?:number) {
+  if (state.value.chat || drawerOpen.value || ctxOpen.value || !storyVisible()) return;
   void import('./ui/theme/pb-r14.css').catch(() => { if (!drawerCssWarned) { drawerCssWarned = true; notify('抽屉样式载入失败，功能仍可使用，请检查网络后重开。'); } });
-  drawerPage.value = 'main';
+  dialRequest.value={time,index};
+  const scroller=drawerEl.value?.querySelector('.story-drawer-scroll');
+  if(scroller) scroller.scrollTop=0;
   history.pushState({ storyDrawer: true, drawerToken: ++drawerHistoryToken }, '');
   drawerOpen.value = true;
   document.addEventListener('keydown', onDrawerKey, true);
@@ -951,21 +497,17 @@ function openDrawer() {
 function closeDrawer(fromHistory = false) {
   if (!drawerOpen.value) return;
   drawerOpen.value = false;
-  drawerPage.value = 'main';
   document.removeEventListener('keydown', onDrawerKey, true);
-  if (!fromHistory && history.state?.storyDrawer) history.go(history.state?.storyDrawerModel ? -2 : -1);
+  if (!fromHistory && history.state?.storyDrawer) history.back();
   // 焦点还给打开前的元素（原输入框等），没了才退菜单钮。
   nextTick(() => drawerFocus.deactivate(menuButton.value));
 }
-function openModelPage() { if (!drawerOpen.value || drawerPage.value === 'model') return; history.pushState({ storyDrawer: true, storyDrawerModel: true, drawerToken: drawerHistoryToken }, ''); drawerPage.value = 'model'; }
-function drawerBack() { if (history.state?.storyDrawerModel) history.back(); else drawerPage.value = 'main'; }
 function onDrawerPop() {
   if (!drawerOpen.value) return;
   // 迟到的旧 popstate（关后立刻重开）不能关掉新一代抽屉。
   const token = (history.state as { drawerToken?: number } | null)?.drawerToken;
-  if (token !== undefined && token !== drawerHistoryToken && drawerPage.value !== 'model') return;
-  if (drawerPage.value === 'model') drawerPage.value = 'main';
-  else closeDrawer(true);
+  if (token !== undefined && token !== drawerHistoryToken) return;
+  closeDrawer(true);
 }
 onMounted(() => window.addEventListener('popstate', onDrawerPop));
 onBeforeUnmount(() => window.removeEventListener('popstate', onDrawerPop));
@@ -973,11 +515,6 @@ function drawerAction(action: () => void) {
   closeDrawer(); action();
 }
 function openDrawerTypography() { settingsPage.value = 'reading'; settingsOpen.value = true; }
-function selectDrawerModel(model: string) {
-  if (isHostProfile(narrativeApi.value)) return;
-  selectNarrativeModel(model);
-  if (narrativeApi.value?.model === model) notify(`已切换到 ${model}，下一段开始生效`);
-}
 // 抽屉拖动跟手（P0-2）：pointer 事件 1:1 位移 + 遮罩联动，松手按位移/速度收尾。
 // 纵向滚动靠 CSS touch-action: pan-y 分工；横向锁定后才 capture，按钮点击不受影响。
 let drawerDrag: { id: number; x0: number; y0: number; x: number; t: number; vx: number; locked: boolean } | undefined;
@@ -989,6 +526,7 @@ function drawerDragReset() {
   if (drawerShadeEl.value) drawerShadeEl.value.style.opacity = '';
 }
 function drawerPointerDown(e: PointerEvent) {
+  if (state.value.chat) return;
   if (!drawerOpen.value || e.pointerType === 'mouse' || !e.isPrimary) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   drawerDrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, t: e.timeStamp, vx: 0, locked: false };
@@ -1050,13 +588,7 @@ function milestonesFor(group: Group): StoryMilestone[] {
 function onMilestoneClick(event: MouseEvent, milestone: StoryMilestone) {
   const button = event.currentTarget;
   if (!(button instanceof HTMLElement)) return;
-  cancelJumpScroll();
-  // 2a 状态机集成：点击里程碑时设为 reading 模式
-  scrollMachine.value = {
-    ...scrollMachine.value,
-    mode: 'reading',
-  };
-  jumpToMilestone(button, milestone);
+  jumpToMilestone(button, milestone, node => void centerNode(node));
 }
 const readerSlotId = computed(() => {
   return state.value.messages.length ? activeSlot()?.id ?? '' : '';
@@ -1213,7 +745,19 @@ const lastAssistantGroup = computed(() => {
   return null;
 });
 const creationSlotId = computed(() => { void state.value; return activeSlot()?.id ?? ''; });
-watch(creationSlotId,()=>{creationDraftValues.value={};creationDraftContext=undefined})
+const {
+  feed: storyFeed, rows: storyRowsOnPage, page: storyPage, hasLater, readingGroup,
+  showJump, turnLeaf, openSource, centerNode, beginResponse, forwardWheel,
+  jumpToBottom, openReadingPosition, persistReadingPosition, resetViewport
+} = useStoryViewport({
+  surface: storySurface, groups,
+  chat: () => !!state.value.chat,
+  slot: () => creationSlotId.value,
+  visible: () => screen.value === 'game' && activeTab.value === 'story',
+  overlay: () => settingsOpen.value || drawerOpen.value,
+  pending: () => !!turnCompletion.value || transport.value !== 'idle'
+})
+watch(creationSlotId,()=>{creationDraftValues.value={};creationDraftContext=undefined;pbCatalogFocus.value=undefined})
 const currentCreationFields = computed(() => creationFields(state.value.genre));
 const creationModelEntry = computed(() => {
   if (state.value.phase !== 'character') return null;
@@ -1230,7 +774,7 @@ const creationBusy = computed(() => recordEditBusy.value || transport.value !== 
 const creationRecoveryVisible = computed(() => canRequestCreationRecovery({
   phase: state.value.phase, ended: !!state.value.ended,
   idle: !!creationSlotId.value && genreSupported.value && !creationBusy.value && !preparingWrite.value && !saveRetryTurn.value && !retryTurn.value,
-  hasPanel: !!creationModelEntry.value || groups.some(g => g.blocks.some(b => b.type === 'widget')), messages: state.value.messages,
+  hasPanel: !!creationModelEntry.value, messages: state.value.messages,
 }));
 // A host draft does not grant a model panel receipt or advance the save.
 const manualCreationOpen = ref(false);
@@ -1241,8 +785,35 @@ const manualCreationPlan = computed(() => buildCreationPlan(currentCreationField
 const manualEligible = computed(() => canRequestCreationRecovery({
   phase: state.value.phase, ended: !!state.value.ended,
   idle: !!creationSlotId.value && genreSupported.value && !savesCorrupt.value && !creationBusy.value && !preparingWrite.value && !saveRetryTurn.value,
-  hasPanel: !!creationModelEntry.value || groups.some(g => g.blocks.some(b => b.type === 'widget')), messages: state.value.messages,
+  hasPanel: !!creationModelEntry.value, messages: state.value.messages,
 }));
+const quickOpening = computed(() => preparedOpening(state.value));
+// A new reader knows their name, not a stranger's history. Keep older
+// authored character sheets and their receipts separate from this draft.
+const identityKey = computed(()=>manualDraftKey.value+':identity');
+const identity = ref({姓名:'',性别:''});
+const identityUnsaved = ref(false);
+watch([identityKey,quickOpening],([key,opening])=>{
+  if (!opening?.simple) return;
+  const draft=loadCreationDraft(key);
+  identity.value={姓名:draft.姓名 ?? opening.profile.姓名,性别:draft.性别 ?? opening.profile.性别};
+  identityUnsaved.value=creationDraftUnsaved(key);
+},{immediate:true,flush:'sync'});
+function rememberIdentity() {
+  if (quickOpening.value?.simple && manualEligible.value)
+    identityUnsaved.value=!saveCreationDraft(identityKey.value,identity.value);
+}
+function beginStory(extra = '') {
+  const opening = quickOpening.value;
+  if (!opening || !manualEligible.value) return;
+  if (!isApiConfigured(activeApi())) { openSettingsApi(); return; }
+  const text = opening.direct ? opening.line : [opening.line,extra.trim()].filter(Boolean).join('\n');
+  const answers=opening.simple ? {姓名:identity.value.姓名.trim(),性别:identity.value.性别} : opening.profile;
+  if (opening.simple && (!answers.姓名 || isPlaceholderValue(answers.姓名) || !['男','女'].includes(answers.性别))) {
+    notify('请填好姓名并选择性别。'); return;
+  }
+  onCreationSubmit({ text, answers, host:HOST_CREATION });
+}
 function closeManualCreation() { manualCreationOpen.value = false; }
 watch([manualDraftKey, () => state.value.phase], closeManualCreation);
 function openManualCreation(event: MouseEvent) {
@@ -1306,7 +877,19 @@ function showComposition(group: Group, entry: Extract<MessagePart, { kind: 'comp
   if (entry.isolatedRecovery) return state.value.phase === 'life';
   if (state.value.phase !== 'character') {
     const index = group.assistantIndex;
-    if (index !== undefined && inspectCreation(entry.spec, genre.value.id).complete) return false;
+    if (index !== undefined) {
+      const receipt = state.value.messages[index]?.compositions?.[entry.fenceIndex];
+      // Replays use the untouched model envelope. A form whose missing
+      // button was supplied at creation is still a consumed character sheet.
+      if (receipt?.validated && receipt.submitted && !receipt.lifeRequest) {
+        const request = state.value.messages[index-1];
+        if (request?.role === 'user') {
+          try { if (JSON.parse(request.content)?.当前阶段 === '创角') return false; }
+          catch { /* Legacy unstructured request: keep the original test. */ }
+        }
+      }
+      if (inspectCreation(entry.spec, genre.value.id).complete) return false;
+    }
     return true;
   }
   return (creationBusy.value && group === curGroup && !group.meta)
@@ -1355,8 +938,7 @@ const currentRevisions = computed(() => {
 function visitRevision(location: string) {
   const at = document.getElementById(location);
   if (!at) return;
-  at.scrollIntoView({block:'center',behavior:'instant'});
-  at.focus({preventScroll:true});
+  void centerNode(at);
 }
 
 type StoryRow = {key:string;entry:StoryPanel;owner:Group;source:StoryPanel;cue?:RevisionPair['cue'];block?:never;blockIndex:number}
@@ -1374,7 +956,11 @@ function storyRows(group: Group): StoryRow[] {
       for (let pos = 0; pos <= blocks.length; pos++) {
         if (pos) {
           const block = blocks[pos - 1];
-          rows.push({key:block.id, block, blockIndex:pos - 1});
+          // A live chat control belongs to this reply, not to later history.
+          // Retire it only after the next reply commits; never on send/retry.
+          // Story documents still have their original, read-only replay.
+          if (block.type!=='widget' || !state.value.chat || !hasLaterAssistant(state.value,group.assistantIndex))
+            rows.push({key:block.id, block, blockIndex:pos - 1});
         }
         while (panels && next < panels.length && panels[next].afterBlock === pos) {
           const entry = panels[next++];
@@ -1414,6 +1000,16 @@ function unappliedRevisionFor(group: Group): boolean {
   return unapplied;
 }
 
+function replyImages(g:Group) {
+  const m = state.value.chat && g.assistantIndex!==undefined && state.value.messages[g.assistantIndex];
+  if (m && m.role==='assistant' && !m.silent && !m.planning && (m.images?.length || m.image)) return msgImgs(m);
+}
+function showReply(g:Group) {
+  if (g.thinking) return true;
+  if (replyImages(g)?.length) return true;
+  if (state.value.chat && g.assistantIndex!==undefined && g.blocks.length && !storyRows(g).length) return false;
+  return !g.userText || g.assistantIndex!==undefined || g.blocks.length>0;
+}
 function showStoryBlock(block: GameBlock) {
   if (block.type === 'think' || block.type === 'plan' || block.type === 'ledger') return false;
   if (block.type === 'choices' && !block.items.length && !block.done) return false;
@@ -1458,15 +1054,16 @@ function compositionLockFor(group: Group, entry: Extract<MessagePart, { kind: 'c
 function onCreationSubmit(payload: { text?: string; answers: Record<string, string>; context?: CreationValidationContext; host?: typeof HOST_CREATION; composition?: { messageIndex: number; fenceIndex: number; submitted: string; receipt?: IsolationReceipt } }) {
   if (state.value.phase !== 'character' || creationBusy.value || !creationSlotId.value) { notify('创角已提交、已过期或正在处理中。'); return; }
   const manual = payload.host === HOST_CREATION;
-  if (manual && (!manualCreationOpen.value || !manualEligible.value || payload.composition)) return;
+  const instant = manual && !!quickOpening.value && !!payload.text;
+  if (manual && ((!instant && !manualCreationOpen.value) || !manualEligible.value || payload.composition)) return;
   // hostFillToken++ removed
   const checked = validateCreationFieldValues(genre.value.id, payload.answers, payload.context);
   if (!checked.ok) { notifyFailure(checked.errors.join('；')); return; }
-  if (deferModelWrite(() => onCreationSubmit(payload), () => manual ? manualCreationValues.value : creationDraftValues.value) || !readyToWrite()) return;
+  if (deferModelWrite(() => onCreationSubmit(payload), () => instant ? identity.value : manual ? manualCreationValues.value : creationDraftValues.value) || !readyToWrite()) return;
   creationSubmitting.value = true;
   creationGuard.commit();
   try {
-    if (!send(checked.text, manual ? { allowRetry: false } : {}, { answers: checked.answers, context: payload.context, ...(manual ? { host: HOST_CREATION } : { source: lastAssistantGroup.value ?? undefined, composition: payload.composition }) })) creationSubmitting.value = false;
+    if (!send(instant ? payload.text! : checked.text, manual ? { allowRetry: false, silent: instant && quickOpening.value?.direct === true } : {}, { answers: checked.answers, context: payload.context, ...(manual ? { host: HOST_CREATION } : { source: lastAssistantGroup.value ?? undefined, composition: payload.composition }) })) creationSubmitting.value = false;
   } catch (error) {
     creationSubmitting.value = false;
     notifyFailure(error instanceof Error ? error.message : '创角未提交');
@@ -1551,22 +1148,22 @@ watch(() => state.value.phase, phase => {
   // hostFillToken++ removed
   clearCreationDraft(creationDraftKey(creationSlotId.value, genre.value.id, state.value.mechanism));
   clearCreationDraft(manualDraftKey.value);
+  clearCreationDraft(identityKey.value);
 });
 
 let groupSeq = 0;
 const pendingImages = ref<string[]>([]);
 
-/* —— 长按/右键消息操作菜单（03 FIS：复制/引用/收藏/线索/导出） —— */
+/* —— 消息工具：长按选中这一段，复制/朗读/编辑仍针对整条消息。 —— */
 const ctxOpen = ref(false);
 const ctxMenuEl = ref<HTMLElement | null>(null);
 let ctxText = '', ctxVisible = '';
-let ctxGroupId: number | undefined;
-let ctxMessageIndex: number | undefined;
-let ctxBlockIndex: number | undefined;
+const ctxPassage = shallowRef<Passage>()
 let pressTimer: ReturnType<typeof setTimeout> | null = null;
 let pressStart: { x: number; y: number } | null = null;
 let pressRelease: { x:number; y:number; target:Element; at:number } | undefined;
 function dismissByClick(e: MouseEvent) {
+ if (e.button!==0) return
  const hold = pressRelease;
  pressRelease = undefined;
  // Some touch browsers emit a click after a stationary long press. Ignore
@@ -1576,11 +1173,15 @@ function dismissByClick(e: MouseEvent) {
  closeCtxMenu();
 }
 const draftQuote = ref<MessageQuote | null>(null);
-// 每次渲染最多读一次存储，跨标签更新不再依赖原先的逐帧轮询。
-const readMarks = createBookmarkIndex();
+const quoteExpanded = ref(false);
+const privateQuote = computed(() => {
+  const st = state.value;
+  return !!(draftQuote.value && st.mechanism === 'time-loop' && st.timeline?.boundary &&
+    draftQuote.value.messageIndex <= st.timeline.boundary);
+});
+watch(draftQuote, () => { quoteExpanded.value = false; });
+// 旧收藏仍从原槽读出。新标记随消息一起写入存档，不依赖页面重建时的临时组号。
 const markVersion = ref(0);
-let renderMarks: ReturnType<typeof readMarks> | undefined;
-onBeforeUpdate(() => { renderMarks = undefined; });
 function refreshMarks(e: StorageEvent) {
   if (e.key === null || e.key === bookmarkKeyForSlot(activeSlot()?.id ?? '')) markVersion.value++;
 }
@@ -1590,21 +1191,19 @@ function onStateBudgetExceeded() { notify('这一页的填写内容太多，已�
 onMounted(() => window.addEventListener('wanshi:state-budget-exceeded', onStateBudgetExceeded));
 onBeforeUnmount(() => window.removeEventListener('wanshi:state-budget-exceeded', onStateBudgetExceeded));
 onBeforeUnmount(() => window.removeEventListener('storage', refreshMarks));
-function hasBookmarkMark(groupId: number, messageIndex: number | undefined, blockIndex: number | undefined, kind: MessageBookmark['kind']): boolean {
-  if (messageIndex === undefined) return false;
-  void markVersion.value;
-  renderMarks ??= readMarks(activeSlot()?.id ?? '');
-  return renderMarks.get(makeBookmarkId(groupId, messageIndex, blockIndex)) === kind;
+function markClasses(index:number|undefined) {
+  const m = index===undefined ? undefined : state.value.messages[index]
+  if (!m?.keeps?.length) return
+  const rows=keptIn(m,index!)
+  return { 'is-bookmarked':rows.some(r=>r.kind==='favorite'), 'is-clue':rows.some(r=>r.kind==='clue') }
 }
 import MessagePartBoundary from './ui/MessagePartBoundary.vue'
 import {checkpoint,point,forkMessage} from './core/messageHistory'
 import {variantSlots,variantMessageIndex,forkAnchorTurnId} from './core/variantGroups'
 import {readNarrativeBlocks} from './protocol/parser'
 import {Copy as MsgCopy,Pencil as MsgPen,RefreshCw as MsgRefresh,Volume2 as MsgVoice,Ellipsis as MsgMore} from './ui/icons'
-const messageVoice = shallowRef<SpeechSynthesisUtterance | null>(null);
 function stopMessageSpeech() {
-  window.speechSynthesis?.cancel();
-  messageVoice.value = null;
+  if (speakingId.value.startsWith('story-message:')) stopTts()
 }
 watch(activeTab,()=>{closeCtxMenu();stopMessageSpeech()})
 const msgIndex=ref(-1),msgMore=ref(false),msgDialog=ref<HTMLDialogElement>(),msgMode=ref(''),msgDraft=ref(''),msgBusy=ref(false)
@@ -1612,6 +1211,22 @@ const messageError=ref('')
 let editingOriginal=''
 let msgSource:GameState, msgSlot='', targetSlot:SaveSlot|undefined
 const msgUser=computed(()=>state.value.messages[msgIndex.value]?.role==='user')
+const msgEditable=ref('')
+const ordinaryInput=(i:number)=>{
+ const m=state.value.messages[i]
+ return (i>0 || (i===0 && !!state.value.chat)) && m?.role==='user' && !m.silent && !m.planning && m.turnKind!=='meta'
+}
+const msgRegenerable=computed(()=>!msgUser.value && ordinaryInput(msgIndex.value-1))
+const msgActions=computed(()=>{
+ const actions=['选择文本']
+ if (msgUser.value) {
+   if (msgIndex.value>0 && ordinaryInput(msgIndex.value)) actions.push('从这句之前分支')
+ } else {
+   if(msgIndex.value===state.value.messages.length-1 && !state.value.ended) actions.push('继续生成')
+   actions.push('从此处分支')
+ }
+ return actions
+})
 function variants(i?:number){
  if(i===undefined||!state.value.messages[i])return []
  return variantSlots(getSaves().slots,activeSlot()?.id,i)
@@ -1659,21 +1274,11 @@ async function continueStory(source: GameState, i: number, slot: string, valid: 
 function messageAction(mode:string){
  closeCtxMenu()
  if(mode==='朗读'){
-  if(!window.speechSynthesis)return notify('此设备不支持朗读')
-  if(speechSynthesis.speaking){stopMessageSpeech();return}
-  const voice=new SpeechSynthesisUtterance(ctxText)
-  const clear = () => { if (messageVoice.value === voice) messageVoice.value = null; };
-  voice.lang='zh-CN';voice.onend=clear;voice.onerror=()=>{clear();notify('朗读已中止');};
-  messageVoice.value=voice;
-  try { speechSynthesis.speak(voice); } catch { clear(); notify('朗读已中止'); }
+  speakTts('story-message:' + msgIndex.value,ctxText)
   return
  }
- editingOriginal=ctxText
- if(mode==='编辑'&&!msgUser.value){
-   const raw=msgSource.messages[msgIndex.value].content
-   const prose=readNarrativeBlocks(raw).filter(b=>b.kind==='prose').map(b=>b.text).join('\n')
-   if(prose&&raw.includes(prose))editingOriginal=prose
- }
+ editingOriginal=msgEditable.value
+ if(mode==='编辑'&&!editingOriginal)return
  messageError.value=''
  msgMode.value=mode;msgDraft.value=mode==='编辑'?editingOriginal:mode==='选择文本'?ctxVisible:ctxText
  if(msgDialog.value&&!msgDialog.value.open)msgDialog.value.showModal()
@@ -1692,7 +1297,9 @@ async function applyMessage(){
   if(mode==='历史版本'){
    const target=targetSlot
    if(!target||!variants(i).some(s=>s.id===target.id))return fail('该版本已不在版本组中，未切换')
-   switchSlot(target);onSavesLoad(true)
+   const result=await switchSlotSafe(source,target)
+   if(!result.ok)return fail(result.error||'当前进度未能保存，未切换。')
+   onSavesLoad()
   }else if(mode==='继续生成'){
    if(!await continueStory(source,i,msgSlot,valid))return fail('当前进度已变化或正在处理，请核对后重试。')
    return
@@ -1700,21 +1307,25 @@ async function applyMessage(){
    const regen=mode==='重新生成',edit=mode==='编辑',user=msgUser.value
    if(regen&&i<1)return fail('开场消息没有可重发的输入')
    const n=regen?i-1:user?i:i+1
-   const s=await point(msgSlot,toRaw(source),n)
+   // An empty chat has no prior world and no checkpoint. First-message
+   // edits/regeneration still fork a new slot; never truncate the original.
+   const s=source.chat && n===0 ? newChatState() : await point(msgSlot,toRaw(source),n)
    if(!s||!valid())return fail('缺少对应的剧情快照，原剧情未改变')
    if(s.mind?.coldManifest?.segments?.length)return fail('此处依赖单独归档的记忆，暂不能安全建立新路径。')
    if(s.phase!=='life')return fail('人物建立期间不能更改剧情。')
+   carryMarks(source,s)
    let text=msgDraft.value.trim()
    if(edit&&!text)return fail('请填写消息')
    if(regen){
     const prev=source.messages[i-1]
     if(prev?.role!=='user'||prev.silent||prev.turnKind==='meta')return fail('这条消息没有可重发的普通输入')
-    text=safeParse<any>(prev.content)?.玩家输入??prev.content
+    text=source.chat ? prev.content : safeParse<any>(prev.content)?.玩家输入??prev.content
    }
    if(edit&&!user){
     const m=s.messages[i]
     if(!editingOriginal||!m.content.includes(editingOriginal)||m.content.split(editingOriginal).length!==2||/^\s*(?:[>【\[]|```|#(?!#))/m.test(text))return fail('仅支持直接编辑连续纯正文，已保留原文')
     m.content=m.content.replace(editingOriginal,()=>text)
+    delete m.keeps
     if(m.id&&s.inferenceAnnotations)s.inferenceAnnotations=s.inferenceAnnotations.filter(a=>a.messageId!==m.id)
     m.id=undefined; stampNewMessage(s,m)
     try{ writeHistorySummary(s,i) }catch{}
@@ -1722,7 +1333,7 @@ async function applyMessage(){
    if((regen||user&&edit)&&(!readyToWrite()||s.ended))return fail('当前不能发起新请求。')
    const forked=await forkMessage(s,mode,i,forkAnchorTurnId(toRaw(source),i))
    if(!forked.historyCopied)notify('已建立新路径，但更早的历史点复制失败，此前消息暂不能再改')
-   onSavesLoad(true)
+   onSavesLoad()
    if(regen||user&&edit){await nextTick();send(text)}
   }
   msgDialog.value?.close()
@@ -1731,12 +1342,13 @@ async function applyMessage(){
 }
 let fadeTools:ReturnType<typeof setTimeout>
 let contextOwner: 'hover' | 'explicit' | undefined;
+let pressScrollTop=0
 function stayTools(){clearTimeout(fadeTools)}
 function leaveTools(){if(contextOwner === 'hover' && matchMedia('(hover:hover)').matches)fadeTools=setTimeout(closeCtxMenu,300)}
 function hoverMessage(e:MouseEvent){
  if (contextOwner === 'explicit') return;
  clearTimeout(fadeTools)
- if(matchMedia('(hover:hover)').matches&&!msgDialog.value?.open){
+ if(matchMedia('(hover:hover) and (min-width: 768px)').matches&&!msgDialog.value?.open){
   const el=e.currentTarget as HTMLElement
   const rect=el.getBoundingClientRect()
   const g=groups.find(x=>x.id===Number(el.dataset.groupId))
@@ -1753,10 +1365,22 @@ async function openCtxMenu(text: string, x: number, y: number, group?: Group, bl
   // An explicit right-click/long press keeps its original message when the
   // pointer crosses another group's hover tools on its way to this menu.
   contextOwner = hover ? 'hover' : 'explicit';
+  pressScrollTop=storyFeed.value?.scrollTop ?? 0
   msgIndex.value=i;msgSource=state.value;msgSlot=activeSlot()?.id||''
   ctxText=group.userText??Array.from(document.querySelectorAll<HTMLElement>('.assistant-group[data-group-id="'+group.id+'"] .prose')).map(el=>el.innerText.trim()).join('\n')
   if(!ctxText)ctxText=text
   ctxVisible=group.userEcho??ctxText
+  const turn=msgSource.messages[i]
+  const selected=findPassage(turn,text || ctxVisible.split('\n')[0])
+  ctxPassage.value=selected
+  // Edit only the passage the reader actually pressed. The old whole-bubble
+  // join silently failed when blank lines or a panel separated two paragraphs.
+  msgEditable.value=''
+  if (ordinaryInput(i)) msgEditable.value=ctxText
+  else if (!state.value.chat && turn?.role==='assistant' && selected?.part==='line') {
+    const line=selected.text
+    if (line && turn.content.split(line).length===2) msgEditable.value=line
+  }
   msgMore.value=false
   await nextTick()
   if (token !== ctxToken) return;
@@ -1768,7 +1392,7 @@ async function openCtxMenu(text: string, x: number, y: number, group?: Group, bl
   const viewportWidth = viewport?.width ?? document.documentElement.clientWidth;
   const viewportHeight = viewport?.height ?? document.documentElement.clientHeight;
   const edge = 8;
-  menu.style.maxWidth = `${Math.max(0, viewportWidth - edge * 2)}px`;
+  menu.style.maxWidth = Math.min(242, Math.max(0, viewportWidth - edge * 2)) + 'px';
   menu.style.maxHeight = `${Math.max(0, viewportHeight - edge * 2)}px`;
   // Use the final hit target, not the smaller rect in the entrance animation.
   const { offsetWidth:width, offsetHeight:height } = menu;
@@ -1802,9 +1426,7 @@ function closeCtxMenu() {
   clearTimeout(fadeTools);
   contextOwner = undefined;
   ctxOpen.value = false;
-  ctxGroupId = undefined;
-  ctxMessageIndex = undefined;
-  ctxBlockIndex = undefined;
+  ctxPassage.value = undefined;
 }
 function closeCtxOnEscape(e: KeyboardEvent) {
   // A right click need not focus the app, so listen while mounted rather
@@ -1814,24 +1436,16 @@ function closeCtxOnEscape(e: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', closeCtxOnEscape));
 onBeforeUnmount(() => window.removeEventListener('keydown', closeCtxOnEscape));
 
-/* 断点切换：窗口跨越 900px 时，侧栏/底栏与侧记直接换位（摆动入场已按 Emil 标准删掉，不再补入场动画）。
-   侧记另有 1100px 与 760px 两处换位。 */
-
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/* 换页动效：五个页签之间切换原本是硬切，补一次短淡入，让画面不跳。 */
-watch(activeTab, () => {
-  // 阀门：切页就把底栏弹起来——收纳只许在叙事/正文页滚着收，别带到别的页上去。
-  expandDock();
-});
 // 复制目标：正文、用户消息（图片区域除外）
 function ctxTargetOf(t: EventTarget | null): HTMLElement | null {
   const el = t as HTMLElement | null;
   if (!el?.closest) return null;
   if (el.closest('img.user-img,.u-stack')) return null;
-  return el.closest('.prose,.user-message');
+  return el.closest('.prose-para,.prose,.user-message');
 }
 function onFeedContext(e: MouseEvent) {
   const p = ctxTargetOf(e.target);
@@ -1850,7 +1464,6 @@ function onFeedContext(e: MouseEvent) {
 function onFeedTouchStart(e: TouchEvent) {
   pressRelease = undefined;
   if(pressTimer)clearTimeout(pressTimer)
-  userGestureUntil = performance.now() + 400;
   const p = ctxTargetOf(e.target);
   if (!p) return;
   onFeedTouchEnd(); if(e.touches.length!==1)return
@@ -1875,15 +1488,30 @@ function onFeedTouchMove(e: TouchEvent) {
     const t = e.touches[0];
     if (Math.hypot(t.clientX - pressStart.x, t.clientY - pressStart.y) <= 10) return;
   }
-  pressRelease=undefined; onFeedTouchEnd(); onFeedUserScroll();
+  pressRelease=undefined; onFeedTouchEnd();
 }
 function onFeedTouchEnd(e?:TouchEvent) {
  if (e?.type === 'touchcancel') pressRelease = undefined;
  else if (pressRelease && e?.type === 'touchend') pressRelease.at = performance.now();
- pressStart=null; userGestureUntil = Math.max(userGestureUntil, performance.now() + 600); if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } if (jumpFrame) cancelJumpScroll(); }
+  pressStart = null;
+  if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+}
+function replyTools(group:Group, event:MouseEvent, action:'copy'|'quote'|'more') {
+  const target = event.currentTarget as HTMLElement
+  const el = target.closest('.assistant-group')
+  if (!el || group.assistantIndex===undefined) return
+  const text = Array.from(el.querySelectorAll<HTMLElement>('.chat-text'),p=>p.innerText.trim()).filter(Boolean).join('\n\n')
+  if (action==='copy') return copyVisible(text)
+  if (action==='quote') return quoteMemory(group.assistantIndex,text)
+  const rect = target.getBoundingClientRect()
+  const line = el.querySelector<HTMLElement>('.prose-para')?.innerText || text.split('\n')[0]
+  void openCtxMenu(line,rect.left,rect.bottom,group)
+}
 function copyCtx() {
-  const text = ctxVisible;
   closeCtxMenu();
+  copyVisible(ctxVisible);
+}
+function copyVisible(text:string) {
   if (!text) return;
   const done = () => notify('已复制');
   const fail = () => notify('复制失败');
@@ -1906,103 +1534,78 @@ function copyCtx() {
 }
 
 function quoteCtx() {
-  closeCtxMenu();
-  if (!ctxText || ctxGroupId === undefined) return;
+  const p=ctxPassage.value
+  if (msgSource===state.value && msgSlot===activeSlot()?.id && p) quoteMemory(msgIndex.value,p.text)
+  closeCtxMenu()
+}
+
+function quoteMemory(index: number, text: string) {
   const slot = activeSlot();
-  if (!slot) return;
-  const quote: MessageQuote = {
-    groupId: ctxGroupId,
-    messageIndex: ctxMessageIndex ?? -1,
-    blockIndex: ctxBlockIndex,
-    excerpt: ctxText.trim().slice(0, 200), // 摘录最多 200 字
-    at: Date.now(),
-  };
-  saveDraftQuote(slot.id, quote);
+  const group = groups.find(g => g.assistantIndex === index || g.userIndex === index);
+  if (!slot || !group || !text.trim()) { notify('原文不在这份存档里。'); return; }
+  if (writing.value || isComposing.value) { notify('请先写完手里的内容。'); return; }
+  const quote: MessageQuote = { groupId: group.id, messageId:state.value.messages[index]?.id, messageIndex: index, excerpt: quoteExcerpt(text), at: Date.now() };
+  if (!saveDraftQuote(slot.id, quote)) notify('引用暂留在本页，刷新或切换存档后可能丢失。');
   draftQuote.value = quote;
-  notify('已引用进输入框');
-  // 自动切到叙事页并聚焦输入框
   activeTab.value = 'story';
-  nextTick(() => inputEl.value?.focus());
+  nextTick(() => { inputEl.value?.focus({ preventScroll:true }); });
 }
 
-function favoriteCtx() {
-  closeCtxMenu();
-  if (!ctxText || ctxGroupId === undefined) return;
-  const slot = activeSlot();
-  if (!slot) return;
-  const bookmarkId = makeBookmarkId(ctxGroupId, ctxMessageIndex ?? -1, ctxBlockIndex);
-  if (hasBookmark(slot.id, bookmarkId, 'favorite')) {
-    deleteBookmark(slot.id, bookmarkId);
-    notify('已取消收藏');
-  } else {
-    const bookmark: MessageBookmark = {
-      id: bookmarkId,
-      groupId: ctxGroupId,
-      messageIndex: ctxMessageIndex ?? -1,
-      blockIndex: ctxBlockIndex,
-      excerpt: ctxText.trim().slice(0, 200),
-      kind: 'favorite',
-      at: Date.now(),
-    };
-    saveBookmark(slot.id, bookmark);
-    notify('已收藏');
+const quotePassage = computed(()=>{
+  const q=draftQuote.value
+  if (!q) return
+  const found=findPassage(state.value.messages[q.messageIndex], q.excerpt)
+  return found && {...found,index:q.messageIndex}
+})
+function markedAt(index:number,p:Passage,kind:StoryMark['kind']) {
+  return hasMark(state.value.messages[index],p,kind)
+}
+async function toggleMark(index:number, p:Passage, kind:StoryMark['kind']) {
+  if (recordEditBusy.value) return
+  if (!recordEditAvailable() || turnSaving.value || preparingWrite.value || saveRetryTurn.value ||
+      lifeActionPending.value || msgBusy.value) {
+    notify(getSaveWriteBlockReason() || '请等这一幕保存好再标记。')
+    return
   }
-}
-
-function markClueCtx() {
-  closeCtxMenu();
-  if (!ctxText || ctxGroupId === undefined) return;
-  const slot = activeSlot();
-  if (!slot) return;
-  const bookmarkId = makeBookmarkId(ctxGroupId, ctxMessageIndex ?? -1, ctxBlockIndex);
-  if (hasBookmark(slot.id, bookmarkId, 'clue')) {
-    deleteBookmark(slot.id, bookmarkId);
-    notify('已取消标记');
-  } else {
-    const bookmark: MessageBookmark = {
-      id: bookmarkId,
-      groupId: ctxGroupId,
-      messageIndex: ctxMessageIndex ?? -1,
-      blockIndex: ctxBlockIndex,
-      excerpt: ctxText.trim().slice(0, 200),
-      kind: 'clue',
-      at: Date.now(),
-    };
-    saveBookmark(slot.id, bookmark);
-    notify('已标记为线索');
+  const source=state.value
+  const actual=passageAt(source.messages[index],p)
+  if (!actual || actual.text!==p.text || (kind==='clue' && p.part==='input')) {
+    notify('这段原文已经变化了。')
+    return
   }
+  const add=!markedAt(index,p,kind)
+  if (add && kind==='clue' && storyMarks(source,kind).length>=CLUE_LIMIT) {
+    notify('已记下 '+CLUE_LIMIT+' 条线索。在「回忆 · 标记」里放下一条，再记新的。')
+    return
+  }
+  const head=captureTurnHead(source)
+  if (!head) return notifyFailure('当前存档未就绪，请等这一幕保存后再标记。')
+  const result=await withScopedRecord(head, st=>st.messages[index],
+    (_,candidate)=>updateMark(candidate,index,p,kind,add))
+  if(result!=='saved') return reportRecordFailure(result,'标记没有保存，请核对当前存档后重试。')
+  notify(kind==='clue'
+    ? add ? '已记为线索，下一幕起供模型参考。' : '已从线索中移除。'
+    : add ? state.value.chat ? '已收藏' : '已存入「记忆与收藏」' : '已取消收藏。')
 }
-
-function exportCtx() {
-  closeCtxMenu();
-  if (!ctxText) return;
-  askConfirm({
-    title: '导出片段',
-    body: '将选中内容导出为文本文件？',
-    confirmText: '下载文件',
-    action() {
-      const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-      const filename = `种种-片段-${timestamp}.txt`;
-      const blob = new Blob([ctxText], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-      notify('片段已导出');
-    },
-  });
+function markCtx(kind:StoryMark['kind']) {
+  const p=ctxPassage.value
+  closeCtxMenu()
+  if (p && msgSource===state.value && msgSlot===activeSlot()?.id) void toggleMark(msgIndex.value,p,kind)
 }
-
-function isCtxBookmarked(kind: 'favorite' | 'clue'): boolean {
-  if (ctxGroupId === undefined) return false;
-  const slot = activeSlot();
-  if (!slot) return false;
-  const bookmarkId = makeBookmarkId(ctxGroupId, ctxMessageIndex ?? -1, ctxBlockIndex);
-  return hasBookmark(slot.id, bookmarkId, kind);
+async function expandMessageMenu() {
+  // Re-measure after expansion. A long press just above the keyboard may
+  // otherwise strand the last row off-screen, even at normal font sizes.
+  contextOwner='explicit'
+  stayTools()
+  msgMore.value=!msgMore.value
+  await nextTick()
+  const menu=ctxMenuEl.value, screen=window.visualViewport
+  if (!ctxOpen.value || !menu) return
+  const top=screen?.offsetTop ?? 0, left=screen?.offsetLeft ?? 0
+  const bottom=top+(screen?.height ?? innerHeight),right=left+(screen?.width ?? innerWidth)
+  menu.style.top=Math.max(top+8, Math.min(menu.offsetTop,bottom-8-menu.offsetHeight))+'px'
+  menu.style.left=Math.max(left+8,Math.min(menu.offsetLeft,right-8-menu.offsetWidth))+'px'
 }
-
 function clearQuote() {
   const slot = activeSlot();
   if (!slot) return;
@@ -2010,52 +1613,24 @@ function clearQuote() {
   draftQuote.value = null;
 }
 
-// 恢复草稿引用（切换存档/刷新页面时）
-watch(() => activeSlot()?.id, (slotId) => {
-  if (!slotId) {
-    draftQuote.value = null;
-    return;
-  }
-  draftQuote.value = readDraftQuote(slotId);
-}, { immediate: true });
-
-function resumable(slot: SaveSlot | null): slot is SaveSlot {
-  return !!slot?.state?.stats && Array.isArray(slot.state.messages)
-    && (slot.state.messages.length > 0 || (slot.state.phase === 'character' && !!slot.state.updatedAt));
+// The active save is the only conversation identity. The rail never walks
+// other saves or maintains a second history / last-opened pointer.
+const activeSaveName = ref('');
+function refreshSaveName() {
+  activeSaveName.value = activeSlot()?.name?.trim() ?? '';
 }
-
-function findResumeSlot(): SaveSlot | null {
-  const current = activeSlot();
-  if (resumable(current)) return current;
-  let latest: SaveSlot | null = null;
-  let latestTime = -Infinity;
-  for (const slot of getSaves().slots) {
-    if (!resumable(slot)) continue;
-    const parsed = Date.parse(slot.savedAt);
-    const time = Number.isFinite(parsed) ? parsed : -Infinity;
-    if (!latest || time > latestTime) {
-      latest = slot;
-      latestTime = time;
-    }
-  }
-  return latest;
-}
-
-const hasAnySave = ref(false);
-const resumeCount=ref(0)
-const resumeName = ref('');
-function refreshResumeAvailability() {
-  const target = findResumeSlot();
-  hasAnySave.value = !!target;
-  resumeCount.value=getSaves().slots.filter(s=>s.state?.messages.length).length
-  resumeName.value = target?.name ?? '';
-}
-watch(screen, () => {
-  if (screen.value === 'home') refreshResumeAvailability();
+const conversationTitle = computed(() => {
+  const name = activeSaveName.value;
+  if (state.value.chat) return chatSaveName(name);
+  if (screen.value === 'home') return name;
+  return storySaveName(name, genre.value.label, reader.value.chapters[0]?.title);
+});
+watch(settingsOpen, open => {
+  if (!open && bootSettled.value) refreshSaveName();
 });
 
 /* —— 设置抽屉直达指定子页：存档管理各入口统一打开抽屉存档子页 —— */
-const settingsPage = ref<'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'external' | 'adjudication' | 'about' | 'playground'>('root');
+const settingsPage = ref<'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'external' | 'adjudication' | 'about'>('root');
 // REPORT-078：MIND 开关镜像（设置页切换时经 emit 同步）；计数条只读、
 // visible=false 不渲染零占位，关时恒不可见。turn 与 engine 一致取 mindTurnOf（人生轮+1，REPORT-094）。
 const mindHostEnabled = ref(isMindHostEnabled());
@@ -2223,45 +1798,16 @@ const narrativeApi = computed(() => {
   return isApiConfigured(profile) ? profile : null;
 });
 function refreshNarrativeApi() { apiRevision.value++; }
-// 预置接口（v1.3.45）：芯片下拉里是两个预置接口各自的模型；自加接口不参与，芯片还是只列它自己的模型。
-const chipModelEntries = computed(() => {
-  void apiRevision.value;
-  const active = activeApi();
-  if (!active || !isPresetApiProfile(active)) return null;
-  return getApis().items.filter(item => isPresetApiProfile(item) && isApiConfigured(item))
-    .flatMap(profile => profile.models
-      .filter(model => model.enabled && model.id === presetOwnModel(profile))
-      .map(model => ({ profile, model })));
-});
-function selectNarrativeModel(model: string) {
-  // 预置模型：切到它所属的预置接口上（密钥跟着模型变），再设模型。
-  const preset = presetProfileForModel(model);
-  if (isApiConfigured(preset)) {
-    if (preset.id !== activeApi()?.id) switchApi(preset.id);
-    const profile = activeApi();
-    if (!profile) return;
-    if (profile.model !== model) saveApiProfile({ ...profile, model }, profile.id);
-    refreshNarrativeApi();
-    return;
-  }
-  const profile = activeApi();
-  if (!profile || profile.model === model) return;
-  // 预置接口锁死（v1.3.45）：不是预置的那两个模型，这里点不动。
-  if (isPresetApiProfile(profile)) return;
-  if (!profile.models.some(entry => entry.enabled && entry.id === model)) return;
-  saveApiProfile({ ...profile, model }, profile.id);
-  refreshNarrativeApi();
-}
 function openSettingsApi() {
-  // 模型页才是「添模型」的去处；接口地址与密钥由该页的链接再进一层。
-  settingsPage.value = isApiConfigured(activeApi()) ? 'model' : 'api';
+  // 当前接口不可用但还有已配置的模型时，仍可直接切换。
+  settingsPage.value = isApiConfigured(activeApi()) || getApis().items.some(isApiConfigured) ? 'model' : 'api';
   settingsOpen.value = true;
 }
 function openSettingsSave() {
   settingsPage.value = 'save';
   settingsOpen.value = true;
 }
-function openSettingsAt(page: 'root' | 'world' | 'about' | 'api' | 'playground' = 'root') {
+function openSettingsAt(page: 'root' | 'world' | 'about' | 'api' | 'model' = 'root') {
   settingsPage.value = page;
   settingsOpen.value = true;
 }
@@ -2270,7 +1816,7 @@ function closeSettings() {
   settingsPage.value = 'root';
   // 设置常从抽屉打开，原焦点是已关闭抽屉里的按钮，还回去等于落空；
   // 叙事页可见时焦点回输入框（绽原场景：Esc 关完回原输入框）。
-  nextTick(() => { if (storyVisible() && inputEl.value?.offsetParent && window.matchMedia('(hover:hover) and (pointer:fine)').matches) inputEl.value.focus(); });
+  nextTick(() => { if (storyVisible() && inputEl.value?.offsetParent && window.matchMedia('(hover:hover) and (pointer:fine)').matches) inputEl.value.focus({preventScroll:true}); });
 }
 
 
@@ -2312,7 +1858,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', hideMediaPage);
   window.removeEventListener('pageshow', updateMediaPageVisibility);
 });
-const localMedia = createLocalMediaPool(() => !!speakingId.value || !!messageVoice.value || !!window.speechSynthesis?.speaking);
+const localMedia = createLocalMediaPool(() => !!speakingId.value || !!window.speechSynthesis?.speaking);
 function storyMediaHost(slotId: string, i: number, source: GameState['messages'][number] | undefined) {
   if (source?.role !== 'assistant' || source.protocol !== 2 || source.wireFraming !== 2 ||
       source.silent || source.turnKind === 'meta') return;
@@ -2325,277 +1871,29 @@ function storyMediaHost(slotId: string, i: number, source: GameState['messages']
   });
 }
 
-const followThreshold = 64;
-const showJump = ref(false);
-// 2a 跟随状态机：收敛 autoStick/lastFeedTop 为统一状态机上下文
-const scrollMachine = ref<StateMachineContext>({
-  mode: 'following',
-  lastScrollTop: 0,
-  followThreshold,
-});
-// 计算属性：autoStick 派生自状态机
-const autoStick = computed(() => scrollMachine.value.mode === 'following');
-// 2b：Scroll Anchoring 状态
-const scrollAnchor = ref<ScrollAnchor | null>(null);
-// At most one actively used group avoids a temporary intrinsic-size clamp.
-// This never makes an offscreen group eligible for editing or save.
-const viewportEngagedGroup = ref<string>();
-let viewportPanelAnchor: ScrollAnchor | undefined;
-// A resize can overtake native scrollend, especially on narrow touch screens.
-// The virtualizer is allowed to re-sample coarse group positions while moving;
-// retain the last visible word separately, only until that feed reflows.
-let widthPin: { width: number; anchor: ScrollAnchor } | undefined;
-function rememberReaderWord(feed: HTMLElement) {
-  const anchor = captureAnchor(feed, true);
-  widthPin = anchor && hasLiveGlyph(feed, anchor) ? { width: feed.clientWidth, anchor } : undefined;
-  return anchor;
-}
-function restoreReaderWidth(feed: HTMLElement) {
-  const saved = widthPin;
-  if (!saved || !feed.clientWidth || saved.width === feed.clientWidth) return;
-  widthPin = undefined;
-  const { anchor } = saved;
-  // A genuine movement, navigation, or a replaced group always wins. Never
-  // cancel an in-progress gesture to repair a shift caused only by wrapping.
-  if (activeTab.value !== 'story' || restoringViewport || scrollMachine.value.mode !== 'reading'
-    || !rebaseWidthAnchor(feed, anchor)) return;
-  compensateReading(feed, anchor);
-  scrollAnchor.value = anchor;
-  widthPin = { width: feed.clientWidth, anchor };
-}
-function pinSettledWord(settled = false) {
-  if (viewportPanelAnchor) return;
-  const feed=storyFeed.value;
-  if (!feed?.clientHeight || activeTab.value!=='story' || restoringViewport ||
-      scrollMachine.value.mode!=='reading' || hasScrollDrift(feed.scrollTop, viewportExpectedTop)) return;
-  // scrollend and an explicit trip to preferences end the old wheel/touch
-  // grace period. A new scroll or changed scrollTop still wins immediately.
-  restoreReaderWidth(feed);
-  const pin = rememberReaderWord(feed);
-  if (pin) {
-    if (settled) userGestureUntil = 0;
-    scrollAnchor.value = pin;
-  }
-}
-watch(settingsOpen,open=>{ if (open) pinSettledWord(true); },{flush:'sync'});
-watch(() => scrollMachine.value.mode, mode => {
-  if (mode !== 'reading') {
-    widthPin = undefined;
-    viewportPanelAnchor = undefined;
-    viewportEngagedGroup.value = undefined;
-  }
-}, { flush:'sync' });
-let pendingReaderIntent = false;
-function finishReaderIntent() {
-  if (!pendingReaderIntent) return;
-  pendingReaderIntent = false;
-  if (!settingsOpen.value && !drawerOpen.value) pinSettledWord(true);
-}
-// 回到底部钮：按 GPT（ChatGPT 对话里那个回到底部圆钮）的做法，方向式显隐，不要定时器。
-// 不在文末时,上滑（离开文末）就出现，下滑（回文末）就藏起；到文末直接藏起；没动就不改。
-function distanceFromBottom(feed: HTMLElement) {
-  return feed.scrollHeight - feed.clientHeight - feed.scrollTop;
-}
-/** Sending a visible message is an explicit request to rejoin the story.
- * Reuse the existing window scheduler; any later scroll still wins, including
- * during streaming. Silent jobs and passive receipt mounting never call this. */
-function followOwnMessage() {
-  const feed = storyFeed.value;
-  // A deliberate send supersedes an earlier reading grace period,
-  // even when we were already following. A later scroll still takes priority.
-  if (!feed || !storyVisible()) return;
-  if (restoringViewport) { restoreToken++; restoringViewport = false; }
-  cancelJumpScroll();
-  userGestureUntil = 0;
-  scrollAnchor.value = null;
-  markSelfScroll(feed);
-  scrollMachine.value = { ...scrollMachine.value, mode:'following', lastScrollTop:feed.scrollTop };
-  showJump.value = false;
-  scheduleViewport();
-}
-// A native touch edit can leave focus on body. A real touch/keyboard entry
-// into the presented controls hands the viewport to the reader immediately,
-// even if the feed has not grown beyond its previous bottom yet. This is
-// only a reading anchor, never an input or submission grant.
-function holdViewportForPanel(e: FocusEvent | PointerEvent) {
-  const feed=storyFeed.value;
-  if (!e.isTrusted || !feed?.clientHeight || !storyVisible() || restoringViewport ||
-      (transport.value==='idle' && !turnCompletion.value)) return;
-  if (e.type==='pointerdown' && (!('isPrimary' in e) || !e.isPrimary || e.button!==0)) return;
-  const target=e.target;
-  if (!(target instanceof Element)) return;
-  const control=target.closest('input:not([type=hidden]),textarea,select,button,[contenteditable=true],.g-mesh-stage.g-mesh-armable,.g-mesh-stage.g-mesh-grab');
-  const panel=control?.closest('.story-composition');
-  if (!control || !(panel instanceof HTMLElement) || !feed.contains(panel) ||
-      control.closest('[inert],[hidden],[aria-hidden=true],:disabled,[aria-disabled=true]') ||
-      panel.hasAttribute('data-archive')) return;
-  const id=viewportGroupId(control);
-  if (!id) return;
-  viewportEngagedGroup.value=id;
-  if (jumpFrame) cancelJumpScroll();
-  scrollMachine.value={...scrollMachine.value,mode:'reading',lastScrollTop:feed.scrollTop};
-  widthPin=undefined;
-  viewportPanelAnchor=captureAnchor(feed,false,panel) ?? undefined;
-  scrollAnchor.value=viewportPanelAnchor ?? captureAnchor(feed);
-  showJump.value=distanceFromBottom(feed)>followThreshold;
-  scheduleViewport();
-}
-// Content can keep arriving while a field in the story has the caret.
-// Treat that edit as reading the current location, not as a request to
-// chase the next paragraph. Actual gestures and explicit jumps still win.
-function pauseAutoFollowingField(feed: HTMLElement) {
-  if (!autoStick.value || restoringViewport || jumpFrame || distanceFromBottom(feed) <= 1) return;
-  const el = document.activeElement;
-  if (!(el instanceof HTMLElement) || !feed.contains(el)
-      || !el.matches('input:not([type=hidden]), textarea, select, [contenteditable=true]')
-      || !el.closest('.story-composition') || el.closest('[inert], [hidden]')) return;
-  scrollMachine.value = { ...scrollMachine.value, mode: 'reading', lastScrollTop: feed.scrollTop };
-  scrollAnchor.value = rememberReaderWord(feed);
-  showJump.value = distanceFromBottom(feed) > followThreshold;
-}
-function syncFeedScroll(feed: HTMLElement, external = false) {
-  // 2a 状态机集成：用状态转换函数取代独立判定
-  const metrics: ScrollMetrics = {
-    scrollTop: Math.max(0, feed.scrollTop),
-    distanceFromBottom: distanceFromBottom(feed),
-  };
-
-  const transition = transitionOnUserScroll(scrollMachine.value, metrics);
-
-  scrollMachine.value = {
-    ...scrollMachine.value,
-    mode: transition.mode,
-    lastScrollTop: metrics.scrollTop,
-  };
-
-  showJump.value = transition.showJumpButton;
-
-  // One capture per actual scroll, replacing the previous pair of group probes.
-  if (external && transition.mode === 'reading') {
-    scrollAnchor.value = rememberReaderWord(feed);
-  } else if (transition.shouldCaptureAnchor) {
-    scrollAnchor.value = captureAnchor(feed);
-  } else if (transition.shouldClearAnchor) {
-    scrollAnchor.value = null;
-  }
-}
-watch(() => {
-  const indices = new Set<number>([groups.length - 1]);
-  for (const segment of viewportSegments.value) if (segment.type === 'group') indices.add(segment.index);
-  return groups.length + ':' + [...indices].map(i => {
-    const g = groups[i];
-    return g ? [i, g.id, g.draftKeep?.length ?? 0, g.blocks.length, g.compositions?.length ?? 0].join(',') : '';
-  }).join(';');
-}, () => { viewportNeedsMeasure = true; scheduleViewport(); }, { flush: 'post' });
-let readingSaveTimer: ReturnType<typeof setTimeout> | undefined;
-function persistReadingPosition(slotId?: string) {
-  const slot = slotId ? { id: slotId } : activeSlot();
-  if (!slot) return;
-  // 在最底（following）刷新应回最后一轮：清掉旧锚点，否则开机按陈旧锚点
-  // 恢复、停在离底几百 px 处（v1.3.138 复验第 1 处）。
-  if (scrollMachine.value.mode === 'reading' && scrollAnchor.value) {
-    saveReadingPosition(slot.id, scrollAnchor.value);
-  } else if (scrollMachine.value.mode === 'following') {
-    saveReadingPosition(slot.id, null);
-  }
-}
-/** D5：开机/载入时 following 落最新轮。内容异步挂载会撑高，连续两帧重落底；
- *  用户已动手（手势窗内）就让位，不抢滚动。 */
-function landOnLatest() {
-  let frames = 0;
-  const step = () => {
-    if (userGesturing() || restoringViewport) return;
-    // feed 可能还没挂载、或初始位置判定把模式翻成 reading：重试期内每帧重申 following 并落底，
-    // 直到真到底（离底 ≤2px）或重试耗尽。用户手势一来立即让位。
-    scrollMachine.value = { ...scrollMachine.value, mode: 'following' };
-    scrollAnchor.value = null;
-    const feed = storyFeed.value;
-    if (feed?.clientHeight) {
-      scrollFeedToBottom(feed);
-      scheduleViewport();
-      if (distanceFromBottom(feed) <= 2 && frames >= 2) return;
-    }
-    if (++frames < 60) requestAnimationFrame(step);
-  };
-  nextTick(step);
-}
-function onFeedScroll() {
-  if(ctxOpen.value)closeCtxMenu()
-  const feed = storyFeed.value;
-  if (feed?.clientHeight) {
-    // D1：位置偏离自写落点 = 外部滚动（键盘/滚动条/程序跳位/触摸/滚轮），
-    // 一律按用户滚动处理：重捕获锚点、补偿让位到停稳后，绝不拉回旧锚点。
-    // 自写落点上的事件（锚点补偿 / 吸底 / 回底动画）不翻 following。
-    const origin = classifyFeedScroll({ scrollTop: feed.scrollTop, expectedTop: viewportExpectedTop, applying: viewportApplying });
-    if (restoringViewport) { viewportExpectedTop = feed.scrollTop; scheduleViewport(); return; }
-    // A native momentum event can arrive before ResizeObserver. Pay the
-    // wrapping delta before re-capturing the user's new reading position.
-    restoreReaderWidth(feed);
-    if (origin === 'external') {
-      pendingReaderIntent = true;
-      viewportPanelAnchor = undefined;
-      userGestureUntil = Math.max(userGestureUntil, performance.now() + 400);
-      if (jumpFrame) cancelJumpScroll();
-      syncFeedScroll(feed, true);
-      if (viewportEngagedGroup.value && scrollAnchor.value?.id && scrollAnchor.value.id!==viewportEngagedGroup.value)
-        viewportEngagedGroup.value=undefined;
-      viewportExpectedTop = feed.scrollTop;
-    }
-    else if (scrollMachine.value.mode !== 'navigating') {
-      showJump.value = distanceFromBottom(feed) > followThreshold;
-      // 滚轮平滑滚动尾段逐帧位移小、被判自写，但位置已离开锚点预期位置：
-      // 锚点过期，按当前位置重捕获并续手势窗，停稳补偿才不把视图拉回旧位置
-      // （真机 v1.3.146：等回复时桌面滚轮上翻 540px 被拉回底部，触屏无此病）。
-      // The end of a glide can advance by 1–2 px per frame. The coarse
-      // self-write tolerance is right for following but can skip a whole
-      // newly visible line at this boundary. Track actual motion since the
-      // last word even if the window has re-sampled its own group position.
-      const changedWord = widthPin && isAnchorStale(feed.scrollTop, widthPin.anchor, .5);
-      if (scrollMachine.value.mode === 'reading' && (changedWord || isAnchorStale(feed.scrollTop, scrollAnchor.value))) {
-        scrollAnchor.value = rememberReaderWord(feed) ?? scrollAnchor.value;
-        userGestureUntil = Math.max(userGestureUntil, performance.now() + 400);
-        viewportExpectedTop = feed.scrollTop;
-      }
-    }
-    // 自写事件不更新落点：平滑滚动的逐帧小偏差要能累计成漂移被守卫看见。
-    viewportDirection = Math.sign(feed.scrollTop - viewportLastTop) || viewportDirection; viewportLastTop = feed.scrollTop; scheduleViewport();
-    // following 也要落盘（清旧锚点），只在 reading 存会让底部刷新恢复到旧位置。
-    if (readingSaveTimer) clearTimeout(readingSaveTimer);
-    readingSaveTimer = setTimeout(persistReadingPosition, 300);
-  }
-}
-// 手指或滚轮一动，就让位给用户，别把翻页动画顶回去。
-function onFeedUserScroll(direction = 0) {
-  if (direction) viewportPanelAnchor=undefined;
-  userGestureUntil = performance.now() + 400;
-  const feed = storyFeed.value;
-  if (!feed?.clientHeight) return;
-
-  // 2a 状态机集成：用户手势打断（带方向：上滚意图立刻翻 reading，见 stateMachine）
-  const metrics: ScrollMetrics = {
-    scrollTop: Math.max(0, feed.scrollTop),
-    distanceFromBottom: distanceFromBottom(feed),
-    scrollableDistance: Math.max(0, feed.scrollHeight - feed.clientHeight),
-  };
-
-  const transition = transitionOnUserInterrupt(scrollMachine.value, metrics, direction);
-
-  scrollMachine.value = {
-    ...scrollMachine.value,
-    mode: transition.mode,
-    lastScrollTop: metrics.scrollTop,
-  };
-
-  showJump.value = transition.showJumpButton;
-
-  // 2b：锚点捕获 / 清除（上滚意图清旧锚，停稳补偿按新位置重捕获，不拉回文末）
-  if (transition.shouldCaptureAnchor) {
-    scrollAnchor.value = captureAnchor(feed);
-  } else if (transition.shouldClearAnchor) {
-    scrollAnchor.value = null;
-  }
-
-  if (jumpFrame) cancelJumpScroll();
+// While reading old scenes, label the passage on screen rather than the
+// latest event. The composer and the drawer still concern the present.
+const sceneOrder=computed(()=>sceneNumbers(state.value))
+const currentPeriod=computed(()=>state.value.timeline
+  ? '第 '+state.value.timeline.iteration+(state.value.mechanism==='time-loop'?' 轮':' 界') : '')
+const readingIndex=computed(()=>{
+  if (!showJump.value) return
+  const pos = readingGroup.value
+  if (pos===undefined) return
+  const g=groups[pos]
+  return g?.assistantIndex ?? (g?.userIndex!==undefined ? g.userIndex+1 : undefined)
+})
+const recalledHeading=computed(()=>{
+  const index=readingIndex.value
+  if (index===undefined) return
+  const scene=sceneOrder.value.get(index)
+  if (!scene || scene===sceneOrder.value.size) return
+  const period=roundLabel(returnMoments.value,index,state.value.mechanism==='time-loop'?'轮':'界') || currentPeriod.value
+  return {title:[period,'第 '+scene+' 幕'].filter(Boolean).join(' · '),earlier:!!period && period!==currentPeriod.value}
+})
+function dismissScrollTools() {
+  const feed = storyFeed.value
+  if (ctxOpen.value && (contextOwner === 'hover' || !feed || Math.abs(feed.scrollTop-pressScrollTop) > 5)) closeCtxMenu()
 }
 // This floating toolbar is outside the scroll container. Without forwarding,
 // a wheel over a short, non-scrolling toolbar strands the reader in place.
@@ -2611,356 +1909,12 @@ function onMessageToolsWheel(e: WheelEvent) {
     e.deltaMode === WheelEvent.DOM_DELTA_LINE ? parseFloat(getComputedStyle(feed).lineHeight) || 16 : 1;
   if (e.cancelable) e.preventDefault();
   closeCtxMenu();
-  onFeedWheel(e);
-  feed.scrollBy({top:e.deltaY * unit, behavior:'instant'});
+  forwardWheel(e.deltaY * unit);
 }
-function onFeedWheel(e: WheelEvent) {
-  onFeedUserScroll(Math.sign(e.deltaY));
-  // 桌面滚轮是平滑动画滚动，一次上翻动画可跑数百毫秒，比触摸的持续
-  // touchmove 更容易熬过 400ms 手势窗；延长到 800ms，吸底与锚点补偿
-  // 在动画停稳前一律让位（触屏 touchend 已有 600ms，口径对齐）。
-  userGestureUntil = Math.max(userGestureUntil, performance.now() + 800);
-}
-// D1：键盘滚动键也置手势窗（平滑滚动动画不被锚点补偿取消）。
-// 只在叙事页可见、且按键不是编辑/快捷键时生效，不拦截默认滚动。
-function onFeedKeyDown(e: KeyboardEvent) {
-  if (!storyVisible()) return;
-  const target = e.target instanceof HTMLElement ? e.target : null;
-  if (!shouldTreatKeyAsFeedScroll({ key: e.key, target, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey })) return;
-  const up = e.key === 'PageUp' || e.key === 'Home' || e.key === 'ArrowUp';
-  const down = e.key === 'PageDown' || e.key === 'End' || e.key === 'ArrowDown' || e.key === ' ' || e.key === 'Spacebar';
-  onFeedUserScroll(up ? -1 : down ? 1 : 0);
-}
-// D1：滚动条拖拽置手势窗（落点在滚动条槽内才算，正文点击不算）。
-function onFeedPointerDown(e: PointerEvent) {
-  holdViewportForPanel(e);
-  const feed = storyFeed.value;
-  if (!feed?.clientHeight) return;
-  const xFromFeedLeft = e.clientX - feed.getBoundingClientRect().left;
-  if (isScrollbarPointer({ xFromFeedLeft, clientWidth: feed.clientWidth, offsetWidth: feed.offsetWidth })) {
-    viewportPanelAnchor=undefined;
-    onFeedUserScroll();
-  }
-}
-/* 回到底部：手动点击时逐帧缓动翻下去，距离越远走得越久（280–520ms），落点逐帧重算（流式增高/键盘/底栏形变不落过期点）；
-   自动吸底（输入框长高、内容回流）仍用瞬间对齐，免得每次重排都在动。 */
-let jumpFrame = 0;
-// 显式回底由本函数逐帧驱动：临时置 auto 并还原原有内联样式，避免叠加浏览器滚动动画。
-let jumpPrevBehavior: string | null = null;
-function restoreJumpBehavior(feed: HTMLElement) {
-  if (jumpPrevBehavior !== null) {
-    feed.style.scrollBehavior = jumpPrevBehavior;
-    jumpPrevBehavior = null;
-  }
-}
-function cancelJumpScroll() {
-  if (jumpFrame) { cancelAnimationFrame(jumpFrame); jumpFrame = 0; }
-  const feed = storyFeed.value;
-  if (feed) restoreJumpBehavior(feed);
-}
-async function jumpToBottom(smooth = false) {
-  const feed = storyFeed.value;
-  if (!feed) return;
-  cancelJumpScroll();
-  // 先把窗口切到尾部（长篇走窗口化），再落真文末。
-  if (groups.length > SHORT_STORY_LIMIT && !viewportApplying) await updateViewport(true);
-
-  // 2a 状态机集成：点击回最新
-  const transition = transitionOnJumpToBottom(scrollMachine.value);
-  scrollMachine.value = {
-    ...scrollMachine.value,
-    mode: transition.mode,
-  };
-  showJump.value = transition.showJumpButton;
-
-  expandDock();
-  let target = Math.max(0, feed.scrollHeight - feed.clientHeight);
-  const distance = target - feed.scrollTop;
-  // 无论外层主题如何，逐帧赋值期间只允许这一套回底动画。
-  const settle = () => {
-    target = Math.max(0, feed.scrollHeight - feed.clientHeight);
-    // 先落到终点再还原 smooth，否则还原瞬间会被 CSS 的 smooth 再带着走一程。
-    feed.scrollTop = target;
-    markSelfScroll(feed);
-    restoreJumpBehavior(feed);
-
-    // 2a 状态机集成：动画结束
-    const endTransition = transitionOnAnimationEnd(scrollMachine.value);
-    scrollMachine.value = {
-      ...scrollMachine.value,
-      mode: endTransition.mode,
-      lastScrollTop: target,
-    };
-    showJump.value = endTransition.showJumpButton;
-
-    syncFeedScroll(feed);
-    expandDock();
-  };
-  if (!smooth || prefersReducedMotion() || Math.abs(distance) <= 1) {
-    jumpPrevBehavior = feed.style.scrollBehavior;
-    feed.style.scrollBehavior = 'auto';
-    settle();
-    return;
-  }
-  jumpPrevBehavior = feed.style.scrollBehavior;
-  feed.style.scrollBehavior = 'auto';
-  const from = feed.scrollTop;
-  const duration = Math.min(520, Math.max(280, Math.abs(distance) * 0.35));
-  const started = performance.now();
-  const ease = (t: number) => 1 - Math.pow(1 - t, 3);
-  const step = (now: number) => {
-    const t = Math.min(1, (now - started) / duration);
-    target = Math.max(0, feed.scrollHeight - feed.clientHeight);
-    feed.scrollTop = from + (target - from) * ease(t);
-    markSelfScroll(feed);
-    if (t < 1) jumpFrame = requestAnimationFrame(step);
-    else { jumpFrame = 0; settle(); }
-  };
-  jumpFrame = requestAnimationFrame(step);
-}
-watch([storyFeed, feedInner], ([feed, content], _, onCleanup) => {
-  if (!feed || !content) return;
-
-  // 2a 状态机集成：初始模式根据当前位置判定
-  if (feed.clientHeight > 0) {
-    const distance = distanceFromBottom(feed);
-    scrollMachine.value = {
-      ...scrollMachine.value,
-      mode: distance <= followThreshold ? 'following' : 'reading',
-      lastScrollTop: feed.scrollTop,
-    };
-  } else {
-    scrollMachine.value = {
-      ...scrollMachine.value,
-      mode: 'following',
-      lastScrollTop: feed.scrollTop,
-    };
-  }
-
-  // ResizeObserver去抖：同一帧内多次回调合并为一次处理
-  let resizePending = false;
-  const observer = new ResizeObserver(() => {
-    if (!feed.clientHeight) return;
-    // ResizeObserver 在绘制前交付；若再等一帧，图片/组件增高会先把正在读的段落顶走。
-    restoreReaderWidth(feed);
-    const anchor = scrollAnchor.value;
-    if (anchor && scrollMachine.value.mode === 'reading' && !restoringViewport && !userGesturing()
-      && !hasScrollDrift(feed.scrollTop, viewportExpectedTop) && !isAnchorStale(feed.scrollTop, anchor)) {
-      compensateReading(feed, anchor);
-    }
-    if (resizePending) return;
-
-    resizePending = true;
-    requestAnimationFrame(() => {
-      resizePending = false;
-
-      pauseAutoFollowingField(feed);
-      // 2b：reading 模式下恢复锚点
-      const wasReading = scrollMachine.value.mode === 'reading';
-      const hadAnchor = scrollAnchor.value !== null;
-
-      // 尺寸变了：已挂载组的高度要重量，窗口要重排。
-      viewportNeedsMeasure = true;
-      scheduleViewport();
-
-      // 2a 状态机集成：following 才自动吸底。
-      // 注意：这里不调 syncFeedScroll —— resize 不是用户滚动，不能把 reading 翻成 following。
-      const metrics: ScrollMetrics = {
-        scrollTop: Math.max(0, feed.scrollTop),
-        distanceFromBottom: distanceFromBottom(feed),
-      };
-
-      if (!userGesturing() && shouldAutoJumpOnResize(scrollMachine.value, metrics)) {
-        if (metrics.distanceFromBottom > 1) jumpToBottom();
-      } else if (wasReading && hadAnchor && (userGesturing() || hasScrollDrift(feed.scrollTop, viewportExpectedTop))) {
-        if (hasScrollDrift(feed.scrollTop, viewportExpectedTop)) userGestureUntil = Math.max(userGestureUntil, performance.now() + 400);
-        // D1：手势/外部滚动中（键盘平滑、滚动条、程序平滑）写 scrollTop 会
-        // 取消浏览器滚动动画——让位，停稳后由 settle 补补偿。
-        scheduleViewportSettle();
-      } else if (wasReading && hadAnchor && isAnchorStale(feed.scrollTop, scrollAnchor.value)) {
-        // 锚点过期（捕获后用户又滚过，如滚轮平滑尾段）：按当前位置重捕获，
-        // 绝不按旧锚点恢复——等回复时思考区尺寸变化触发这里就会拉回底部。
-        scrollAnchor.value = captureAnchor(feed) ?? scrollAnchor.value;
-        viewportExpectedTop = feed.scrollTop;
-      }
-    });
-  });
-  viewportObserver = observer;
-  observer.observe(feed);
-  observer.observe(content);
-  viewportNeedsMeasure = true;
-  scheduleViewport();
-  onCleanup(() => { widthPin = undefined; observer.disconnect(); viewportObserved.clear(); if (viewportObserver === observer) viewportObserver = null; });
-});
-watch([storyFeed, composerWrap], ([feed, composer], _, onCleanup) => {
-  if (!feed || !composer) return;
-  let measured = 0;
-  const update = () => {
-    const height = composer.offsetHeight;
-    if (height === measured) return;
-    // Keep an already visible ending above a growing draft. Never pull a reader down.
-    const growth = height - measured;
-    const follow = measured > 0 && growth > 0 && feed.clientHeight > 0 &&
-      !restoringViewport && !jumpFrame && distanceFromBottom(feed) <= 1;
-    measured = height;
-    feed.style.setProperty('--composer-measured-height', height + 'px');
-    if (follow) setFeedScrollTop(feed, feed.scrollTop + growth);
-  };
-  const observer = new ResizeObserver(update);
-  observer.observe(composer);
-  update();
-  onCleanup(() => { observer.disconnect(); feed.style.removeProperty('--composer-measured-height'); });
-}, { flush: 'post' });
-
-/* —— 底栏收纳形变（P0-1 重做）——
-   几何仍是两套（悬浮胶囊 ↔ 铺满贴底，输入框反之），但切换瞬间完成，
-   运动只走 FLIP 的 transform/opacity：量旧位置 → 切 class → 反向位移 → WAAPI 归位。
-   不再过渡 width/height/bottom/padding/border-radius，滚动路径零布局动画。
-   触发迟滞：向下累计 >24px 才收、向上累计 <-8px 才展，形变期间锁定滚动触发，
-   阈值附近慢滚不来回翻。顶部 24px / 滚到底 / 非叙事页 / 生成中 / 点输入框强制展开（不锁定）。 */
-let dockCollapsed = false;
-let dockHovered = false;
-let dockApplied = false;
-let dockLastScrollY = 0;
-let dockTicking = false;
-let dockAccum = 0;
-let dockMorphUntil = 0;
-const DOCK_MORPH_MS = 320;
-let dockFlipToken = 0;
-function dockFlip(els: (HTMLElement | null)[]) {
-  const token = ++dockFlipToken;
-  const targets = els.filter((el): el is HTMLElement => !!el);
-  if (!targets.length) return;
-  // 先量视觉位置（含上一场未播完的形变），打断时从当前帧接续，不跳。
-  const before = targets.map(el => el.getBoundingClientRect());
-  for (const el of targets) for (const anim of el.getAnimations()) anim.cancel();
-  return () => {
-    document.body.classList.add('dock-morphing');
-    let pending = 0;
-    const done = () => { if (token === dockFlipToken && --pending <= 0) document.body.classList.remove('dock-morphing'); };
-    targets.forEach((el, i) => {
-      const after = el.getBoundingClientRect();
-      const b = before[i]!;
-      if (!after.width || !after.height) return;
-      const dx = b.left - after.left;
-      const dy = b.top - after.top;
-      const sx = b.width / after.width;
-      const sy = b.height / after.height;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.005 && Math.abs(sy - 1) < 0.005) return;
-      pending++;
-      el.style.transformOrigin = '0 0';
-      el.style.willChange = 'transform';
-      const anim = el.animate(
-        [{ transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: 'none' }],
-        { duration: DOCK_MORPH_MS, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
-      );
-      const settle = () => { if (token === dockFlipToken) { el.style.transformOrigin = ''; el.style.willChange = ''; } done(); };
-      anim.onfinish = settle;
-      anim.oncancel = settle;
-    });
-    if (!pending) document.body.classList.remove('dock-morphing');
-  };
-}
-function dockSetState() {
-  if (transport.value !== 'idle' && window.matchMedia('(max-width: 1023px)').matches) dockCollapsed = false;
-  const shouldCollapse = dockCollapsed && !dockHovered;
-  if (shouldCollapse === dockApplied) return;
-  dockApplied = shouldCollapse;
-  dockAccum = 0;
-  const root = appRoot.value;
-  const flip = root && window.innerWidth < 1024 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? dockFlip([root.querySelector<HTMLElement>('.tabbar'), root.querySelector<HTMLElement>('.tab-pane .composer-wrap')])
-    : undefined;
-  if (flip) dockMorphUntil = performance.now() + DOCK_MORPH_MS;
-  document.body.classList.toggle('dock-collapsed', shouldCollapse);
-  root?.classList.toggle('dock-collapsed', shouldCollapse);
-  flip?.();
-}
-watch(transport, () => dockSetState(), { flush: 'sync' });
-function expandDock() {
-  if (!dockCollapsed) return;
-  dockCollapsed = false;
-  dockSetState();
-}
-function dockScrollMetrics(target: EventTarget | null) {
-  if (target instanceof HTMLElement) {
-    return { y: Math.max(0, target.scrollTop), h: target.clientHeight, total: target.scrollHeight };
-  }
-  return { y: Math.max(0, window.scrollY || document.documentElement.scrollTop), h: window.innerHeight, total: document.documentElement.scrollHeight };
-}
-// 迟滞累计：同向滚动攒够阈值才翻转，反向立刻清零重攒。
-function dockAccumulate(delta: number) {
-  if ((delta > 0) !== (dockAccum > 0)) dockAccum = 0;
-  dockAccum += delta;
-  if (!dockCollapsed && dockAccum > 24) dockCollapsed = true;
-  else if (dockCollapsed && dockAccum < -8) dockCollapsed = false;
-}
-function handleDockScroll(e: Event) {
-  // 修复B（2026-12-11）：阀门精确化 - 只响应storyFeed的滚动，拒绝抽屉/设置等其他容器
-  const feed = storyFeed.value;
-  const readerScroll = e.target instanceof HTMLElement && e.target.classList.contains('reader-scroll') ? e.target : null;
-  if (!readerScroll && (!feed || e.target !== feed)) return;
-
-  if (dockTicking) return;
-  dockTicking = true;
-  const target = e.target;
-  window.requestAnimationFrame(() => {
-    const { y, h, total } = dockScrollMetrics(target);
-    const delta = y - dockLastScrollY;
-    dockLastScrollY = Math.max(0, y);
-    // 阀门：只有叙事/正文页才许往下滚收纳；别的页不管怎么滚都强制展开。
-    if (activeTab.value !== 'story' && activeTab.value !== 'reader') dockCollapsed = false;
-    // 底部保护区：到文末 / 流式滚到底，强制展开
-    else if (y + h >= total - 12) dockCollapsed = false;
-    else if (y <= 24) dockCollapsed = false;
-    // 形变期间锁定：滚动增量不累计，播完再听新的。
-    else if (!restoringViewport && !jumpFrame && performance.now() >= dockMorphUntil) dockAccumulate(delta);
-    dockSetState();
-    dockTicking = false;
-  });
-}
-function handleDockWheel(e: WheelEvent) {
-  const feed = storyFeed.value;
-  if (!feed || !(e.target instanceof Node) || !feed.contains(e.target)) return;
-
-  const y = Math.max(0, feed.scrollTop);
-  const h = feed.clientHeight;
-  const total = feed.scrollHeight;
-
-  // 阀门：只有叙事/正文页才许往下滚收纳；别的页不管怎么滚都强制展开。
-  if (activeTab.value !== 'story' && activeTab.value !== 'reader') dockCollapsed = false;
-  // 底部保护区：与scroll路统一
-  else if (y + h >= total - 12) dockCollapsed = false;
-  else if (y <= 20) dockCollapsed = false;
-  // 位移只由随后 scroll 事件累计一次；wheel 再累计会让迟滞阈值减半。
-  dockSetState();
-}
-// Do not place an invisible hit target above the editor or the reading surface.
-function onDockHover(e: MouseEvent) {
-  const hovered = e.type !== 'mouseleave' && e.clientY >= window.innerHeight - 28;
-  if (hovered === dockHovered) return;
-  dockHovered = hovered;
-  dockSetState();
-}
-function setupDockMorph() {
-  if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    window.addEventListener('mousemove', onDockHover, { passive: true });
-    document.addEventListener('mouseleave', onDockHover);
-  }
-  window.addEventListener('scroll', handleDockScroll, { capture: true, passive: true });
-  window.addEventListener('wheel', handleDockWheel, { passive: true });
-}
-function disposeDockMorph() {
-  window.removeEventListener('scroll', handleDockScroll, { capture: true });
-  window.removeEventListener('wheel', handleDockWheel);
-  window.removeEventListener('mousemove', onDockHover);
-  document.removeEventListener('mouseleave', onDockHover);
-}
-
 // 只在挂载时判断：旧消息已有 userIndex；本次回执补齐索引时不能把动画换回去重播。
 const vLocalEcho = {
   beforeMount(el: HTMLElement, { value }: { value: boolean }) {
-    if (value) el.style.animationName = 'local-echo';
+    if (value) el.classList.add('local-echo');
   },
 };
 
@@ -2987,6 +1941,12 @@ function statusFor(g: Group) {
 /* —— 引擎 —— */
 let curParser: TurnParser | null = null;
 let metaPreview: ReadOnlyReply | undefined;
+let chatReply: ChatReply | undefined;
+function resetChatReply(group:Group) {
+  curParser = null;
+  group.blocks = [];
+  chatReply = new ChatReply(group.blocks, () => ++thinkSeq);
+}
 let curGroup: Group | null = null;
 const streamingProse = ref<GameBlock | null>(null);
 /* 流式呈现单时钟：写作光标、骨架、等待三点的呼吸都由 motionClock 推进
@@ -3240,6 +2200,11 @@ const engine = new ModelPort({
   onDelta(t) {
     if (curGroup && t.trim()) noteTurnFeedback(curGroup, 'receiving');
     motionClock.wake();
+    if (curGroup && runningTurn?.candidate.chat) {
+      chatReply?.push(t);
+      if (curGroup.blocks.some(block => block.type === 'prose' || block.type === 'widget')) noteTurnFeedback(curGroup, 'visible');
+      return;
+    }
     if (curGroup?.meta) {
       let block = curGroup.blocks.find(b => b.type === 'prose');
       if (!block) { block = { id: ++thinkSeq, type: 'prose', text: '' }; curGroup.blocks.push(block); }
@@ -3300,10 +2265,6 @@ const engine = new ModelPort({
     if (!curGroup || !runningTurn) return;
     noteTurnFeedback(curGroup, 'attempt');
     retryWaitGroup.value = reason === 'auto-retry' || reason === 'stream-retry' ? curGroup : null;
-    // 草稿丢弃会重建解析器、清空本组块，浏览器丢了滚动锚点会把视图顶回顶部；
-    // 先记下当前位置，重建后按新高度钳制恢复，别让正在读的她掉回第一张。
-    const feed = storyFeed.value;
-    const savedTop = feed ? feed.scrollTop : 0;
     // 交互组件生命周期：出错不重填——先快照本组交互块已填的值，重建后再放回去（只清 AI 生成块，不清表单）。
     const drafts = snapshotInteractiveDrafts(curGroup.blocks);
     curGroup.draftKeep = drafts.length ? drafts : undefined;
@@ -3313,25 +2274,11 @@ const engine = new ModelPort({
       retainToolReading(curGroup,curParser.compositions);
     else toolReading.delete(curGroup);
     curParser?.rollbackTx();
-    if (curGroup.meta) { curParser = null; metaPreview = undefined; curGroup.blocks = []; }
+    if (runningTurn.candidate.chat) resetChatReply(curGroup);
+    else if (curGroup.meta) { curParser = null; metaPreview = undefined; curGroup.blocks = []; }
     else setTurnParser(runningTurn.candidate, curGroup, isE13Ablation(runningTurn.turn.options.ablation ?? ABLATION_DEFAULT));
     restoreInteractiveDrafts(curGroup.blocks, drafts);
     if (toolReading.has(curGroup)) publishCompositions(curGroup,[]);
-    if (feed && savedTop > 0) {
-      nextTick(() => {
-        const max = Math.max(0, feed.scrollHeight - feed.clientHeight);
-        const prevBehavior = feed.style.scrollBehavior;
-        feed.style.scrollBehavior = 'auto';
-        feed.scrollTop = Math.min(savedTop, max);
-        feed.style.scrollBehavior = prevBehavior;
-        markSelfScroll(feed);
-        // 2a 状态机集成：恢复位置后更新状态机
-        scrollMachine.value = {
-          ...scrollMachine.value,
-          lastScrollTop: feed.scrollTop,
-        };
-      });
-    }
   },
   // 142b：onDone 是 async——引擎会等它 resolve 才记回合结束；里面的 saveTurnCandidate 等写盘落袋才报 saved。
   async onDone(raw, complete, assistantIndex, noteSaved, attempt, audit) {
@@ -3357,13 +2304,13 @@ const engine = new ModelPort({
       if (assistantIndex === undefined) return;
       stampProtocol(candidate.messages[assistantIndex]);
     };
-    const isMeta = turn.options.turnKind === 'meta';
+    const noWorldWrites = !!candidate.chat || turn.options.turnKind === 'meta';
     pendingLine.value = null;
     // A creation submission and its opening are one atomic transition. A
     // streamed fragment may remain readable, but cannot publish phase=life or
     // the provisional protagonist registrations before the opening completes.
-    if (!complete && !isMeta && !turn.create) raw = withoutIncompleteEdits(raw);
-    const partial = !turn.create && !complete && !!raw.trim() && (!!curParser || isMeta);
+    if (!complete && !noWorldWrites && !turn.create) raw = withoutIncompleteEdits(raw);
+    const partial = !turn.create && !complete && !!raw.trim() && (!!curParser || noWorldWrites);
     const frame = complete || partial ? Symbol('turn-save') : undefined;
     if (frame) savingFrame.value = frame;
     try {
@@ -3402,18 +2349,21 @@ const engine = new ModelPort({
         }
       } catch { notify('保存门检查失败，正文照常保存，本轮字段未过门。'); }
     };
-    if (isMeta) {
+    if (candidate.chat) {
+      chatReply?.finish();
+      chatReply = undefined;
+    } else if (noWorldWrites) {
       const block = turn.group.blocks.find(b => b.type === 'prose');
       if (block) block.text = readOnlyReplyText(raw);
       metaPreview = undefined;
     }
-    if (isMeta && (complete || partial)) {
-      if (partial) { candidate.messages.push(stampNewMessage(candidate, { role: 'assistant', content: raw, silent: true, turnKind: 'meta' })); assistantIndex = candidate.messages.length - 1; }
+    if (noWorldWrites && (complete || partial)) {
+      if (partial) { candidate.messages.push(stampNewMessage(candidate, { role: 'assistant', content: raw, silent: true, ...(candidate.chat ? {} : {turnKind:'meta' as const}) })); assistantIndex = candidate.messages.length - 1; }
       parsedBlocks = turn.group.blocks;
       runSaveGate('meta');
       try { result = turn.lifeRequest && !settleLifeResponse(candidate,turn.lifeRequest,partial) ? 'conflict' : await saveTurnCandidate(turn.head, state.value, candidate); } catch { result = 'failed'; }
     }
-    if (partial && !isMeta) {
+    if (partial && !noWorldWrites) {
       curParser!.finishPartial();
       if (curParser instanceof GenuiMessageStream && (curParser.deferredComposition || retainedCount>0)) {
         const thinking = turn.group.blocks.filter(b => b.type === 'think');
@@ -3437,7 +2387,7 @@ const engine = new ModelPort({
       // S01-B: saveTurnCandidate commits the snapshot and history together.
       if (result === 'saved') refreshMindClock();
     }
-    if (!isMeta && complete && assistantIndex !== undefined && curParser) {
+    if (!noWorldWrites && complete && assistantIndex !== undefined && curParser) {
       // 二道终检：后处理写全在首门之后。检查点 A 在解析刷尾后、提取注册
       // 前（尾行假 [关系]/[卷宗] 不许先登记成册）；检查点 B 在全部后处理
       // 后、存档前。违规字段回滚、正文照常保存；终检自身抛错 fail-open
@@ -3577,7 +2527,7 @@ const engine = new ModelPort({
         && turn.group.compositions?.some(entry => entry.partial?.committed === false)) {
       publishCompositions(turn.group, curParser.compositions);
     }
-    if (complete || audit?.toolDenials?.length) auditDirectorTurn({ turnId: attempt.attemptId, raw, blocks: parsedBlocks, audit,
+    if (!candidate.chat && (complete || audit?.toolDenials?.length)) auditDirectorTurn({ turnId: attempt.attemptId, raw, blocks: parsedBlocks, audit,
       previousChoices: running.turn.options.choice?.selected.map(item => item.title),
       properNames: () => [protagonistName(candidate)], characterCores: () => characterCores(peekTujian(candidate)),
       // v1.3.104：审计按轮次区分——turn.create 只在用户提交创角表单后那一轮存在，
@@ -3590,7 +2540,7 @@ const engine = new ModelPort({
         ? inspectCreation(turn.group.compositions[0].spec, getGenreMeta(candidate.genre).id)
         : { complete: false, missing: creationFields(candidate.genre), errors: ['缺少唯一可用创角信封'] } } : {}) });
     if (result === 'saved') {
-      if (!isMeta && complete && assistantIndex !== undefined && expressionDiagnostics !== undefined) {
+      if (!noWorldWrites && complete && assistantIndex !== undefined && expressionDiagnostics !== undefined) {
         commitEgiDiagnostics(turn.head.slot?.id, String(assistantIndex), candidate.phase, expressionDiagnostics, undefined, audit?.egiScope);
       }
       // v1.3.123：本轮已存上，首轮中断时记进 failedTurnGroups 的本组不再是失败组——
@@ -3607,13 +2557,13 @@ const engine = new ModelPort({
       turn.group.interrupted=partial;
       if(turn.userGroup && assistantIndex!==undefined)turn.userGroup.userIndex=assistantIndex-1
       const owner=activeSlot()
-      if (curParser instanceof GenuiMessageStream && complete && !partial && !turn.create && !isMeta && assistantIndex !== undefined &&
+      if (curParser instanceof GenuiMessageStream && complete && !partial && !turn.create && !noWorldWrites && assistantIndex !== undefined &&
           owner?.id === turn.head.slot?.id && runningTurn === running && candidate.phase === 'life' && !candidate.ended) {
         const receipts = candidate.messages[assistantIndex]?.compositions;
         const carried = curParser.finishLocalEdits(index => receipts?.[index+retainedCount]?.validated === true);
         if (!carried) notify('面板内容有变化，请核对刚才的选择。');
       }
-      if(owner && !partial && candidate.phase==='life'){
+      if(!candidate.chat && owner && !partial && candidate.phase==='life'){
         if(previous.messages.length)void checkpoint(owner.id,toRaw(previous))
         void checkpoint(owner.id,toRaw(candidate))
       }
@@ -3621,7 +2571,7 @@ const engine = new ModelPort({
       if (partial) releaseStoppedText(attempt.attemptId);
       if (turn.lifeRequest) clearLifeResponsePreview(turn.head.slot.id, turn.lifeRequest.id);
       noteSaved?.();
-      if (turnAudit && runningTurn === running && !isMeta && complete && !partial && !turn.create &&
+      if (turnAudit && runningTurn === running && !noWorldWrites && complete && !partial && !turn.create &&
           candidate.phase === 'life' && assistantIndex !== undefined && turn.group.compositions?.length === 1) {
         const entry = turn.group.compositions[0];
         if ((!entry.partial || entry.partial.committed === true) &&
@@ -3751,11 +2701,12 @@ engine.lockStaleForms = () => {
 /* 表单/选项卡/提议提交：先落决定回执再发；反悔走 revise（追加一条更正，不删旧消息）。 */
 function onBlockSend(text: string, block: GameBlock | undefined, group: Group) {
   if (recordEditBusy.value || lifeActionPending.value) return;
-  if (state.value.phase === 'character') {
-    if (block?.type === 'widget') {
-      state.value.phase = 'life';
-      sendWhenIdle(text);
-    }
+  if (state.value.phase === 'character') return;
+  // Sandboxed widgets suggest text, never advance creation, write a decision,
+  // or queue a send that might run after the player switched scenes.
+  if (block?.type === 'widget') {
+    if (!choiceActive(group) || engine.streaming || !text.trim() || text.length > 2000) return;
+    send(text, {fromWidget:true});
     return;
   }
   recordDecision(group, block, text);
@@ -3806,7 +2757,6 @@ function recoverCompatibilityDraft(group: Group, block: GameBlock, option: numbe
   const prior = currentDraft();
   if (prior.trim() && prior !== value) { notify('输入栏已有草稿，请先处理后再选择。'); return; }
   editDraft(value);
-  nextTick(() => resizeInput());
   notify('已填入输入栏，确认内容后由你发送。');
 }
 
@@ -3852,7 +2802,7 @@ const noChoiceFallbackVisible = computed(() => {
     hasUncertainComposition,
   });
 });
-const continueInComposer = computed(() => noChoiceFallbackVisible.value
+const continueInComposer = computed(() => !state.value.chat && noChoiceFallbackVisible.value
   && !input.value.trim() && !pendingImages.value.length && !draftQuote.value);
 
 /** Take only earlier, already displayed prose and a static artwork's public
@@ -3902,6 +2852,7 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
       if (!candidate.openingDraws?.length) execTool(candidate, 'opening_draw', {});
       if (!candidate.identityDraw) identityDraw(candidate);
     }
+    delete candidate.storyStart;
     candidate.phase = 'life';
     candidate.step = STEPS.length;
     // v1.3.114：身份是程序随机抽的，创角提交时先核抽到的身份与性别打不打架（性别为准、按性别重抽），再注册。
@@ -3940,6 +2891,13 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
   turn.creationEpoch = creationGuard.current;
   runningTurn = { turn, candidate, retry };
   curGroup = turn.group;
+  if (candidate.chat) {
+    resetChatReply(curGroup);
+    const completion = retry ? engine.retry(candidate,turn.text,turn.options) : engine.send(candidate,turn.text,turn.options);
+    if (!completion) throw new Error('消息未发送，请重试。');
+    await completion;
+    return;
+  }
   if (turn.options.turnKind === 'meta') { curParser = null; metaPreview = undefined; curGroup.blocks = []; }
   const panelContinuation = turn.options.turnKind === 'meta' ? undefined
     : setTurnParser(candidate, curGroup, isE13Ablation(turn.options.ablation ?? ABLATION_DEFAULT));
@@ -4008,7 +2966,6 @@ function confirmRetry(turn: PendingTurn) {
           && input.value === turn.draft.text && !isComposing.value && !draftQuote.value && !pendingImages.value.length) {
         flushDraft(true);
         input.value = '';
-        nextTick(resizeInput);
       }
       startTurn(turn, true);
     },
@@ -4148,10 +3105,12 @@ function readyToWrite(lifeRequest?: LifeRequestRef){
 function requestTextWithQuote(text: string): string {
   const quote = activeSlot() && draftQuote.value;
   if (!quote) return text.trim();
+  if (privateQuote.value)
+    return '（我想起此前循环的片段，只在心里，没有说出口：「' + quote.excerpt + '」）\n\n' + text.trim();
   const groupRef = quote.blockIndex !== undefined ? `第${quote.messageIndex + 1}条消息的第${quote.blockIndex + 1}段` : `第${quote.messageIndex + 1}条消息`;
   return `（引用${groupRef}：「${quote.excerpt}」）\n\n${text.trim()}`;
 }
-function send(text: string, { reviseChoice, fromComposer, ...opts }: TurnOptions & { reviseChoice?: boolean; fromComposer?: boolean } = {}, create?: PendingTurn['create'], lifeRequest?: LifeRequestRef) {
+function send(text: string, { reviseChoice, fromComposer, fromWidget, ...opts }: TurnOptions & { reviseChoice?: boolean; fromComposer?: boolean; fromWidget?: boolean } = {}, create?: PendingTurn['create'], lifeRequest?: LifeRequestRef) {
   if (lifeActionPending.value && !lifeRequest) { notifyFailure('有待核对行动，请先处理该行动。'); return false; }
   if (lifeRequest) {
     const journal = requestReceipt(state.value, lifeRequest)?.lifeRequest;
@@ -4170,7 +3129,12 @@ function send(text: string, { reviseChoice, fromComposer, ...opts }: TurnOptions
   // 03 FIS：引用集成——如果有草稿引用，将引用信息组装进请求文本
   const continuation = opts.explicitRecovery || (opts.silent === true && text === '继续');
   // 方向卡提交的仅是本卡明示的授权；底栏的引用、文字、附件留给底栏自己发送。
-  const independent = lifeRequest || continuation || opts.choice || reviseChoice || create;
+  const independent = fromWidget || lifeRequest || continuation || opts.choice || reviseChoice || create;
+  if (!independent && draftQuote.value) {
+    const current=quoteForMessages(draftQuote.value,state.value.messages);
+    if (!current) { notify('引用的原文已更改。请移除或重新引用，文字已保留。'); return false; }
+    draftQuote.value=current;
+  }
   if (!independent) t = requestTextWithQuote(t);
   const draft = fromComposer && !independent && !imgs.length && !draftQuote.value && !historyPreview
     ? { text, revision: draftRevision } : undefined;
@@ -4192,15 +3156,17 @@ function send(text: string, { reviseChoice, fromComposer, ...opts }: TurnOptions
   // withMindHostSupply 同引用返回、零新增键，与未接线逐字一致。
   // 提示词缩减实验供给同轮次快照；关时同引用零新增键（回滚即关开关）。
   if (mindHostEnabled.value) void loadMindHost();
-  const options: TurnOptions = withPromptShrinkSupply(withMindHostSupply({
+  const options: TurnOptions = state.value.chat ? {
+    ...opts, turnKind:'story', images:imgs, logicalId:Symbol(), slotId:slot0.id,
+  } : withPromptShrinkSupply(withMindHostSupply({
     // 行动/选项/创角提交是剧情轮，文本以「场外」开头也不许误判场外消费掉。
     ...opts, turnKind: opts.turnKind ?? (lifeRequest || opts.choice || create ? 'story' : classifyTurnInput(text)), images: imgs, choice: opts.choice ? JSON.parse(JSON.stringify(opts.choice)) : undefined,
     logicalId: Symbol(), slotId: slot0.id,
     ...(ablation ? { ablation } : {}),
   }, state.value, { modelId: narrativeApi.value?.model, worldClock: mindClockSnapshot() }));
-  const userGroup = opts.silent ? undefined : ensureGroup(protocolDisplayText(t), imgs, lifeRequest);
+  const userGroup = opts.silent ? undefined : ensureGroup(state.value.chat ? t : protocolDisplayText(t), imgs, lifeRequest);
   const group = ensureGroup();
-  if (userGroup && !create) followOwnMessage();
+  if (!create && (userGroup || (opts.silent && text === '继续'))) void beginResponse(userGroup?.id ?? group.id);
   group.thinking = true;
   if (options.turnKind === 'meta') { if (userGroup) userGroup.meta = true; group.meta = true; }
   const sentState = state.value;
@@ -4250,40 +3216,10 @@ function send(text: string, { reviseChoice, fromComposer, ...opts }: TurnOptions
   }
   historyPreview = undefined;
   input.value = '';
-  nextTick(resizeInput);
   pendingImages.value = [];
   return true;
 }
 
-
-function resizeInput() {
-  const textarea = inputEl.value;
-  if (!textarea) return;
-  const prev = textarea.offsetHeight;
-  textarea.style.height = 'auto';
-  if (!textarea.clientWidth) return;
-  const next = textarea.scrollHeight;
-  // 行数变化时 120ms 过渡长高（CSS transition:height），同高不触发；reduced-motion 由 CSS 关过渡。
-  if (prev && Math.abs(next - prev) > 1 && !prefersReducedMotion()) {
-    textarea.style.height = `${prev}px`;
-    void textarea.offsetHeight;
-  }
-  textarea.style.height = `${next}px`;
-}
-watch(inputEl, (editor, _, onCleanup) => {
-  if (!editor) return;
-  resizeInput();
-  // 回底键显隐、旋转等会改变行宽，不一定有 input 事件。只跟踪行宽，避免高度回写触发自身。
-  let width = editor.clientWidth, frame = 0;
-  const observer = new ResizeObserver(() => {
-    const next = editor.clientWidth;
-    if (next === width) return;
-    width = next;
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; resizeInput(); });
-  });
-  observer.observe(editor);
-  onCleanup(() => { observer.disconnect(); cancelAnimationFrame(frame); });
-}, { flush: 'post' });
 
 // 只有实际编辑才排队；读回、预览历史和发送后的重置都不产生写入。切槽前先结清旧槽。
 // 写盘失败不静默（U05-FAST R7）：草稿留本会话内存，明示玩家刷新会丢；
@@ -4314,7 +3250,6 @@ function recoverDraft(turn: PendingTurn) {
   editDraft(draft.text);
   draft.revision = draftRevision;
   flushDraft();
-  nextTick(resizeInput);
 }
 function editDraft(value: string) {
   draftRevision++;
@@ -4350,9 +3285,11 @@ function adoptSlotDraft(slotId: string) {
   draftSlotId = slotId;
   // The save registry is deliberately non-reactive. Invalidate on every adoption, including forks.
   historyRevision.value++;
+  // activeSlot() is not reactive; hydrate both parts after bootSaves or a
+  // switch, while the slot and its restored messages are known to match.
   draftBase = readDraft(slotId);
+  draftQuote.value = quoteForMessages(readDraftQuote(slotId),state.value.messages);
   input.value = draftBase;
-  nextTick(resizeInput);
 }
 function flushDraftOnHide() {
   choiceWriter.flush();
@@ -4396,8 +3333,7 @@ function pickHistory(text: string) {
   editDraft(text);
   closeHistory();
   nextTick(() => {
-    resizeInput();
-    inputEl.value?.focus();
+    inputEl.value?.focus({preventScroll:true});
   });
 }
 function navigateHistory(delta: number) {
@@ -4407,7 +3343,6 @@ function navigateHistory(delta: number) {
   const draft = currentDraft();
   historyPreview = index < 0 ? undefined : { index, draft, shown: history[index] };
   input.value = historyPreview?.shown ?? draft;
-  nextTick(resizeInput);
 }
 function historyOutside(e: PointerEvent) {
   if (historyVisible.value && historyEl.value && !historyEl.value.contains(e.target as Node)) {
@@ -4434,6 +3369,7 @@ function onSend() {
 }
 function submitComposer() {
   if (isComposing.value) return;
+  if (quickOpening.value) { beginStory(input.value); return; }
   // 方向补充由原选择块连同选项快照一起等待引擎，不能退回普通聊天重发。
   if (!writing.value && ((!input.value.trim() && !continueInComposer.value) || deferModelWrite(submitComposer))) return;
   // FIS-04：生成期间不发送（暂停/继续由独立按钮处理）
@@ -4473,7 +3409,6 @@ const { onCompositionStart, onCompositionEnd, handleImeKeyDown } = useImeCompose
   closeWriting: () => choiceWriter.close(),
   onSend,
 });
-const { sidebarCollapsed, toggleSidebar } = useScrollHeader();
 const cmdPaletteRef = ref<InstanceType<typeof CommandPalette> | null>(null);
 
 // 01 输入框运行时：Enter 行为由 shell/useImeComposer 处理，此处保留历史浏览
@@ -4507,7 +3442,6 @@ function clearInput() {
   if (input.value.trim()) {
     lastClearedInput.value = input.value;
     editDraft('');
-    nextTick(resizeInput);
     notify('已清空', { label: '撤销', run: undoClear });
   }
 }
@@ -4517,29 +3451,22 @@ function undoClear() {
   if (lastClearedInput.value) {
     editDraft(lastClearedInput.value);
     lastClearedInput.value = '';
-    nextTick(resizeInput);
     notify('已恢复');
   }
 }
 
 // 01 输入框运行时：展开编辑（长文本时出现，克制入口）
-const shouldShowExpandButton = computed(() => input.value.length > 100);
-const prMenuOpen = ref(false);
-const prMoreEl = ref<HTMLElement>();
-function dismissTools(e: Event) {
-  if (!prMoreEl.value?.contains(e.target as Node)) prMenuOpen.value = false;
-}
-watch(prMenuOpen, (open, _, clean) => {
-  if (!open) return;
-  document.addEventListener('pointerdown', dismissTools, true);
-  clean(() => document.removeEventListener('pointerdown', dismissTools, true));
-});
-function openExpandedEditor() {
-  expandedEditorOpen.value = true;
-}
+const writerPhase = computed(() => writingPhase({
+  transport:transport.value, saving:turnSaving.value,
+  preparing:!!preparingWrite.value, pending:!!turnCompletion.value
+}))
+const choicePresentation = computed(() => writing.value ? {
+  label:writeLabel.value,editing:!!writing.value.editing,picked:!!writing.value.block.picked.length
+} : undefined)
+watch(activeTab, () => composer.value?.closeTools())
 function closeExpandedEditor() {
   expandedEditorOpen.value = false;
-  nextTick(resizeInput);
+  nextTick(() => inputEl.value?.focus({preventScroll:true}))
 }
 
 onBeforeUnmount(() => {
@@ -4562,7 +3489,7 @@ async function boot() {
   else if (getSaveWriteBlockReason()) notifyFailure(getSaveWriteBlockReason()!);
   // 01 输入框运行时：启动时加载 Enter 偏好
   enterPref.value = readEnterPreference();
-  refreshResumeAvailability();
+  refreshSaveName();
   const loaded = loadState();
   state.value = loaded || newGameState();
   if (loaded && !lifeActionPending.value && recordEditAvailable()) {
@@ -4573,7 +3500,8 @@ async function boot() {
     else if (recovered) state.value = recovered;
   }
   refreshMindClock();
-  screen.value = state.value.messages.length ? 'game' : 'home';
+  const interrupted = loadSuspendedTurn();
+  screen.value = hasMainConversation(state.value) ? 'game' : 'home';
   rebuildFeed();
   applyColdLoad();
   // 阅读位置持久恢复（2026-12-12 验收第 4 步）：刷新后回到刚才读的地方，
@@ -4583,30 +3511,29 @@ async function boot() {
   // 否则草稿存得下、刷新读不回（v1.3.138 复验第 2 处）。
   const bootDraftSlot = activeSlot();
   if (bootDraftSlot) adoptSlotDraft(bootDraftSlot.id);
-  if (screen.value === 'game') {
-    const bootSlot = activeSlot();
-    const savedAnchor = bootSlot ? loadReadingPosition(bootSlot.id) : null;
-    if (savedAnchor) {
-      scrollMachine.value = { ...scrollMachine.value, mode: 'reading' };
-      scrollAnchor.value = savedAnchor;
-      nextTick(() => { const feed = storyFeed.value; if (feed) void restoreSavedViewport(feed, savedAnchor); });
-    } else {
-      // 无锚点 = 上次在最底：following 落最新轮（D5）。
-      landOnLatest();
-    }
-  }
+  if (screen.value === 'game' && bootDraftSlot) void openReadingPosition(bootDraftSlot.id);
   const launch=bootProps.launch
   if(screen.value==='home' && launch){
-    if (launch.action==='browse') browse(launch.query,launch.id)
+    // 轻首页交接的是原始草稿。只有显式发起的 chat 才能发送，不能拿故事前提回填。
+    const draft = launch.draft ?? (launch.action === 'browse' ? '' : launch.query);
+    if (draft && !input.value && bootDraftSlot && !savesCorrupt.value) {
+      editDraft(draft);
+      flushDraft();
+    }
+    if (launch.action==='chat' && launch.query) {
+      if (input.value.trim() === launch.query) pendingStoryStart = () => startChat(launch.query!);
+      else notify('当前存档的草稿已变化，未自动发送。');
+    }
+    else if (launch.action==='browse') browse(launch.id,launch.pickOnly,launch.mode,launch.query)
     else if(launch.action==='model') openSettingsApi()
     else if(launch.action==='saves') openSettingsSave()
-    else openSettingsAt()
+    else if(launch.action==='settings') openSettingsAt()
   }
   // P1-1：挂起轮恢复必须在异步 boot 完成、state 与当前槽都就位之后判定。
   // 旧代码放在 onMounted 里同步判 state.messages.length，此刻 bootSaves 还没回来，恒为 0，恢复永不触发。
   const slot = activeSlot();
   if (slot && !lifeActionPending.value) {
-    const record = loadSuspendedTurn();
+    const record = interrupted;
     if (wasHidden && !record && recordEditAvailable()) notify('上次生成时页面转入后台，请核对最近一轮。未自动重发。');
     offerSuspended(slot, record);
   } else if (slot) notifyFailure('存在尚未核对的行动，不自动恢复模型请求。');
@@ -4653,7 +3580,7 @@ function offerSuspended(slot: SaveSlot, record: SuspendedTurn | null) {
       else if (result === 'recovered') {
         notify('原指令已取回到输入框，尚未发送。');
         await nextTick();
-        if (activeSlot() === slot) inputEl.value?.focus();
+        if (activeSlot() === slot) inputEl.value?.focus({preventScroll:true});
       }
     }
     const mayRecover = empty();
@@ -4701,12 +3628,23 @@ function rebuildFeed() {
   // 传入消息下标：回放重建与流式解析的幕序口径一致（A03，账目幂等键依赖此一致性）
   for (let i = 0; i < state.value.messages.length; i++) {
     const m = state.value.messages[i];
+    if (state.value.chat) {
+      if (m.role === 'assistant') {
+        const g = ensureGroup();
+        g.assistantIndex = i;
+        g.blocks = chatBlocks(m.content, () => ++thinkSeq);
+      } else if (!m.silent) {
+        const g = ensureGroup(m.content,[...msgImgs(m)]);
+        g.userIndex = i;
+      }
+      continue;
+    }
     if (m.role === 'user' && !m.silent) {
       let text = m.content;
       const parsed = safeParse<any>(m.content);
       if (parsed && typeof parsed === 'object' && parsed.玩家输入) text = parsed.玩家输入;
       if (text === '（见图）') text = '';
-      const imgs = [...(m.images || (m.image ? [m.image] : []))];
+      const imgs = [...msgImgs(m)];
       const g = ensureGroup(protocolDisplayText(text), imgs, m.turnKind === 'meta' ? undefined : i);
       g.userIndex=i;g.meta = m.turnKind === 'meta';
     } else if (m.role === 'assistant') {
@@ -4748,95 +3686,97 @@ function rebuildFeed() {
     }
   }
   syncK3();
+  resetViewport();
+  resetPages();
 }
 
 /* —— 应用内确认弹层（已抽离至 src/wanshi/shell/useShellConfirm.ts）—— */
 const { confirmDlg, askConfirm, closeConfirmDialog, onConfirmDialog } = useShellConfirm();
 
-function startNew(picked?: GenreId, mechanism?: MechanismId) {
+// The empty composer doesn't allocate a slot. Plain chat never runs the genre
+// classifier, draws a character, or calls the opening-turn model.
+function startChat(text:string) {
+  const line = text.trim();
+  if (!line || line.length > COMPOSER_TEXT_LIMIT || screen.value !== 'home' || !canLeaveConversation()) return;
+  if (!isApiConfigured(activeApi())) { openSettingsApi(); return; }
+  void prepareModel();
+  void doStartNew(null,undefined,activeSlot()?.id,state.value,line);
+}
+
+function startNew(picked?: GenreId, mechanism?: MechanismId, line = '', path?:'quick') {
   if (!bootSettled.value) { notify('正在恢复存档，请稍等一下再开始。'); return; }
+  if (hasMainConversation(state.value)) { openSettingsSave(); return; }
   if (!picked) { browse(); return; }
   genrePickerOpen.value = false;
   if (recordEditBusy.value || transport.value !== 'idle' || engine.streaming || turnCompletion.value) { notify('当前轮尚未结束，请先停止或等本轮保存完成。'); return; }
-  const slotId = activeSlot()?.id;
-  const source = state.value;
-  // Both initial start and confirmed restart use the same durable replacement gate.
-  if (resumable(activeSlot())) {
-    askConfirm({
-      title: '重新开始人生？',
-      body: '当前存档会被新的人生覆盖。可在存档管理先切换或导出备份。',
-      danger: true, confirmText: '重新开始',
-      action: () => void doStartNew(picked, mechanism, slotId, source),
-    });
-    return;
-  }
-  void doStartNew(picked, mechanism, slotId, source);
+  void doStartNew(picked, mechanism, activeSlot()?.id, state.value, line, path);
 }
-async function doStartNew(picked: GenreId, mechanism: MechanismId | undefined, slotId: string | undefined, source: GameState) {
+async function doStartNew(picked: GenreId | null, mechanism: MechanismId | undefined, slotId: string | undefined, source: GameState, line:string, path?:'quick') {
+  // Starting from an empty composer must never replace or fork an existing save.
+  if (hasMainConversation(source) || hasMainConversation(activeSlot()?.state)) { openSettingsSave(); return; }
   if (lifeActionPending.value) { notifyFailure('当前存档有待核对行动，请先核对或切换至其他存档。'); return; }
   if (recordEditBusy.value || transport.value !== 'idle' || engine.streaming || turnCompletion.value) return;
   if (activeSlot()?.id !== slotId || state.value !== source) { notifyFailure('存档已变化，请重新确认。'); return; }
   if (!slotId) { notifyFailure('没有可写存档，请先建立存档。'); return; }
   const head = captureTurnHead(source);
-  if (!head) { notifyFailure('无法保存新的人生，请先备份并重新载入。'); return; }
+  if (!head) { notifyFailure('无法保存当前开局，请先备份并重新载入。'); return; }
   const draftKey = creationDraftKey(creationSlotId.value, genre.value.id, source.mechanism);
-  const next = newGameState(picked, mechanism);
+  const next = picked === null ? newChatState() : newGameState(picked, mechanism);
+  if (picked !== null) {
+    const label = getGenreMeta(picked).label;
+    next.storyStart = prepareOpening(label, mechanism && MECHANISMS[mechanism].label, line, true);
+  }
   next.updatedAt = new Date().toISOString();
   const isCurrent = () => recordEditAlive && activeSlot()?.id === slotId && state.value === source && transport.value === 'idle' && !turnCompletion.value;
+  flushDraft();
+  const openingDraft = currentDraft();
+  if (draftSlotId !== slotId || readDraft(slotId) !== openingDraft) {
+    notify('草稿已变化，请核对后再开始。'); return;
+  }
   recordEditBusy.value = true;
   // hostFillToken++ removed
   try {
     const result = await replaceWorldConfirmed(head, source, next, isCurrent);
-    if (result !== 'saved') { notifyFailure(getSaveWriteBlockReason() ?? '无法保存新的人生，当前存档未被本操作覆盖。'); return; }
+    if (result !== 'saved') { notifyFailure(getSaveWriteBlockReason() ?? '无法保存当前开局，当前存档未被本操作覆盖。'); return; }
     invalidateTurn();
     creationGuard.reset();
     creationSubmitting.value = false;
     creationDraftValues.value={}; creationDraftContext=undefined;
     clearCreationDraft(draftKey);
     clearCreationDraft(draftKey + ':manual');
+    clearCreationDraft(draftKey + ':manual:identity');
     closeManualCreation();
     mindClockCache.clear();
     state.value = next;
+    if (!transferOpeningDraft(slotId, activeSlot()?.id ?? '', openingDraft)) {
+      notify('开局草稿未完整迁移，请在刷新前核对并保留文字。');
+    }
     adoptSlotDraft(activeSlot()?.id ?? '');
     seedIntentLedger();
     resetK3();
     groups.length = 0;
-    if (screen.value === 'home') window.dispatchEvent(new CustomEvent('zz:first-breath', { detail: picked }));
+    resetViewport();
+    resetPages();
+    if (picked && screen.value === 'home') window.dispatchEvent(new CustomEvent('zz:first-breath', { detail: picked }));
     screen.value = 'game';
     activeTab.value = 'story';
-    refreshResumeAvailability();
+    refreshSaveName();
     void purgeSlotColdSegments(slotId);
   } finally { recordEditBusy.value = false; }
-  const begin = () => { send(creationRequest(picked), { silent: true }); };
-  if (isApiConfigured(activeApi()) && !deferModelWrite(begin)) begin();
+  // 新世界事务可能替换槽 ID。只允许在提交后的同一个槽启动一次。
+  const committedSlot = activeSlot()?.id;
+  await nextTick();
+  if (!committedSlot || toRaw(state.value) !== next || activeSlot()?.id !== committedSlot) return;
+  if (next.chat) {
+    editDraft(line);
+    if (storyVisible()) submitComposer();
+  } else if (path==='quick' && storyVisible() && isApiConfigured(activeApi())) beginStory();
 }
 
-function continueGame() {
-  if (!bootSettled.value) { notify('正在恢复存档，请稍等一下再继续。'); return; }
-  if (recordEditBusy.value || turnCompletion.value) { notify('当前轮尚未结束'); return; }
-  const target = findResumeSlot();
-  if (!target) {
-    refreshResumeAvailability();
-    notify('暂无可接续的存档');
-    return;
-  }
-  if (target.id !== getSaves().activeId) switchSlot(target);
-  const loaded = loadState();
-  if (!loaded) {
-    refreshResumeAvailability();
-    notify('存档读取失败');
-    return;
-  }
-  state.value = loaded;
-  refreshMindClock();
-  rebuildFeed();
-  applyColdLoad();
-  adoptSlotDraft(target.id);
-  screen.value = 'game';
-  activeTab.value = 'story';
-  if(loaded.messages.length) notify('已回到上次的位置');
+function canLeaveConversation() {
+  return bootSettled.value && !recordEditBusy.value && !turnCompletion.value && !engine.streaming
+    && transport.value==='idle' && !lifeActionPending.value && !pendingLeave.value && !msgBusy.value && !preparingWrite.value;
 }
-
 
 // hostFill函数已移除：模型自主组合创角字段，不再提供主持代填旁路。
 
@@ -4876,16 +3816,48 @@ async function doClearSave(slotId: string | undefined, source: GameState) {
     seedIntentLedger();
     resetK3();
     groups.length = 0;
+    resetPages();
+    resetComposerIntent();
     screen.value = 'home';
-    refreshResumeAvailability();
+    refreshSaveName();
     notify('存档已清空');
     // Old identity only, after commit. Never touch the newly published world.
     void purgeSlotColdSegments(slotId);
   } finally { recordEditBusy.value = false; }
 }
 
-function onSavesLoad(enterGame: boolean) {
+async function returnToParent() {
+  if (recordEditBusy.value || turnCompletion.value || transport.value!=='idle' ||
+      lifeActionPending.value || pendingLeave.value || retryTurn.value || msgBusy.value) {
+    notify('请先处理当前故事中未完成的操作。'); return;
+  }
+  const id=state.value.messageOrigin?.parent
+  const parent=id && getSaves().slots.find(s=>s.id===id && s.id!==activeSlot()?.id)
+  if (!parent || !parent.state?.messages.length) { notify('这条分支的原故事已不在本机。'); return }
+  await pickConversation(parent.id)
+}
+// The rail may close or resize during storage I/O. Own the lock and the
+// continuation here, not on the short-lived navigation dialog.
+async function pickConversation(id:string|null) {
+  if (!canLeaveConversation()) { notify('当前操作尚未结束，暂不能切换存档。'); return }
+  const saves=getSaves()
+  const target=id===null ? undefined : saves.slots.find(s=>s.id===id)
+  if (id!==null && (!target || id===saves.activeId)) { notify('存档列表已变化，请重新选择。'); return }
+  recordEditBusy.value=true
+  try {
+    const result=target ? await switchSlotSafe(state.value,target) : await createSlotSafe('存档'+(saves.slots.length+1))
+    if (result.ok) onSavesLoad()
+    else notify(result.error || '未能打开存档。')
+  } catch { notify('保存未完成，请检查本机存储。') }
+  finally {recordEditBusy.value=false}
+}
+function resetComposerIntent() {
+  pendingPremise.value = '';
+  pbCatalogFocus.value = undefined;
+}
+function onSavesLoad() {
   closeCtxMenu();stopMessageSpeech()
+  resetComposerIntent();
   // 2b：载入前保存当前存档的位置。注意此时 activeSlot 已是新槽（SavesPage 先切槽
   // 再 emit），草稿归属认 draftSlotId，由 adoptSlotDraft 落回旧槽，绝不写进新槽。
   if (draftSlotId) persistReadingPosition(draftSlotId);
@@ -4897,72 +3869,47 @@ function onSavesLoad(enterGame: boolean) {
   refreshMindClock();
   rebuildFeed();
   applyColdLoad();
-  if (!loaded?.messages.length) {
-    screen.value = 'home';
-  } else if (enterGame) {
-    screen.value = 'game';
-  }
-  refreshResumeAvailability();
-  activeTab.value = 'story'; // 从存档页载入后回到叙页；空档落山门时该值在首页不生效，开局后仍指向叙页
+  screen.value = hasMainConversation(loaded) ? 'game' : 'home';
+  refreshSaveName();
 
   // 2b：载入后恢复新存档的位置与聊天草稿（槽位 watcher 不会因切槽重跑，显式读回）
   const newSlot = activeSlot();
   if (newSlot) adoptSlotDraft(newSlot.id); else adoptSlotDraft('');
-  if (newSlot && loaded?.messages.length) {
-    nextTick(() => {
-      const feed = storyFeed.value;
-      if (!feed) return;
-
-      const savedAnchor = loadReadingPosition(newSlot.id);
-      if (savedAnchor) {
-        scrollMachine.value = { ...scrollMachine.value, mode: 'reading' };
-        scrollAnchor.value = savedAnchor;
-        void restoreSavedViewport(feed, savedAnchor);
-      } else {
-        landOnLatest();
-      }
-    });
-  }
+  if (newSlot && loaded?.messages.length && screen.value === 'game') void openReadingPosition(newSlot.id);
 }
 
 onBeforeUnmount(() => {
   onFeedTouchEnd();
-  if (viewportFrame) cancelAnimationFrame(viewportFrame);
-  if (viewportSettleTimer) clearTimeout(viewportSettleTimer);
-  localReadAhead.close();
   window.removeEventListener('resize', closeCtxMenu);
   window.visualViewport?.removeEventListener('resize', closeCtxMenu);
   window.visualViewport?.removeEventListener('scroll', closeCtxMenu);
-  cancelJumpScroll();
   unbindVisibilityPause?.();
 });
 
 let unbindVisibilityPause: (() => void) | null = null;
 
 onMounted(() => {
-  void boot().catch(error => { console.error('[boot] 启动恢复失败', error); notifyFailure('启动恢复未完成。存档未被覆盖，请刷新重试。'); }).finally(() => { bootSettled.value = true; });
+  void boot().then(() => {
+    bootSettled.value = true;
+    const begin = pendingStoryStart;
+    pendingStoryStart = undefined;
+    begin?.();
+  }).catch(error => { console.error('[boot] 启动恢复失败', error); notifyFailure('启动恢复未完成。存档未被覆盖，请刷新重试。'); }).finally(() => { bootSettled.value = true; });
   scheduleChunkPrefetch();
-  setupDockMorph();
   // v1.3.82：切后台自动暂停、切回来自动续（只续切后台造成的暂停）。
   unbindVisibilityPause = bindVisibilityAutoPause(engine);
   // v1.3.95 第 15 项：刷新/关页时挂起正在跑的轮（先落盘再取消，不发终结事件）；
   // 启动时只有通过检查的旧轮才提示手动重发。
   window.addEventListener('pagehide', onPageHideSuspend);
   document.addEventListener('visibilitychange', onVisibilityPersist);
-  window.addEventListener('keydown', onFeedKeyDown, { passive: true });
   window.addEventListener('resize', closeCtxMenu);
   window.visualViewport?.addEventListener('resize', closeCtxMenu);
   window.visualViewport?.addEventListener('scroll', closeCtxMenu);
 });
-onBeforeUnmount(disposeDockMorph);
 // v1.3.95 第 15 项：卸载时撤掉挂起监听。
 onBeforeUnmount(() => { window.removeEventListener('pagehide', onPageHideSuspend); document.removeEventListener('visibilitychange', onVisibilityPersist); });
-onBeforeUnmount(() => window.removeEventListener('keydown', onFeedKeyDown));
 
 function flushReadingOnHide() {
-  // D5：刷新/关页前同步落盘阅读位置，300ms 防抖定时器会被页面卸载吞掉，
-  // 旧锚点残留会让 following 刷新落回章首。
-  if (readingSaveTimer) { clearTimeout(readingSaveTimer); readingSaveTimer = undefined; }
   persistReadingPosition();
 }
 function visibleInterruptedProse(turn: PendingTurn) {
@@ -5038,82 +3985,102 @@ function onVisibilityPersist() {
 </script>
 
 <template>
-  <div ref="appRoot" class="app" data-wanshi="vue3" @click.capture="unlockSound" @keydown.capture="unlockSound" @pointerup.capture="unlockSound" @click="dismissByClick">
-    <main v-if="screen === 'home'" class="start-view">
+  <div class="app" data-wanshi="vue3" @click.capture="unlockSound" @keydown.capture="unlockSound" @pointerup.capture="unlockSound" @click="dismissByClick">
+    <template v-if="screen === 'home'">
       <div v-if="savesCorrupt" class="gate-corrupt-notice" role="alert">{{ savesNewer ? '这份存档是更新版本写的，当前版本读不了，已停止写入以免覆盖。先升级应用再打开。' : '存档读不出来，已停止写入。去设置里下载原始备份，或放弃后重新开始。' }}</div>
-      <StartPage :scene-allowed="bootSettled || !!bootProps.launch" :initial-genre="bootProps.launch?.id" :initial-query="bootProps.launch?.query" :can-resume="hasAnySave" :resume-name="resumeName" :resume-count="resumeCount" :model="narrativeApi?.model || '配置模型接口'" @model="openSettingsApi" @browse="browse" @resume="continueGame" @saves="openSettingsSave()" @settings="settingsOpen = true" />
-    </main>
+      <ChatStart :key="creationSlotId" :enter-pref="enterPref" :inert="settingsOpen" :save-name="conversationTitle" :model="narrativeApi?.model" :model-value="input" @update:model-value="editDraft"
+        :busy="recordEditBusy || !bootSettled" :blocked="settingsOpen || genrePickerOpen" :scene-allowed="bootSettled"
+        :compact="sidebarCollapsed" @toggle-rail="toggleSidebar"
+        @model="openSettingsApi" @chat="startChat" @browse="browse" @saves="openSettingsSave" @settings="openSettingsAt()">
+        <template #shelf="{close,picking}">
+          <SavePicker v-if="picking" embedded :state="state" :streaming="!canLeaveConversation()"
+            @choose="id => { close(); pickConversation(id) }" @manage="close(); openSettingsSave()"/>
+        </template>
+      </ChatStart>
+    </template>
 
-    <section v-else class="game-shell active" :class="{ 'story-active': activeTab === 'story' }" :aria-label="`${genre.label}人生`">
-      <div v-show="activeTab === 'story'" class="tab-pane" :class="{ 'drawer-open': drawerOpen, 'pane-settled': settledTabs.has('story') }">
-      <div class="reading-fade" aria-hidden="true"></div>
-      <header class="story-bar">
-        <button ref="menuButton" type="button" class="story-bar__menu" aria-label="打开菜单" :aria-expanded="drawerOpen" @click="openDrawer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4.5 8.5h15M4.5 15.5h9.5"/></svg></button>
-        <button type="button" class="story-bar__sidebar-btn" aria-label="展开侧栏" title="展开侧栏 (Ctrl+\)" @click="toggleSidebar()"><PanelLeft aria-hidden="true" /></button>
-        <span class="story-title-slot"><button type="button" class="story-bar__title-button" @click="openDrawer"><span class="story-bar__title"><em>{{ storyHead.volume === '序' ? '序' : storyHead.turn }}</em><span>{{ storyHead.title }}</span></span></button></span>
-        <button type="button" :class="['jump-bottom', { 'is-hidden': !showJump }]" aria-label="回到底部" title="回到底部" :aria-hidden="!showJump" :tabindex="showJump ? 0 : -1" @click="jumpToBottom(true)">
-          <ArrowDownToLine :size="19" aria-hidden="true" />
-        </button>
-        <button type="button" class="story-options" aria-label="设置" @click="openSettingsAt()"><Settings :size="20"/></button>
-      </header>
-        <div v-if="screen === 'game'" ref="drawerLayer" class="story-drawer-layer" :class="{ open: drawerOpen }" :aria-hidden="!drawerOpen" :inert="!drawerOpen"
+    <BookFrame v-else :inert="settingsOpen" :chat="state.chat" :page="activeTab" :label="conversationTitle" :compact="sidebarCollapsed"
+      :save-name="conversationTitle" :save-caption="state.chat ? undefined : [genre.label, state.mechanism && MECHANISMS[state.mechanism]?.label].filter(Boolean).join(' · ')"
+      :model="narrativeApi?.model" :readable="!!reader.chapters.length" :notes="worldView==='notes'"
+      :immersive="activeTab === 'reader' && readerImmersive" :blocked="settingsOpen || drawerOpen"
+      @select="selectPage" @preload="prefetchChunk" @toggle-rail="toggleSidebar"
+      @model="openSettingsApi" @saves="openSettingsSave" @settings="openSettingsAt('root')">
+      <template #shelf="{close,picking}">
+        <SavePicker v-if="picking" embedded :state="state" :streaming="!canLeaveConversation()"
+          @choose="id => { close(); pickConversation(id) }" @manage="close(); openSettingsSave()"/>
+        <ChatIndex v-else-if="state.chat" :state="state" compact :current="activeTab==='tujian'"
+          @catalog="close(); activeTab='tujian'"/>
+        <StoryShelf v-else :state="state" :name="roleName" :page="activeTab" :notes="worldView==='notes'"
+          @role="close(); showWorld('now')" @memory="close(); showWorld('notes')"
+          @catalog="close(); openCatalogEntry()"/>
+      </template>
+      <template #default="{openMenu,showMenu,mobile}">
+      <StorySurface ref="storySurface" v-show="activeTab === 'story'" :key="creationSlotId"
+        :title="conversationTitle" :chat="state.chat" :model="narrativeApi?.model" @model="openSettingsApi" :menu-open="drawerOpen" :earlier="storyPage.start"
+        :show-menu="showMenu" :mobile="mobile" @list="openMenu"
+        @earlier="turnLeaf(false)"
+        @scroll.passive="dismissScrollTools" @contextmenu="onFeedContext" @touchstart.passive="onFeedTouchStart"
+        @touchend.passive="onFeedTouchEnd" @touchmove.passive="onFeedTouchMove" @touchcancel.passive="onFeedTouchEnd">
+        <template #latest>
+          <button v-if="!state.chat && showJump" type="button" class="ed-icon ed-jump"
+            :aria-label="recalledHeading?.earlier ? '回到'+currentPeriod : '回到底部'"
+            :title="recalledHeading?.earlier ? '回到'+currentPeriod : '回到底部'"
+            @click="jumpToBottom()"><ArrowDownToLine aria-hidden="true"/></button>
+        </template>
+        <template #drawer>
+        <div v-if="!state.chat && screen === 'game'" ref="drawerLayer" class="story-drawer-layer" :class="{ open: drawerOpen }" :aria-hidden="!drawerOpen" :inert="!drawerOpen"
           @pointerdown="drawerPointerDown" @pointermove="drawerPointerMove" @pointerup="drawerPointerEnd" @pointercancel="drawerPointerEnd">
           <div ref="drawerShadeEl" class="story-drawer-shade" @click="closeDrawer()"></div>
-          <aside ref="drawerEl" class="story-drawer" aria-label="叙事菜单">
-            <div v-if="toast && drawerPage === 'model'" class="drawer-toast" role="status">{{ toast }}</div>
-            <div class="story-drawer-track" :class="{ 'show-model': drawerPage === 'model' }">
-              <div class="story-drawer-page">
-                <div class="story-drawer-header"><button ref="drawerClose" type="button" aria-label="关闭菜单" @click="closeDrawer()">×</button></div>
-                <div class="story-drawer-scroll">
-                  <section v-if="state.phase !== 'character' || storyRail.name !== '尚未留名' || storyRail.recent.length" class="drawer-card pb-drawer-card">
-                    <h2>{{ storyHead.title }}</h2>
-                    <div class="pb-facts">
-                      <span v-if="storyRail.place"><MapPin aria-hidden="true"/>{{ storyRail.place }}</span>
-                      <span v-if="storyRail.clock">{{ storyRail.clock }}</span>
-                      <span v-if="storyRail.name !== '尚未留名'">{{ storyRail.name }} · {{ storyRail.meta }}</span>
-                    </div>
-                    <div v-if="storyRail.recent.length" class="pb-recent"><button type="button" :aria-expanded="pbRecentOpen" @click="pbRecentOpen = !pbRecentOpen">近日 · {{ storyRail.recent.length }} 项 <span aria-hidden="true">{{ pbRecentOpen ? '⌃' : '⌄' }}</span></button><p v-if="!pbRecentOpen">{{ storyRail.recent[0] }}</p><template v-else><p v-for="(event, i) in storyRail.recent" :key="i">{{ event }}</p></template></div>
-                  </section>
-                  <SidebarOverview :state="state" :open="drawerOpen" :slot-id="creationSlotId" @open-category="openCatalogCategory" />
-                </div>
-                <div class="pb-drawer-tools" aria-label="常用功能">
-                  <button type="button" @click="drawerAction(() => activeTab = 'reader')"><BookOpenText/><span>阅卷</span></button>
-                  <button type="button" @click="drawerAction(() => activeTab = 'tujian')"><Cards/><span>图鉴</span></button>
-                  <button type="button" @click="drawerAction(openSettingsSave)"><Archive/><span>存档</span></button>
-                  <button type="button" @click="openModelPage"><Gem/><span>模型</span><small v-if="narrativeApi?.model" :title="narrativeApi.model">{{ narrativeApi.model }}</small></button>
-                  <button type="button" @click="drawerAction(openDrawerTypography)"><Type/><span>排版</span></button>
-                  <button type="button" @click="drawerAction(() => openSettingsAt())"><Settings/><span>设置</span></button>
-                </div>
+          <aside ref="drawerEl" class="story-drawer" aria-label="时间线索">
+            <div class="story-drawer-page">
+              <div class="story-drawer-header">
+                <b>时间线索</b>
+                <button ref="drawerClose" type="button" aria-label="关闭时间线索" @click="closeDrawer()"><X/></button>
               </div>
-              <div class="story-drawer-page"><div class="story-drawer-header"><button type="button" aria-label="返回菜单" @click="drawerBack">‹</button><strong>模型</strong></div>
-                <div class="story-drawer-scroll drawer-model"><h3>当前可用</h3><p v-if="isHostProfile(narrativeApi)">当前模型由站点提供：{{ narrativeApi?.model }}</p><ModelSwitchList v-else-if="narrativeApi" :profile="narrativeApi" :entries="chipModelEntries ?? undefined" @select="selectDrawerModel" @open-settings="drawerAction(openSettingsApi)" /><p v-else>请先连接模型。</p><p v-if="narrativeApi && !isHostProfile(narrativeApi)">点一下就切换，从下一段开始生效，已写好的内容不变。</p></div>
-                <div class="drawer-bottom"><button @click="drawerAction(openSettingsApi)"><Settings /><span>管理模型与接口</span><b>›</b></button></div>
+              <div class="story-drawer-scroll">
+                <TimeImprint v-if="drawerOpen && dialRequest" :state="state" :focus="dialRequest"
+                  @quote="(i,line) => drawerAction(() => quoteMemory(i,line))"/>
               </div>
             </div>
           </aside>
         </div>
-      <div ref="storyFeed" class="feed" @compositionstart="onFeedComposition" @compositionend="onFeedComposition" @scroll.passive="onFeedScroll" @scrollend.passive="finishReaderIntent" @wheel.passive="onFeedWheel" @focusin.passive="holdViewportForPanel" @pointerdown.passive="onFeedPointerDown" @contextmenu="onFeedContext" @touchstart.passive="onFeedTouchStart" @touchend.passive="onFeedTouchEnd" @touchmove.passive="onFeedTouchMove" @touchcancel.passive="onFeedTouchEnd">
-        <div ref="feedInner" class="feed-inner" :class="{ 'viewport-windowed': groups.length > SHORT_STORY_LIMIT }">
-          <div v-if="!groups.length" class="empty-hint">
-            想从哪里开始？
-          </div>
+        </template>
+        <template #default>
+          <section v-if="quickOpening && !groups.length" class="first-line" :class="{ 'direct-start':quickOpening.direct }">
+            <p>{{ quickOpening.line }}</p>
+            <form v-if="quickOpening.simple" class="identity-opening" @submit.prevent="!isComposing && beginStory(input)">
+              <label>姓名<input v-model="identity.姓名" name="姓名" autocomplete="off" maxlength="40" required
+                :disabled="!manualEligible" @input="rememberIdentity" @focus="($event.target as HTMLInputElement).select()"></label>
+              <fieldset :disabled="!manualEligible"><legend>性别</legend>
+                <label v-for="sex in ['男','女']" :key="sex"><input v-model="identity.性别" type="radio" name="性别"
+                  :value="sex" @change="rememberIdentity" required><span>{{sex}}</span></label>
+              </fieldset>
+              <small v-if="identityUnsaved" role="status">草稿暂存在当前页面，请勿刷新。</small>
+              <button type="submit" :disabled="!manualEligible || !identity.姓名.trim()">{{ narrativeApi ? '进入故事 →' : '连接模型，开始故事 →' }}</button>
+            </form>
+            <template v-else>
+              <small><template v-if="!quickOpening.direct">{{ genre.label }}<template v-if="state.mechanism"> · {{ MECHANISMS[state.mechanism]?.label }}</template> · </template>{{ quickOpening.profile['姓名'] }} · {{ quickOpening.profile['性别'] }} · {{ quickOpening.profile['年龄'] }} 岁</small>
+              <button v-if="manualEligible" type="button" @click="beginStory(input)">{{ narrativeApi ? '进入故事 →' : '连接模型，开始故事 →' }}</button>
+              <span v-else role="status">故事正在展开…</span>
+            </template>
+          </section>
           <p v-if="creationLock?.status === 'submitted'" role="status">创角已提交。</p>
           <div v-else-if="!state.ended && creationLock?.status === 'uncertain'" role="status"><p>创角结果不确定，已暂停重复提交。请先核对人物与状态，再确认已生效或未生效；拿不准就先不要确认。</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0"><button type="button" class="u-btn" :disabled="transport !== 'idle'" @click="askResolveCreationUncertain('confirmed-committed')">已核对：已生效</button><button type="button" class="u-btn" :disabled="transport !== 'idle'" @click="askResolveCreationUncertain('confirmed-not-committed')">已核对：未生效，释放重试</button></div></div>
-          <details v-if="state.phase === 'life' && currentCreationFields.some(field => state.character?.[field])" class="creation-block block" aria-label="已提交的人物档案">
-            <summary>人物档案<span>{{ state.character?.['姓名'] }}</span></summary>
-            <p v-for="field in currentCreationFields.filter(field => state.character?.[field])" :key="field">{{ field }}：{{ state.character[field] }}</p>
-          </details>
-          <template v-for="segment in viewportSegments" :key="segment.type === 'group' ? 'g' + groups[segment.index]?.id : 's' + segment.start">
-            <div v-if="segment.type === 'spacer'" class="viewport-spacer" :style="{ height: spacerCssHeight(segment.height, viewportGap) + 'px' }" aria-hidden="true"></div>
-            <template v-else-if="groups[segment.index]" v-for="g in [groups[segment.index]!]" :key="g.id">
-            <div v-if="g.userText" v-local-echo="g.userIndex === undefined" class="message user-message" :class="{ 'has-stack': g.userImages.length, 'meta-message': g.meta, 'is-bookmarked': hasBookmarkMark(g.id, g.assistantIndex, undefined, 'favorite'), 'is-clue': hasBookmarkMark(g.id, g.assistantIndex, undefined, 'clue') }" :data-group-id="g.id" :data-group-index="segment.index">
+          <template v-for="(g, offset) in storyRowsOnPage" :key="g.id">
+            <div v-if="g.userText" v-local-echo="g.userIndex === undefined" class="message user-message" :class="{ 'has-stack': g.userImages.length, 'meta-message': g.meta, ...markClasses(g.userIndex) }" :data-group-id="g.id" :data-group-index="storyPage.start + offset">
               <span v-if="g.meta" class="meta-label">场外</span>
 
-              <template v-if="g.userText">{{ g.userEcho ?? g.userText }}</template>
+              <template v-for="action in [quotedAction(g.userEcho ?? g.userText)]">
+                <details v-if="action.quote" class="ed-echo">
+                  <summary><small>{{ action.private ? '回忆' : '引用' }}</small><span>{{action.preview}}</span><ChevronDown aria-hidden="true"/></summary>
+                  <div>{{action.quote}}</div>
+                </details>{{ action.text }}
+              </template>
             </div>
-            <div @mouseenter="hoverMessage" @mouseleave="leaveTools" class="assistant-group message" :data-reading-action="String(g.id)===viewportEngagedGroup ? true : undefined" :class="{ 'has-final': g.blocks.some(b => b.type === 'form' && b.kind === 'finalize'), 'meta-message': g.meta, 'is-bookmarked': hasBookmarkMark(g.id, g.assistantIndex, undefined, 'favorite'), 'is-clue': hasBookmarkMark(g.id, g.assistantIndex, undefined, 'clue'), 'is-uncommitted': g.assistantIndex !== undefined && uncommittedMarks.some(m => m.messageIndex === g.assistantIndex) }" :data-group-id="g.id" :data-group-index="segment.index">
+            <div v-if="showReply(g)" @mouseenter="!state.chat && hoverMessage($event)" @mouseleave="leaveTools" class="assistant-group message" :class="{ 'has-final': g.blocks.some(b => b.type === 'form' && b.kind === 'finalize'), 'meta-message': g.meta, ...markClasses(g.assistantIndex), 'is-uncommitted': g.assistantIndex !== undefined && uncommittedMarks.some(m => m.messageIndex === g.assistantIndex) }" :data-group-id="g.id" :data-group-index="storyPage.start + offset">
               <span v-if="g.assistantIndex !== undefined && uncommittedMarks.some(m => m.messageIndex === g.assistantIndex)" class="uncommitted-mark">{{ uncommittedMarks.find(m => m.messageIndex === g.assistantIndex)?.label }}</span>
               <span v-if="g.meta" class="meta-label">场外</span>
+              <StoryGallery v-if="replyImages(g)?.length" :images="replyImages(g)" />
               <template v-for="{key, entry, source, owner, cue, block: b, blockIndex} in storyRows(g)" :key="key">
                 <div v-if="cue && source" class="revision-link">
                   <button type="button" :aria-controls="cue.location" @click.stop="visitRevision(cue.location)">查看更新 ↖</button>
@@ -5139,16 +4106,19 @@ function onVisibilityPersist() {
                     </template>
                   </template>
                 </template>
-                <div v-else-if="b && showStoryBlock(b)" :data-block-id="b.id" :class="{ 'is-bookmarked': hasBookmarkMark(g.id, g.assistantIndex, blockIndex, 'favorite'), 'is-clue': hasBookmarkMark(g.id, g.assistantIndex, blockIndex, 'clue') }">
-                <BlockRenderer :block="liveBlock(b)" :state="state" :prose-tujian="proseTujian" :streaming="b === streamingProse && transport !== 'idle'"
+                <div v-else-if="b && showStoryBlock(b)" :data-block-id="b.id">
+                <ChatText v-if="state.chat && b.type === 'prose'" :text="b.text"/>
+                <BlockRenderer v-else :block="liveBlock(b)" :state="state" :prose-tujian="proseTujian" :streaming="b === streamingProse && transport !== 'idle'"
                   :defer-write="deferModelWrite"
-                  :choice-active="b.type === 'choices' && choiceActive(g)"
+                  :choice-active="(b.type === 'choices' || b.type === 'widget') && choiceActive(g)"
                   :compatibility-draft="compatibilityDraftActive(g, b)"
                   @compatibility-draft="option => recoverCompatibilityDraft(g, b, option)"
                   :choice-writer="b.type === 'choices' ? choiceWriter : undefined"
                   :assistant-index="g.assistantIndex"
                   :group-blocks="g.blocks"
                   :can-revise="transport === 'idle' && !state.ended"
+                  @clock="time => inspectClock(time,g.assistantIndex)"
+                  @quote="line => g.assistantIndex != null && quoteMemory(g.assistantIndex,line)"
                   @send="(text, block) => onBlockSend(text, block, g)"
                   @choice="(text, submission, block) => submitChoice(g, text, submission, block)"
                   @revise="(text, block) => onBlockRevise(text, block, g)"
@@ -5157,11 +4127,24 @@ function onVisibilityPersist() {
               </template>
               <BlockRenderer v-if="pendingLine?.groupId === g.id && !streamingProse"
                 :block="pendingLine.block" :state="state" streaming />
-              <button v-for="event in milestonesFor(g)" :key="`story-milestone-${event.id}`" type="button" class="story-milestone" :aria-label="`回看剧情：${event.summary}`" @click="onMilestoneClick($event, event)">
+              <template v-if="!state.chat && !g.thinking && g.assistantIndex !== undefined && !g.blocks.some(b=>b.type==='widget')">
+                <template v-for="spans in [intervalsIn(state.messages[g.assistantIndex])]">
+                  <TimeCompare v-if="spans.length" :spans="spans" @quote="line => quoteMemory(g.assistantIndex!,line)"/>
+                </template>
+              </template>
+              <button v-for="event in state.chat ? [] : milestonesFor(g)" :key="`story-milestone-${event.id}`" type="button" class="story-milestone" :aria-label="`回看剧情：${event.summary}`" @click="onMilestoneClick($event, event)">
                 <span class="story-milestone-tag">里程碑</span><span>{{ event.summary }}</span><span class="story-milestone-link" aria-hidden="true">回看 ↗</span>
+              </button>
+              <button v-if="state.timeline && g.assistantIndex !== undefined && returnMoments.has(g.assistantIndex)" type="button" class="ed-return" @click="showWorld('notes')">
+                <span>{{ state.mechanism === 'time-loop' ? '时间回返' : '新的世界' }} · 第 {{ returnMoments.get(g.assistantIndex) }} {{ state.mechanism === 'time-loop' ? '轮' : '界' }}</span>
+                <small v-if="memoryCount && g.assistantIndex === state.timeline.boundary">{{ memoryCount }} 条记忆</small><ArrowRight/>
               </button>
               <template v-for="status in [statusFor(g)]" :key="'turn-status-' + g.id">
                 <div v-if="status" class="generation-status block" role="status" :data-turn-status="status.code">
+                  <div v-if="quickOpening && !g.blocks.length" class="ed-arrival">
+                    <div><span v-if="quickOpening.simple">{{identity.姓名}} · {{identity.性别}}</span><span v-else>{{quickOpening.profile.姓名}} · {{quickOpening.profile.性别}} · {{quickOpening.profile.年龄}} 岁</span>
+                    <small>{{genre.label}}<template v-if="state.mechanism"> · {{MECHANISMS[state.mechanism]?.label}}</template></small></div>
+                  </div>
                   <span class="ai-status"><span>{{ status.label }}</span><span v-if="status.moves" class="writing-wait" aria-hidden="true"><i></i><i></i><i></i></span></span>
                 </div>
               </template>
@@ -5169,18 +4152,26 @@ function onVisibilityPersist() {
               <p v-if="g.interrupted && g.withdrewPanel && choiceActive(g)" class="composition-notice" role="status">本次交互未提交。</p>
               <button v-if="g.interrupted && choiceActive(g)" type="button" class="u-btn" @click="showContinue(g)">继续生成</button>
               <button v-if="saveRetryTurn?.turn.group.id === g.id" type="button" class="error-note block" :disabled="saveRetrying" @click="retrySave">{{ saveRetrying ? '正在保存…' : '重试保存（不重新生成）' }}</button>
+              <div v-if="state.chat && !g.thinking && g.assistantIndex !== undefined && g.blocks.some(b=>b.type==='prose' && b.text.trim())"
+                class="chat-controls" role="group" aria-label="回复操作">
+                <button type="button" title="复制" aria-label="复制回复" @click.stop="replyTools(g,$event,'copy')"><MsgCopy/></button>
+                <button type="button" title="引用" aria-label="引用回复" @click.stop="replyTools(g,$event,'quote')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M10 5 3 12l7 7v-4c5.5 0 8.5.3 11 4-1-6.8-4.6-10-11-10Z"/></svg>
+                </button>
+                <button type="button" title="更多" aria-label="更多回复操作" @click.stop="replyTools(g,$event,'more')"><MsgMore/></button>
+              </div>
               <button v-if="g.apiAction" type="button" class="u-btn" @click="openSettingsAt('api')">检查接口</button>
               <button v-if="retryTurn?.group.id === g.id" type="button" class="error-note block" @click="confirmRetry(retryTurn)">{{ g.blocks.some(b=>b.type==='prose')?'重试':'重新发送' }}</button>
             </div>
             <template v-for="idx in [g.userIndex??g.assistantIndex]">
-              <div v-if="idx!==undefined && variants(idx).length>1" class="msg-versions" :data-group-id="g.id" :data-group-index="segment.index">
+              <div v-if="idx!==undefined && variants(idx).length>1" class="msg-versions" :data-group-id="g.id" :data-group-index="storyPage.start + offset">
                 <button aria-label="上一版" @click="inspectVersion(idx,-1)">‹</button>
                 {{variants(idx).findIndex(x=>x.id===activeSlot()?.id)+1}} / {{variants(idx).length}}
                 <button aria-label="下一版" @click="inspectVersion(idx,1)">›</button>
               </div>
             </template>
             </template>
-          </template>
+          <button v-if="hasLater" type="button" class="earlier-leaf" @click="turnLeaf(true)">查看后续消息</button>
 
           <section v-if="manualCreationOpen && state.phase === 'character' && !creationModelEntry"
             class="block manual-creation" aria-labelledby="manual-creation-title">
@@ -5209,10 +4200,10 @@ function onVisibilityPersist() {
             <summary>已解决（{{ closedPendingList.length }}，可撤销）</summary>
             <p v-for="item in closedPendingList" :key="item.id" class="pending-row"><span class="pending-text"><span v-if="item.raw">{{ pendingRowText(reportCells(item.raw)?.join(' · ') ?? item.raw) }} —— </span>{{ pendingRowText(item.reason) }}</span> <button type="button" class="mini-btn" :disabled="pendingActionDisabled" @click="reopenPending(item)">撤销</button></p>
           </details>
-        </div>
-      </div>
+        </template>
+        <template #composer>
       <p v-if="!genreSupported" class="empty-hint">当前版本不支持存档题材 {{ state.genre }}，请使用存档管理导出。</p>
-      <div v-else ref="composerWrap" class="composer-wrap" :class="{ 'composer-generating': transport !== 'idle' }">
+      <div v-else class="action-body" :class="{ 'composer-generating': transport !== 'idle' }">
         <details v-if="reviewableLifeActions.length && transport === 'idle' && !turnCompletion" class="thinking-peek pending-ledger" open>
           <summary>行动待核对（{{ reviewableLifeActions.length }}）</summary>
           <template v-for="job in reviewableLifeActions" :key="job.id">
@@ -5228,67 +4219,35 @@ function onVisibilityPersist() {
             </aside>
           </template>
         </details>
-          <div v-if="creationRecoveryVisible" class="creation-top-actions" role="status"><p>当前没有可提交的人物资料。可补充想法，或重新生成创角界面。</p><button type="button" class="u-btn" :disabled="!!preparingWrite" @click="retryCreationForm">{{ narrativeApi ? '重新生成创角表单' : '设置模型' }}</button></div>
-          <div v-if="manualEligible && !manualCreationOpen" class="creation-top-actions">
+          <button v-if="quickOpening && groups.length && manualEligible && !retryTurn" type="button" class="u-btn" @click="beginStory(input)">重新进入故事</button>
+          <div v-if="!quickOpening && creationRecoveryVisible" class="creation-top-actions" role="status"><p>当前没有可提交的人物资料。可补充想法，或重新生成创角界面。</p><button type="button" class="u-btn" :disabled="!!preparingWrite" @click="retryCreationForm">{{ narrativeApi ? '重新生成创角表单' : '设置模型' }}</button></div>
+          <div v-if="!quickOpening && manualEligible && !manualCreationOpen" class="creation-top-actions">
             <button type="button" class="u-btn" @click="openManualCreation">手动创角</button>
           </div>
         <div v-if="writing" class="quote-bar">
           <div class="quote-content" role="status"><span class="quote-label">{{ writing.editing ? '改定' : '补充' }}</span>
             <span class="quote-excerpt">{{ writeLabel }}</span></div>
-          <button type="button" class="quote-remove" aria-label="取消补充" @click="choiceWriter.close()">×</button>
+          <button type="button" class="quote-remove" @mousedown.prevent aria-label="取消补充" @click="choiceWriter.close()">×</button>
         </div>
-        <div v-else-if="draftQuote" class="quote-bar">
-          <div class="quote-content">
-            <span class="quote-label">引用：</span>
+        <div v-else-if="draftQuote" class="quote-bar ed-quote" :class="{ 'is-open':quoteExpanded }">
+          <button type="button" class="quote-content" :aria-expanded="quoteExpanded" @mousedown.prevent @click="quoteExpanded = !quoteExpanded">
+            <span class="quote-label">{{ privateQuote ? '只在心里' : '引用原文' }}</span>
             <span class="quote-excerpt">{{ draftQuote.excerpt }}</span>
-          </div>
+            <ChevronDown aria-hidden="true"/>
+          </button>
+          <button v-if="!state.chat && quotePassage && quotePassage.part!=='input'" type="button" class="ed-quote-pin"
+            :aria-pressed="markedAt(quotePassage.index,quotePassage,'clue')" @mousedown.prevent
+            @click="toggleMark(quotePassage.index,quotePassage,'clue')">{{markedAt(quotePassage.index,quotePassage,'clue')?'已记下':'记线索'}}</button>
           <button type="button" class="quote-remove" aria-label="移除引用" title="移除引用" @click="clearQuote">×</button>
         </div>
         <button v-if="mindBadge.visible" type="button" class="mind-badge" @click="openAdjudication">待裁决 {{ mindBadge.badgeCount }}</button>
-        <form class="composer" @submit.prevent="onSend">
-          <span class="pr-slot">
-            <span v-show="!editorText" class="pr-view" aria-hidden="true">
-              <span class="pr-line pr-ph"><span class="pr-base">{{writing?'写下你的打算…':state.phase==='character'?'补充你的想法…':'说说你想做什么…'}}</span></span>
-            </span>
-            <textarea
-              id="story-action" ref="inputEl" v-model="editorText" rows="1" :maxlength="writing ? undefined : COMPOSER_TEXT_LIMIT"
-              placeholder="" :aria-label="writing ? '补充：' + writeLabel : '输入行动'"
-              @compositionstart="onCompositionStart"
-              @compositionend="onCompositionEnd"
-              @keydown="onInputKeyDown"
-              @input="resizeInput"
-              @focus="expandDock"
-            ></textarea>
-          </span>
-          <span v-if="transport === 'idle'" class="pr-more" ref="prMoreEl" @keydown.esc="prMenuOpen=false">
-            <button type="button" class="pr-plus" aria-label="更多工具" :aria-expanded="prMenuOpen" @click="prMenuOpen=!prMenuOpen"><Plus/></button>
-            <Transition name="pr-menu"><span v-if="prMenuOpen" class="pr-menu" @click="prMenuOpen=false">
-              <button type="button" class="pr-act" @click="openExpandedEditor"><Expand/>展开编辑</button>
-              <button v-if="!writing && composerHistory.length" type="button" class="pr-act" @click="toggleHistory">历史输入</button>
-              <button v-if="!writing && input.trim()" type="button" class="pr-act" @click="clearInput">清空输入</button>
-              <button type="button" class="pr-act" @click="openDrawerTypography"><Type/>正文排版</button>
-              <button type="button" class="pr-act" @click="openSettingsSave"><Archive/>存档管理</button>
-            </span></Transition>
-          </span>
-          <button v-if="transport === 'running' || transport === 'paused'" type="button" class="pause-btn" :aria-label="transport === 'paused' ? '继续生成' : '暂停生成'" @click="onPauseResume">
-            <svg viewBox="0 0 24 24">
-              <path v-if="transport === 'paused'" d="M7 5l12 7-12 7z" />
-              <path v-else d="M8 5h3v14H8zM13 5h3v14h-3z" />
-            </svg>
-          </button>
-          <button v-if="turnSaving || preparingWrite || transport === 'running' || transport === 'paused'" type="button" class="stop-btn"
-            :class="{ 'is-saving': turnSaving }" :disabled="turnSaving" :aria-busy="turnSaving ? true : undefined"
-            :aria-label="turnSaving ? '正在保存本轮，完成前请勿刷新' : preparingWrite ? '取消准备发送' : '停止生成'" @click="stopWithReceipt">
-            <span v-if="turnSaving" role="status">保存中</span>
-            <svg v-else viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"></rect></svg>
-          </button>
-          <button v-if="!turnSaving && !preparingWrite && transport !== 'running' && transport !== 'paused'" type="submit" class="send-btn" v-bind="writing ? writeGuard : {}" :aria-busy="turnCompletion ? true : undefined" :disabled="!!turnCompletion || (!editorText.trim() && !(writing ? writing.block.picked.length : continueInComposer))" :class="{ 'is-idle': transport === 'idle' }" :aria-label="writing ? (writing.editing ? '确认改定' : '确认发送') : continueInComposer ? '继续' : '发送'">
-            <span v-if="!writing && continueInComposer">继续</span>
-            <svg v-else viewBox="0 0 24 24">
-              <path :d="editorText.trim() || writing ? 'M5 12h14M12 5l7 7-7 7' : 'M8 5v14l11-7z'" />
-            </svg>
-          </button>
-        </form>
+        <StoryComposer ref="composer" v-model="editorText" :chat="state.chat" :phase="writerPhase" :latest="showJump" @jump="jumpToBottom()"
+          :opening="!!quickOpening?.direct && !writing" :creating="state.phase==='character'"
+          :choice="choicePresentation" :has-history="!!composerHistory.length"
+          :limit="COMPOSER_TEXT_LIMIT" :continue-action="continueInComposer"
+          @key="onInputKeyDown" @composition-start="onCompositionStart" @composition-end="onCompositionEnd"
+          @submit="onSend" @pause="onPauseResume" @stop="stopWithReceipt" @history="toggleHistory"
+          @expand="expandedEditorOpen=true" @clear="clearInput" @typography="openDrawerTypography"/>
         <Transition name="history-modal">
           <div v-if="historyVisible" ref="historyEl" class="history-modal" role="dialog" aria-label="历史输入">
             <div class="history-header">历史输入</div>
@@ -5299,76 +4258,27 @@ function onVisibilityPersist() {
           </div>
         </Transition>
       </div>
-      </div>
+        </template>
+      </StorySurface>
 
-      <XiuxianPage :key="'person-' + creationSlotId" v-if="visited.has('xiuxian')" v-show="activeTab === 'xiuxian'" :class="{ 'pane-settled': settledTabs.has('xiuxian') }" :state="state" />
-      <ReaderPage v-if="visited.has('reader')" v-show="activeTab === 'reader'" :class="{ 'pane-settled': settledTabs.has('reader') }" :active="activeTab === 'reader'" :chapters="reader.chapters" :milestones="readerMilestones" :slot-id="readerSlotId" @immersive-change="readerImmersive = $event" />
-      <TujianPage :key="'catalog-' + creationSlotId" v-if="visited.has('tujian')" v-show="activeTab === 'tujian'" :class="{ 'pane-settled': settledTabs.has('tujian') }" :state="state" :focus-category="pbCatalogFocus" />
+      <XiuxianPage @locate="locateStorySource" @mark="toggleMark" :view="worldView" :slot-id="creationSlotId" :mark-version="markVersion" @settings="openSettingsAt()" @quote="quoteMemory" @select="showWorld" :key="'person-' + creationSlotId" v-if="!state.chat && visited.has('xiuxian')" v-show="activeTab === 'xiuxian'" :state="state" />
+      <ReaderPage :state="state" v-if="visited.has('reader')" v-show="activeTab === 'reader'" :active="activeTab === 'reader'" :chapters="reader.chapters" :messages="state.messages" :turns="reader.turns" @locate="locateStorySource" @quote="quoteMemory" @resume="activeTab = 'story'" :milestones="readerMilestones" :slot-id="readerSlotId" @immersive-change="readerImmersive = $event" />
+      <ChatIndex v-if="state.chat && activeTab === 'tujian'" :state="state" @locate="locateStorySource"/>
+      <TujianPage @locate="locateStorySource" @quote="quoteMemory" @select="showWorld" @settings="openSettingsAt()" :key="'catalog-' + creationSlotId" v-if="!state.chat && visited.has('tujian')" v-show="activeTab === 'tujian'" :state="state" :focus-category="pbCatalogFocus" />
       <MorePage
-        v-if="visited.has('more')" v-show="activeTab === 'more'" :class="{ 'pane-settled': settledTabs.has('more') }"
-        class="more-pane"
+        v-if="!state.chat && visited.has('more')" v-show="activeTab === 'more'"
+        :title="conversationTitle" :state="state" :count="reader.total" :work-name="roleName" :model="narrativeApi?.model"
+        @back="activeTab = 'story'" @search="cmdPaletteRef?.openPalette()"
         :active="activeTab === 'more'"
+        @return-parent="returnToParent"
         @open-saves="openSettingsSave()"
         @open-settings="openSettingsAt"
         @clear="clearSave()"
         @notice="notify"
       />
 
-
-      <button type="button" class="side-expand-fab" aria-label="展开侧栏" title="展开侧栏 (Ctrl+\)" @click="toggleSidebar()"><PanelLeft aria-hidden="true" /></button>
-      <nav class="tabbar" :class="{ 'tabbar-immersive-hidden': activeTab === 'reader' && readerImmersive, 'tabbar-recessed': settingsOpen }"
-        :aria-hidden="(activeTab === 'reader' && readerImmersive) || settingsOpen" :inert="(activeTab === 'reader' && readerImmersive) || settingsOpen" aria-label="主导航">
-        <div class="side-only side-brand-row">
-          <button type="button" class="side-brand-btn" @click="activeTab = 'story'">
-            <span class="side-brand-mark" aria-hidden="true">{{ (storyHead.title || '种种').slice(0, 1) }}</span>
-            <span class="side-brand-name">种种</span>
-          </button>
-          <button type="button" class="side-icon-btn" aria-label="收起侧栏" title="收起侧栏 (Ctrl+\)" @click="toggleSidebar()">
-            <PanelLeft aria-hidden="true" />
-          </button>
-        </div>
-        <button type="button" class="side-only side-action" @click="startNew()">
-          <CirclePlus aria-hidden="true" />
-          <span>新的故事</span>
-        </button>
-        <button type="button" class="side-only side-action" @click="cmdPaletteRef?.openPalette()">
-          <Search aria-hidden="true" />
-          <span>搜索</span>
-          <span class="side-kbd" aria-hidden="true">⌘K</span>
-        </button>
-        <div class="side-only side-group-label">本作</div>
-        <button type="button" class="tab-btn" aria-label="叙事" :aria-current="activeTab === 'story' ? 'page' : undefined" :class="{ on: activeTab === 'story' }" @click="activeTab = 'story'">
-          <TabIcon name="story" />
-          <span class="tab-label">叙事</span>
-        </button>
-        <button type="button" class="tab-btn" :aria-label="xianxia ? '修行' : '人物'" :aria-current="activeTab === 'xiuxian' ? 'page' : undefined" :class="{ on: activeTab === 'xiuxian' }" @pointerdown="prefetchChunk('xiuxian')" @click="activeTab = 'xiuxian'">
-          <TabIcon name="xiuxian" />
-          <span class="tab-label">{{ xianxia ? '修行' : '人物' }}</span>
-        </button>
-        <button type="button" class="tab-btn" aria-label="正文" :aria-current="activeTab === 'reader' ? 'page' : undefined" :class="{ on: activeTab === 'reader' }" @pointerdown="prefetchChunk('reader')" @click="activeTab = 'reader'">
-          <TabIcon name="reader" />
-          <span class="tab-label">正文</span>
-        </button>
-        <button type="button" class="tab-btn" aria-label="图鉴" :aria-current="activeTab === 'tujian' ? 'page' : undefined" :class="{ on: activeTab === 'tujian' }" @pointerdown="prefetchChunk('tujian')" @click="activeTab = 'tujian'">
-          <TabIcon name="tujian" />
-          <span class="tab-label">图鉴</span>
-        </button>
-        <button type="button" class="tab-btn" aria-label="更多" :aria-current="activeTab === 'more' ? 'page' : undefined" :class="{ on: activeTab === 'more' }" @pointerdown="prefetchChunk('more')" @click="activeTab = 'more'">
-          <TabIcon name="more" />
-          <span class="tab-label">更多</span>
-        </button>
-        <div class="side-only side-footer">
-          <button type="button" class="side-action" @click="openSettingsAt('playground')">
-            <FlaskConical aria-hidden="true" />
-            <span>组件测试场</span>
-          </button>
-          <button type="button" class="side-action" @click="openSettingsAt('root')">
-            <Settings aria-hidden="true" />
-            <span>设置</span>
-          </button>
-        </div>
-      </nav>
-    </section>
+      </template>
+    </BookFrame>
 
     <div class="toast" :style="toast === draftConflictHint ? draftConflictStyle : undefined"
       :role="toast === draftConflictHint ? 'status' : undefined"
@@ -5376,12 +4286,17 @@ function onVisibilityPersist() {
       :class="{ show: !!toast, 'has-action': !!toastAction }">{{ toast }}<button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = null">{{ toastAction.label }}</button></div>
     <div ref="ctxMenuEl" :class="{ open: ctxOpen }" :inert="!ctxOpen" @mouseenter="stayTools" @mouseleave="leaveTools" class="message-tools" @wheel="onMessageToolsWheel" @click.stop @keydown.esc="closeCtxMenu">
       <button aria-label="复制全文" title="复制全文" @click="copyCtx"><MsgCopy/></button>
-      <button aria-label="编辑" title="编辑" @click="messageAction('编辑')"><MsgPen/></button>
-      <button v-if="!msgUser" aria-label="重新生成" title="重新生成" @click="messageAction('重新生成')"><MsgRefresh/></button>
+      <button v-if="msgEditable" aria-label="编辑" title="编辑" @click="messageAction('编辑')"><MsgPen/></button>
+      <button v-if="msgRegenerable" aria-label="重新生成" title="重新生成" @click="messageAction('重新生成')"><MsgRefresh/></button>
       <button v-if="!msgUser" aria-label="朗读" title="朗读" @click="messageAction('朗读')"><MsgVoice/></button>
-      <button aria-label="更多消息操作" :aria-expanded="msgMore" @click="msgMore=!msgMore"><MsgMore/></button>
+      <button aria-label="更多消息操作" :aria-expanded="msgMore" @click="expandMessageMenu"><MsgMore/></button>
+      <div v-if="ctxPassage && (contextOwner==='explicit' || msgMore)" class="passage-actions">
+        <button type="button" @click="quoteCtx">引用</button>
+        <button type="button" :aria-pressed="markedAt(msgIndex,ctxPassage,'favorite')" @click="markCtx('favorite')">{{markedAt(msgIndex,ctxPassage,'favorite')?'取消收藏':'收藏'}}</button>
+        <button type="button" v-if="!msgUser && !state.chat" :aria-pressed="markedAt(msgIndex,ctxPassage,'clue')" @click="markCtx('clue')">{{markedAt(msgIndex,ctxPassage,'clue')?'移除线索':'记为线索'}}</button>
+      </div>
       <div v-if="msgMore" class="message-options">
-        <button v-for="action in msgUser?['选择文本','删除']:['选择文本','继续生成','剧情回溯','从此处分支']" :key="action" v-show="action!=='继续生成'||msgIndex===state.messages.length-1" @click="messageAction(action)">{{action}}</button>
+        <button v-for="action in msgActions" :key="action" @click="messageAction(action)">{{action}}</button>
       </div>
     </div>
     <dialog ref="msgDialog" @close="cancelWrite" class="message-dialog" @cancel="msgBusy && $event.preventDefault()">
@@ -5393,21 +4308,33 @@ function onVisibilityPersist() {
         <p>启用会切换至该版本所在的完整剧情，包括它的后续内容。当前剧情保留。</p>
       </template>
       <p v-else-if="msgMode==='继续生成'">保留已写内容，另发一次续写请求，可能产生费用。</p>
-      <p v-else-if="msgMode!=='选择文本'">原剧情会保留在原存档。新路径不含此后的 {{Math.max(0,state.messages.length-msgIndex-1)}} 条消息。{{msgMode==='删除'?'这条输入也会移除。':msgMode==='重新生成'||msgUser?'将重新请求模型，可能产生费用。':msgMode==='编辑'?'摘要随正文更新，账目与未了结事项不重算。':''}}</p>
+      <p v-else-if="msgMode!=='选择文本'">另存为一条分支，原故事不变。{{msgMode==='从这句之前分支'?'从说这句话之前重新选择。':msgMode==='重新生成'||msgUser?'将重新请求模型，可能产生费用。':msgMode==='编辑'?'只改这段正文，更新摘要，不重算已经发生的事件。':msgIndex===state.messages.length-1?'从当前进度继续。':'之后的剧情不会带入分支。'}}可从书房回到原故事。</p>
       <p role="alert" v-if="messageError">{{messageError}}</p>
       <span v-if="preparingWrite" role="status">准备发送…</span>
       <button :disabled="msgBusy" @click="msgDialog?.close()">关闭</button>
       <button v-if="msgMode!=='选择文本'" :disabled="msgBusy" class="msg-confirm" @click="applyMessage">{{msgMode==='历史版本'?'启用此版本':'确认'+msgMode}}</button>
     </dialog>
+    <BookHandoff v-if="incomingBook && bootSettled" :key="incomingBook" :ticket="incomingBook" :state="state"
+      :blocked="recordEditBusy || !!turnCompletion || transport !== 'idle' || lifeActionPending || pendingLeave || !!retryTurn"
+      @close="closeBookHandoff" @load="closeBookHandoff();onSavesLoad()" />
     <SettingsPage v-if="settingsMounted" :open="settingsOpen" :start-page="settingsPage" :streaming="recordEditBusy || !!turnCompletion || transport !== 'idle'" :state="state" @close="closeSettings" @notice="notify" @load="onSavesLoad" @clear="clearSave()" @apis-refreshed="refreshNarrativeApi" @enter-pref-change="enterPref = $event" @mind-host-change="mindHostEnabled = $event" @transition-enter="settingsVisible = true" @transition-leave="settingsVisible = false" />
     <ComposerExpanded :open="expandedEditorOpen" :value="editorText" @update:value="editorText = $event" @close="closeExpandedEditor" />
-    <GenrePicker v-if="genrePickerMounted" :initial-query="initialQuery" :initial-genre="initialGenre" :open="genrePickerOpen" @choose="startNew" @cancel="genrePickerOpen = false" />
+    <GenrePicker v-if="genrePickerMounted" :initial-query="initialQuery" :initial-genre="initialGenre" :initial-mode="initialMode" :premise="pendingPremise" :open="genrePickerOpen" @choose="chooseWorld" @cancel="genrePickerOpen = false" />
     <ConfirmDialog :open="confirmDlg.open" :title="confirmDlg.title" :body="confirmDlg.body" :danger="confirmDlg.danger" :prose-preview="confirmDlg.prosePreview" :recovered-input="confirmDlg.recoveredInput" :confirm-disabled="confirmDlg.confirmDisabled" :confirm-text="confirmDlg.confirmText" @confirm="onConfirmDialog" @cancel="closeConfirmDialog" />
-    <CommandPalette ref="cmdPaletteRef" :state="state" :current-tab="activeTab" @navigate="(t) => { visited.add(t); activeTab = t; }" @open-settings="openSettingsAt('root')" @open-playground="openSettingsAt('playground')" @new-story="startNew()" @toggle-sidebar="toggleSidebar()" />
+    <CommandPalette ref="cmdPaletteRef" :state="state"
+      :enabled="screen==='game' && !settingsOpen && !drawerOpen && !historyVisible && !ctxOpen && !expandedEditorOpen && !confirmDlg.open && !manualCreationOpen"
+      @navigate="t=>activeTab=t" @world="showWorld" @catalog="openCatalogEntry" @locate="locateStorySource" @quote="quoteMemory"
+      @open-settings="openSettingsAt('root')" @open-saves="openSettingsSave"
+      @toggle-sidebar="toggleSidebar" />
   </div>
 </template>
 
 <style>
+.edition .feed .ed-search-hit {outline:1px solid color-mix(in srgb,var(--ink) 25%,transparent);outline-offset:5px;border-radius:8px}
+@media(prefers-reduced-motion:no-preference) {
+  .edition .feed .ed-search-hit {animation:ed-found 2.2s cubic-bezier(.4,0,.2,1) forwards}
+  @keyframes ed-found {0%,38%{background-color:color-mix(in srgb,var(--ink) 6%,transparent)}to{background-color:transparent;outline-color:transparent}}
+}
 .life-recovery-preview{margin:.25rem 0 .6rem;padding-inline:.55rem;border-inline-start:1px solid var(--line, currentColor)}
 .life-recovery-preview p{margin:.28em 0;max-block-size:6em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 /* Host-only recovery form; ordinary model GenUI remains unchanged. */
@@ -5418,4 +4345,25 @@ function onVisibilityPersist() {
 .manual-creation-fields label { display: block; min-width: 0; }
 .manual-creation-fields input { display: block; margin-top: .3rem; box-sizing: border-box; width: 100%; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .4rem; font: inherit; padding: .55em .65em; }
 .manual-creation .creation-top-actions { margin-top: .85rem; }
+</style>
+<style scoped>
+.first-line{display:grid;justify-items:start;gap:16px;margin:8vh auto 24px;max-width:38rem;padding:0 20px;overflow-wrap:anywhere}
+.first-line p{justify-self:end;margin:0;background:#f2efe9;color:#26231f;border-radius:20px 20px 4px 20px;padding:12px 16px;max-width:90%;line-height:1.65}
+.first-line.direct-start{justify-items:center;text-align:center;gap:10px;margin-top:clamp(22px,9dvh,94px)}
+.first-line.direct-start p{justify-self:center;color:var(--ink);background:none;font:500 24px/1.5 "Songti SC",SimSun,serif;letter-spacing:.08em;margin:0;padding:0}
+.first-line.direct-start button{background:var(--ink);color:var(--canvas);margin-top:22px}
+.first-line small{opacity:.78;font-size:14px}
+.first-line button{min-height:46px;background:#252321;color:white;border:0;border-radius:24px;padding:0 20px;font-size:15px}
+.identity-opening{width:min(100%,20rem);margin:18px auto;text-align:left;font:500 14px/1.5 var(--sans);color:var(--ink)}
+.identity-opening input[name="姓名"]{display:block;box-sizing:border-box;width:100%;background:none;color:inherit;font:500 24px/1.4 "Songti SC",SimSun,serif;border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:54px;padding:6px 0}
+.identity-opening fieldset{display:flex;gap:12px;min-width:0;padding:0;border:none;margin:22px 0 6px}
+.identity-opening legend{padding:0;margin-bottom:8px}
+.identity-opening fieldset label{flex:1;position:relative;cursor:pointer}
+.identity-opening input[type=radio]{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.identity-opening span{display:grid;place-items:center;min-height:46px;border-radius:12px;font-size:17px;border:1px solid var(--line);transition:background-color 150ms,color 150ms}
+.identity-opening input:checked+span{background:var(--ink);color:var(--canvas)}
+.identity-opening input:focus-visible+span{outline:2px solid var(--ink);outline-offset:3px}
+.identity-opening button{width:100%;margin-top:22px}
+.identity-opening button:disabled{opacity:.5}
+@media(prefers-reduced-motion:reduce){.identity-opening span{transition:none}}
 </style>

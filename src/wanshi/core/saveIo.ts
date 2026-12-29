@@ -99,7 +99,7 @@ const dashItemSchema = z.object({
 const dashPersonSchema = z.object({
   name: z.string(),
   role: z.string(),
-  val: z.number().finite(),
+  val: z.number().finite().optional(),
   note: z.string(),
 }).passthrough();
 
@@ -135,14 +135,14 @@ for (const k of STAT_KEYS) statsRepairShape[k] = z.number().finite().catch(BASE[
 const statsRepairSchema = z.object(statsRepairShape).passthrough();
 
 /** 数组元素过滤：核心结构不合法的元素丢弃并计数；合法元素经 schema 归一化（passthrough 保留扩展键） */
-function filterBySchema<T>(raw: unknown, schema: ZodType<T>, label: string, warnings: string[]): T[] {
+function filterBySchema<T>(raw: unknown, schema: ZodType<T>, label: string, warnings: string[], removed?: Set<number>): T[] {
   if (!Array.isArray(raw)) return [];
   const out: T[] = [];
   let dropped = 0;
-  for (const el of raw) {
+  for (const [index, el] of raw.entries()) {
     const r = schema.safeParse(el);
     if (r.success) out.push(r.data);
-    else dropped++;
+    else { dropped++; removed?.add(index); }
   }
   if (dropped) warnings.push(`${label}中 ${dropped} 条记录不合法，已丢弃`);
   return out;
@@ -231,12 +231,10 @@ function validateAndNormalize(raw: Record<string, unknown>, warnings: string[]):
   // —— 软修复（数据保留或确定性补齐，全部计入 warnings） ——
   raw.stats = repairStats(raw.stats, warnings);
   {
-    const before = raw.messages as unknown[];
-    const keptMessages = filterBySchema(before, messageSchema, '对话历史', warnings);
-    const keptSet = new Set<unknown>(keptMessages);
+    // Zod returns fresh objects even for valid messages. Track source indices
+    // at validation time; object identity would mark the entire story deleted.
     const removed = new Set<number>();
-    before.forEach((m, i) => { if (!keptSet.has(m)) removed.add(i); });
-    raw.messages = keptMessages;
+    raw.messages = filterBySchema(raw.messages, messageSchema, '对话历史', warnings, removed);
     if (removed.size) remapAfterMessageRemoval(raw as unknown as GameState, removed);
   }
 
@@ -630,26 +628,64 @@ export function stateIdentityFingerprint(state: GameState): string {
 
 /** 与现有槽内容完全相同的那一槽（无则 null）。 */
 export function exactDuplicateSlot(state: GameState): SaveSlot | null {
-  const fp = stateIdentityFingerprint(state);
-  return getSaves().slots.find(slot => slot.state
-    && stateIdentityFingerprint(slot.state) === fp) ?? null;
+  let fp: string | undefined;
+  // Most stories have distinct lengths. Avoid cloning and hashing every
+  // unrelated archive on a phone before showing the import preview.
+  return getSaves().slots.find(slot => slot.state?.messages.length === state.messages.length
+    && stateIdentityFingerprint(slot.state) === (fp ??= stateIdentityFingerprint(state))) ?? null;
 }
 
-/** 消息历史身份元组（与 prefixDigest 同口径）。 */
-const historyTuples = (state: GameState) => state.messages.map(m =>
-  [m.id ?? '', m.turnId ?? '', m.round ?? 0, m.role,
-    m.silent ? 1 : 0, m.turnKind ?? '', m.content]);
-/** 导入历史是现有槽的真前缀（旧节点快照）时返回该槽名。 */
+type StoryMessage = GameState['messages'][number];
+/** Compare the prefix in place: no giant JSON strings, no lookup by a mutable slot name. */
+function sameTurn(a: StoryMessage, b: StoryMessage) {
+  return (a.id ?? '') === (b.id ?? '') && (a.turnId ?? '') === (b.turnId ?? '')
+    && (a.round ?? 0) === (b.round ?? 0) && a.role === b.role && !!a.silent === !!b.silent
+    && (a.turnKind ?? '') === (b.turnKind ?? '') && a.content === b.content;
+}
+function containsStory(local: GameState | null, incoming: GameState): local is GameState {
+  return !!local && incoming.messages.length > 0 && local.messages.length >= incoming.messages.length
+    && incoming.messages.every((m, i) => sameTurn(local.messages[i], m));
+}
 export function ancestorSlotName(state: GameState): string | null {
-  const mine = historyTuples(state);
-  if (!mine.length) return null;
-  for (const slot of getSaves().slots) {
-    if (!slot.state || slot.state.messages.length <= mine.length) continue;
-    const theirs = historyTuples(slot.state);
-    if (JSON.stringify(theirs.slice(0, mine.length))
-      === JSON.stringify(mine)) return slot.name;
+  return getSaves().slots.find(slot => slot.state && slot.state.messages.length > state.messages.length
+    && containsStory(slot.state, state))?.name ?? null;
+}
+
+export type BookTarget = { kind: 'resume' | 'restore'; slot: SaveSlot };
+/** A handoff is a continuation, not the manual 'create independent copy'
+ * operation. Reopening after marking a passage must keep the local marks.
+ * If only the indices were destroyed by an older importer, offer a NEW
+ * restored slot. Never replace a diverged or more advanced local story. */
+export function bookTarget(incoming: GameState, saves = getSaves()): BookTarget | null {
+  let resume: SaveSlot | undefined, restore: SaveSlot | undefined;
+  let fingerprint: string | undefined;
+  for (const slot of saves.slots) {
+    const local = slot.state;
+    if (!containsStory(local, incoming)) continue;
+    if (incoming.worldSeed && local.worldSeed && incoming.worldSeed !== local.worldSeed) continue;
+    if (local.messages.length === incoming.messages.length) {
+      // Compare the entire state, ignoring *only* the device's mark pointers.
+      const normalized = { ...local, messages: local.messages.map((m, i) =>
+        ({ ...m, keeps: incoming.messages[i].keeps })) };
+      fingerprint ??= stateIdentityFingerprint(incoming);
+      if (stateIdentityFingerprint(normalized) !== fingerprint) {
+        const events = local.eventLog?.events ?? [];
+        const lostEvents = events.length > 0 && events.every((e, i) => e.turn === -1 && e.interrupted
+          && e.id === incoming.eventLog?.events[i]?.id && incoming.eventLog.events[i].turn >= 0);
+        const lostSummaries = !Object.keys(local.historySummaries ?? {}).length
+          && Object.keys(incoming.historySummaries ?? {}).length > 0;
+        if ((lostEvents || lostSummaries) && stateIdentityFingerprint({
+          ...normalized,
+          ...(lostEvents ? { eventLog: incoming.eventLog } : {}),
+          ...(lostSummaries ? { historySummaries: incoming.historySummaries } : {}),
+        }) === fingerprint && (!restore || slot.id === saves.activeId)) restore = slot;
+        continue;
+      }
+    }
+    if (slot.id === saves.activeId) return { kind: 'resume', slot };
+    if (!resume || local.messages.length > resume.state!.messages.length) resume = slot;
   }
-  return null;
+  return resume ? { kind: 'resume', slot: resume } : restore ? { kind: 'restore', slot: restore } : null;
 }
 
 /** 重复导入脱钩：玩家确认要复制一份时照常建槽，但新槽换一套
@@ -771,6 +807,14 @@ export function buildExportPayload(slot: SaveSlot, mode: ExportMode = 'backup'):
     delete (state as Partial<GameState>).updatedAt;
     if (mode === 'share') {
       delete (state as Partial<GameState>).worldSeed;
+      // A reader's bookmarks and the address of their parent save belong
+      // to this device. Share the story, never activate their pins elsewhere.
+      delete state.messageOrigin;
+      state.messages = state.messages.map(message => {
+        if (!message?.keeps) return message;
+        const { keeps: _keeps, ...published } = message;
+        return published;
+      });
       // 未来的点子与模型打算不随分享走：接收方续玩不需要，留着是剧透。
       delete (state as Partial<GameState>).inspirations;
       delete (state as Partial<GameState>).modelPlan;

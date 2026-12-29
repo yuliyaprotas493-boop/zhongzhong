@@ -89,6 +89,13 @@ export function clearDraft(slotId: string): boolean {
   return true;
 }
 
+/** 仅在空档开局成功换 ID 后调用。新稿未落盘、另一页已改稿时不删原稿。 */
+export function transferOpeningDraft(from: string, to: string, text: string): boolean {
+  if (!from || !to || from === to || !text) return true;
+  if (readDraft(to) || !saveDraft(to, text)) return false;
+  return readDraft(from) !== text || clearDraft(from);
+}
+
 /** 历史落盘解析：旧档裸数组照读、未列不猜数；新档仅在发生过
  * 裁剪时写信封 {items, trimmed}。坏计数只剥计数、不丢条目。 */
 function parseHistory(slotId: string): { items: string[]; trimmed: number } {

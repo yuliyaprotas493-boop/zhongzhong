@@ -1,5 +1,5 @@
 // v1.3.71 skills：按 DSH skill 包的形状做技能系统——名与描述常驻、正文按需加载。
-// 验收：注册表 3 个技能（正文从 v1.3.69 规则书提炼）；技能名录进提示词、正文不进；
+// 验收：注册表 3 个技能（正文按需读取）；技能名录进提示词、正文不进；
 // 模型按名读技能，读到的正文随工具回执进当轮下一圈请求；不加载时提示词里不含正文。
 import { expect, test} from 'bun:test';
 import { Engine} from '../src/wanshi/core/engine';
@@ -38,14 +38,14 @@ function sseText(text: string): unknown {
 const payload = frame({ delta: { content: text}, index: 0})
 + frame({ delta: {}, finish_reason: 'stop'})
 + 'data: [DONE]\n\n';
-return { ok: true, status: 200, body: streamOf(payload), text: async () => ''};
+return new Response(streamOf(payload), { headers: { 'content-type': 'text/event-stream' } });
 }
 function sseToolCalls(calls: { name: string; args: Record<string, unknown>}[]): unknown {
 const tcs = calls.map((c, i) => ({ index: i, id: 'c' + i, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args)}}));
 const payload = frame({ delta: { tool_calls: tcs}, index: 0})
 + frame({ delta: {}, finish_reason: 'tool_calls'})
 + 'data: [DONE]\n\n';
-return { ok: true, status: 200, body: streamOf(payload), text: async () => ''};
+return new Response(streamOf(payload), { headers: { 'content-type': 'text/event-stream' } });
 }
 
 function parsed(body: string): { tools?: { function?: { name?: string}}[]; messages?: { role?: string; content?: string}[]} {
@@ -78,27 +78,28 @@ return { eng, errors, done};
 // 断言「不加载时提示词不含技能正文」用。对话七法的句子本就常驻合同，不能当标记。
 const BODY_ONLY = ['一拳打空，人会前冲半步', '只埋不收就是欠债'];
 
-test('注册表：首批 3 个技能，名与描述齐全，正文取自 v1.3.69 规则书', () => {
+test('注册表：首批 3 个技能，名与描述齐全，正文不强制场面配额', () => {
 expect(SKILLS.map(s => s.name)).toEqual(['写打斗', '写对话', '写悬念']);
 expect(skillNames()).toEqual(['写打斗', '写对话', '写悬念']);
 for (const skill of SKILLS) {
 expect(skill.description.length).toBeGreaterThan(0);
 expect(skill.body.length).toBeGreaterThan(50);
 }
-// 写打斗取 storyBook「动作戏的空间几何」与写法小节；写对话取 coreRules「对话七法」；
-// 写悬念取 coreRules「章节钩子 13 选 1」与 storyBook 钩子章节。
-expect(getSkill('写打斗')!.body).toContain('先交代六件事');
+// 校对按需指导，不再要求先填场面信息或按章节轮换钩子。
+expect(getSkill('写打斗')!.body).toContain('改变下一步行动');
+expect(getSkill('写打斗')!.body).not.toContain('三种感官');
 expect(getSkill('写打斗')!.body).toContain('一拳打空，人会前冲半步');
 expect(getSkill('写对话')!.body).toContain('潜台词优先');
 expect(getSkill('写对话')!.body).toContain('问了 A 答 B');
-expect(getSkill('写悬念')!.body).toContain('13 选 1');
+expect(getSkill('写悬念')!.body).not.toContain('13 选 1');
+expect(getSkill('写对话')!.body).toContain('不给人物分配固定小动作');
 expect(getSkill('写悬念')!.body).toContain('反转靠回收');
 expect(getSkill('不存在')).toBeUndefined();
 // 名录只给名与描述，不含正文。
 const summaries = listSkillSummaries();
 expect(summaries).toHaveLength(3);
 for (const summary of summaries) expect('body' in summary).toBe(false);
-expect(renderSkillBody(getSkill('写对话')!)).toContain('');
+expect(renderSkillBody(getSkill('写对话')!)).toContain('对话接得上就让人直接说');
 expect(renderSkillBody(getSkill('写对话')!)).toContain('当轮有效');
 });
 
@@ -143,7 +144,7 @@ expect(firstSystem).not.toContain('【技能：');
 for (const line of BODY_ONLY) expect(firstSystem).not.toContain(line);
 // 第 1 圈请求：工具回执里有技能正文，模型当轮能看到。
 const replies = toolContents(requestBodies[1]!);
-expect(replies.some(r => r.includes('') && r.includes('问了 A 答 B'))).toBe(true);
+expect(replies.some(r => r.includes('对话接得上就让人直接说') && r.includes('问了 A 答 B'))).toBe(true);
 // 正文照常提交保存。
 expect(st.messages.at(-1)?.content).toContain('山风吹过');
 }, 10000);
@@ -172,7 +173,7 @@ const empty = execTool(st, 'read_skill', {});
 // 缺参时通用参数校验先于 handler 打回（既有行为，与 read_story 缺 section 一致）。
 expect(empty).toContain('缺少必要参数');
 const hit = execTool(st, 'read_skill', { name: '写悬念'});
-expect(hit).toContain('');
+expect(hit).toContain('先兑现玩家刚才的查问');
 expect(hit).toContain('反转靠回收');
 expect(hit).toContain('只埋不收就是欠债');
 });

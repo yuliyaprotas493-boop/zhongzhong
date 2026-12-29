@@ -126,9 +126,7 @@
 }
 
 /* —— 底栏：选中块不越界 —— */
-#app .tabbar { overflow: hidden; }
 #app .tab-label { font-size: var(--z-t-mini); letter-spacing: .02em; }
-#app .tab-btn.on { font-weight: var(--z-w-m); }
 
 /* —— 首页抽屉：分组卡片，设置不再沉底 —— */
 #app .start-view dialog { background: var(--z-group); }
@@ -157,29 +155,9 @@
 #app svg.zi-f > :not(.zi-k) { fill: currentColor !important; stroke: none !important; }
 #app svg.zi-s > :not(.zi-k) { stroke: currentColor !important; }
 #app svg.zi > .zi-k { fill: none !important; stroke: currentColor !important; stroke-width: 1.75; }
-#app .tabbar .zi-tab { position: relative; display: grid; width: 24px; height: 24px; pointer-events: none;
-  transition: transform .26s linear(0,.32 8%,.7 17%,1.02 28%,1.1 36%,1.05 46%,.99 58%,1 100%); }
-#app .tabbar .zi-tab > svg { grid-area: 1/1; width: 100% !important; height: 100% !important; }
 /* 切换：旧态线稿瞬隐，实心从 .72 弹到 1；离开时实心快速淡出，不出现两层叠影 */
-#app .tabbar .zi-off { transition: opacity .12s ease-out; }
-#app .tabbar .zi-on { opacity: 0; transform: scale(.72); transition: opacity .12s ease-out, transform 0s linear .12s; }
-#app .tabbar .tab-btn.on .zi-off { opacity: 0; transition-duration: 0s; }
-#app .tabbar .tab-btn.on .zi-on { opacity: 1; transform: none; transition: opacity .14s ease-out, transform .26s var(--z-spring-tab); }
-#app .tabbar .tab-btn:active .zi-tab { transform: scale(.86); transition-duration: .12s; transition-timing-function: ease-out; }
-[data-skin=mist] #app .tabbar .zi-tab { width: 22px; height: 22px; }
-#app .tabbar { --z-spring-tab: linear(0,.25 6%,.6 14%,.9 24%,1.03 34%,1.04 42%,1.01 56%,1 100%); }
 
 /* 原版底栏：只留一个滑块高亮（去掉按钮自身底色），滑块与按钮同尺寸同圆角，弹簧滑动 */
-:root:not([data-skin=mist]) #app .game-shell>.tabbar::before {
-  inset: 2px auto 2px 8px; width: calc((100% - 16px) / 5); border-radius: 12px;
-  background: color-mix(in srgb, var(--ink) 7%, var(--surface)); box-shadow: none;
-  transition: transform .26s var(--z-spring-tab), opacity .2s ease-out;
-}
-:root:not([data-skin=mist]) #app .game-shell>.tabbar .tab-btn { border-radius: 12px; transition: color .2s ease-out, transform .16s ease-out; }
-:root:not([data-skin=mist]) #app .game-shell>.tabbar .tab-btn.on,
-:root:not([data-skin=mist]) #app .game-shell>.tabbar .tab-btn:active { background: transparent; }
-:root:not([data-skin=mist]) #app .game-shell>.tabbar .tab-btn:active { transform: none; }
-@media (prefers-reduced-motion: reduce) { #app .tabbar .zi-tab, #app .tabbar .zi-tab > svg, #app .tabbar::before { transition: none !important; } }
 
 /* ===== v168 补漏：题材面板去蓝、图鉴详情分类行 ===== */
 :root:root .genre-group .row { background: color-mix(in srgb, var(--ink, #111) 4%, transparent); }

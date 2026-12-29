@@ -12,7 +12,7 @@ const system = read('src/wanshi/ui/theme/system.css');
 const styles = read('src/wanshi/styles.css');
 const more = read('src/wanshi/ui/theme/pages/more.css');
 const app = read('src/wanshi/App.vue');
-const settings = read('src/wanshi/ui/SettingsPage.vue');
+const settings = read('src/wanshi/ui/SettingsPage.vue') + read('src/wanshi/ui/useSettingsMotion.ts');
 const tujian = read('src/wanshi/ui/TujianBoard.vue');
 
 // 原生 dialog 进出对称（allow-discrete + starting-style），不硬切

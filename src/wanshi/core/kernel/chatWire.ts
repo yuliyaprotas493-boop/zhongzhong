@@ -22,6 +22,7 @@ export class ChatFrameCursor {
   private bodyParts: string[] = [];
 
   constructor(contentType = '') {
+    if (/^text\/html\b/i.test(contentType.trim())) throw new TerminalChatError('接口返回了网页而非模型回复，请检查接口地址是否缺少 /v1。');
     this.responseKind = /^application\/json\s*(?:;|$)/i.test(contentType.trim()) ? 'header' : 'stream';
   }
 

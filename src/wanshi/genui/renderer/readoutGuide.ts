@@ -1,3 +1,4 @@
+import { claimReveal } from '../../viewport/surfaceBridge';
 import { h, type VNode } from 'vue';
 import { pendingAlternative } from '../binding';
 import { isPlainRecord as record } from '../objects';
@@ -20,7 +21,11 @@ function returnLink(view: VNode, label: string) {
   const input = field.querySelector<HTMLElement>('input[type=radio]:enabled,select:enabled');
   if (!input) return;
   input.focus({preventScroll:true});
-  field.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+  const feed = field.closest('.feed')
+  if (feed) {
+    const bounds = field.getBoundingClientRect()
+    claimReveal(field)?.(bounds.top - feed.getBoundingClientRect().top - Math.max(18,(feed.clientHeight-bounds.height)/2))
+  } else field.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
  };
  return h('button', {
   key:guideKey, type:'button', class:'g-readout-guide', onClick:jump,
@@ -42,22 +47,13 @@ function watchHops(vnode:VNode) {
  if(old && old.first===first && old.down===down)return;
  old?.stop();
  if (!feed || !box || !footer || !down || !first || typeof IntersectionObserver==='undefined') return;
- const dock=feed.closest('.tab-pane')?.querySelector<HTMLElement>('.composer-wrap');
- const bottom=()=>Math.min(feed.getBoundingClientRect().bottom,dock?.getBoundingClientRect().top ?? Infinity);
- let edges:IntersectionObserver|undefined;
- const measure=()=>{
-  edges?.disconnect();
-  const pad=Math.max(0,feed.getBoundingClientRect().bottom-bottom());
-  edges=new IntersectionObserver(entries=>{
+ const edges=new IntersectionObserver(entries=>{
    for (const item of entries) {
     const back=item.target===first;
-    // An immediate feed jump can move a hidden control from below to above
-    // without an intermediate intersection. Only its visibility matters.
     (back?up:down).toggleAttribute('data-outside',item.intersectionRatio < .98);
    }
-  }, {root:feed,rootMargin:'-14px 0px -'+Math.ceil(pad+4)+'px 0px',threshold:[0,.98]});
-  edges.observe(first); edges.observe(footer);
- };
+ }, {root:feed,rootMargin:'-14px 0px -4px 0px',threshold:[0,.98]});
+ edges.observe(first); edges.observe(footer);
  const jump=(event:Event)=>{
   if(!box.isConnected || box.closest('[inert],[hidden]') || !first.getClientRects().length) return;
   const back=event.currentTarget===up;
@@ -66,15 +62,12 @@ function watchHops(vnode:VNode) {
    first.querySelector<HTMLElement>('input[type=radio]:enabled,select:enabled,input[type=range]:enabled') : footer;
   focus?.focus({preventScroll:true});
   const r=target.getBoundingClientRect();
-  const delta=back ? Math.min(0,r.top-feed.getBoundingClientRect().top-56) : Math.max(0,r.bottom-bottom()+12);
-  feed.scrollBy({top:delta,behavior:'instant'});
+  const delta=back ? Math.min(0,r.top-feed.getBoundingClientRect().top-56) : Math.max(0,r.bottom-feed.getBoundingClientRect().bottom+12);
+  claimReveal(feed)?.(delta);
  };
- const size=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);
- size?.observe(feed); if(dock)size?.observe(dock);
- if(!size)measure();
  up.addEventListener('click',jump); down.addEventListener('click',jump);
  linked.set(up,{first,down,stop(){
-  size?.disconnect(); edges?.disconnect();
+  edges.disconnect();
   up.removeEventListener('click',jump); down.removeEventListener('click',jump);
   up.removeAttribute('data-outside');down.removeAttribute('data-outside');
   linked.delete(up);

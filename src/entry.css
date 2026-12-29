@@ -86,6 +86,10 @@
   --universal-accent: var(--accent);
 }
 body{margin:0}
+.chat-entry,.chat-entry *{box-sizing:border-box}
+.chat-entry{height:100vh;height:100dvh;overflow:clip;color:var(--ink);background:var(--canvas)}
+.chat-entry[aria-busy=true]{pointer-events:none;cursor:progress}
+.chat-entry .launch-retry{z-index:2}
 .start-view,.start-view *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 .start-view{display:flex;flex-direction:column;width:100%;height:100dvh;min-height:0;overflow:auto;font-family:var(--sans);color:var(--ink);background:var(--paper)}
 .start-view>*{flex-shrink:0}

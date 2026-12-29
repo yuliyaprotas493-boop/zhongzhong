@@ -7,7 +7,7 @@ export const mistTones = [
   { id: 'apricot', name: '杏暮', stops: ['#7d6a5c', '#9a8473', '#b5a08d', '#c3b5a6', '#c6bdb3'], glow: '#f7f1ea' },
   { id: 'pine',    name: '松烟', stops: ['#4d5653', '#646f6b', '#7f8985', '#99a09b', '#a8aca6'], glow: '#e9ece8' },
 ] as const
-type Skin = 'original' | 'mist'
+type Skin = 'original' | 'mist' | 'night'
 type Tone = typeof mistTones[number]['id'] | 'custom'
 type Appearance = { skin: Skin; tone: Tone; custom: string }
 const defaults: Appearance = { skin: 'original', tone: 'dawn', custom: '#7b8e87' }
@@ -16,7 +16,7 @@ export const validMistColor = (value: unknown): value is string => typeof value 
 export function readAppearance(): Appearance {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null')
-    if (saved?.skin === 'mist' || saved?.skin === 'original') {
+    if (saved?.skin === 'mist' || saved?.skin === 'original' || saved?.skin === 'night') {
       return {
         skin: saved.skin,
         tone: saved.tone === 'custom' || mistTones.some(t => t.id === saved.tone) ? saved.tone : defaults.tone,
@@ -57,7 +57,7 @@ export function applyAppearance(prefs: Appearance) {
   const root = document.documentElement
   // 切皮肤时几何（底栏/输入栏边距）与毛玻璃同时变，.38s 过渡会在安卓上
   // 留下错位的旧胶囊残影。切换瞬间禁过渡、两帧后恢复，强制整层重绘。
-  const switching = (root.dataset.skin === 'mist') !== (prefs.skin === 'mist')
+  const switching = (root.dataset.skin ?? 'original') !== prefs.skin
   if (switching) {
     // 快速连切时旧定时器不能提前摘掉新一轮的禁过渡（残影会回来）。
     const seq = ++skinSwitchSeq
@@ -70,17 +70,21 @@ export function applyAppearance(prefs: Appearance) {
   }
   const bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (bar && originalBar === undefined) originalBar = bar.getAttribute('content')
+  if (prefs.skin === 'night') root.dataset.theme = 'night'
+  else if (root.dataset.theme === 'night') delete root.dataset.theme
   if (prefs.skin === 'mist') {
     const palette = mistPalette(prefs)
     root.dataset.skin = 'mist'
     palette.stops.forEach((color, i) => root.style.setProperty('--mist-' + (i + 1), color))
     root.style.setProperty('--mist-glow', palette.glow)
     if (bar) bar.content = palette.stops[0]
-  } else if (root.dataset.skin === 'mist') {
-    delete root.dataset.skin
+  } else {
+    if (prefs.skin === 'night') root.dataset.skin = 'night'
+    else delete root.dataset.skin
     for (let i = 1; i <= 5; i++) root.style.removeProperty('--mist-' + i)
     root.style.removeProperty('--mist-glow')
-    if (bar && originalBar != null) bar.content = originalBar
+    if (bar && prefs.skin === 'night') bar.content = '#1E1D1A'
+    else if (bar && originalBar != null) bar.content = originalBar
     else bar?.removeAttribute('content')
   }
 }

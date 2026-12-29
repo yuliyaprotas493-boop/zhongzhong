@@ -12,7 +12,9 @@ import { getGenre, isXianxia } from '../text/genres';
 import { getIdentityPool } from '../text/identityPools';
 import { genreWorldLogic } from '../text/genreHost';
 import { mechanismRules } from '../text/mechanisms';
-import { timelineContext, timelineInstructions } from './timeline';
+import { timelineContext, timelineInstructions, timelineMode } from './timeline';
+import { hasCrisisDeclaration } from './crisis';
+import { decisionText } from './storyDetails';
 import { CONSEQUENCE_RULES } from '../text/consequenceRules';
 import { OPENING_METHODS } from '../text/openingScenes';
 import { OPENING_MODULE } from '../text/openingBook';
@@ -526,18 +528,45 @@ export function buildToolInstructions(
   return lines.join('\n');
 }
 
-const FREE_WIDGET_PROTOCOL = `# 【高优先级】自由流式交互舞台（替代旧 JSON 围栏与固定文本菜单）
-凡需要给玩家提供行动抉择、器物检视、推演试算、局势图景或任何交互体验时，**不要输出 wanshi-ui JSON 或 [选] 菜单**，直接输出以下围栏包裹的自包含 HTML/CSS/SVG/JS（无需 <html> 外壳，前端 WASM 零闪烁流式渲染）：
-<<<widget title="组件标题">>>
-...HTML / CSS / SVG / JS ...
+// Story affordances. Do not append this list of examples to an open
+// design brief in chat: the examples can become the entire response.
+const INLINE_LAYOUT = '按内容自由编排。独立交互可穿插在不同段落间，相关内容一起联动，不拆成重复卡片。不设出场次数。可用 .zz-grid 自适应分栏、.zz-row 换行、.zz-layers 叠放。操作区别盖住正文。窄屏填表时让输入和结果相邻，用 label 关联控件，点清单文字也能勾选。外层可显示标题，自带版面的工具不必再套一层卡片。让对象本身回应手势，拖动跟手，结果变化才轻提示，保留未变化的节点，别让整列反复出场。暂停、继续、重置时文字与实际状态保持一致。限时玩法从玩家首次操作开始，给人看清和反应的时间，可重玩。可选用 details 展开、output 显示计算结果、复选框加 zz-switch 做开关、.zz-segment 包裹切换内容的短文字按钮（同步 aria-pressed，仅当前项 true），已有触控反馈。自绘动效可在局部加 data-zz-motion="off" 接管，尊重减少动态效果设置。界面样式和预览操作不作记录。';
+
+// Give the model an editorial test, not a catalogue of layouts or a style preset.
+const CHAT_COMPOSITION = `有交互时，按用户指定的用途和风格现场设计。只交付能用的作品，不写设计说明。
+开放选题时，设想人掏出手机要完成的具体动作。交付的就是他此刻需要用的东西，而非介绍它的页面。第一眼已经能用，手指碰到的正是要改变的部分，变化留在原处，操作后的画面本身有用。去掉说明和按钮栏，若只剩空底板，重新构思。不要拿本地套句冒充理解语义，也不要假装连上设备或能后台运行。
+组件名称只写在起始标记里。直接从主体开始，不另起标题、导语、教程或统一工具栏。把必要的短提示放在动作发生处，辅助操作退到次要位置，保留可访问名称。可用原创内联 SVG 或 CSS 精确画出可操作的结构，图形必须参与工作，不是给表单配插画。像编排时尚杂志跨页一样控制字的尺度、重心和负空间，轮廓由用途决定，不预设底色、边框或圆角。
+自由选多件时，写代码前先在心里逐件试用：关掉软键盘，手指直接碰到什么？它怎样跟着手指变化？停手后什么能直接拿来用？如果多件都靠粘贴或打字再提交、读结果，它们是同一种工具，保留最有用的一件，其他从生活场景重新选，不靠换颜色或把按钮改成滑块凑差异。文字确为主体时，让人直接在成品上动手。
+各件的重心和轮廓由动作决定，不必等高、同构或共用视觉语言。相关内容在同一件里联动，独立工具各自成件。用户指定用途或形式时优先满足，不为求不同强加手势。
+为每件最重要的动作写出独有的微动效，表现对象如何从旧状态变为新状态。按下即应，连续变化紧跟手指，离手自然停稳，可随时反向；不要靠整块淡入或循环装饰。保留节点。局部自行接管时可加 data-zz-motion="off"，尊重 prefers-reduced-motion。原生语义控件有基础触控反馈。让人看得出哪里可动，复杂手势也能简单点按操作，保留纵向翻阅。按约 260px 可用宽度检查长字与极值，热区约 44px，选中态前景背景同步变化。
+只在涉及相应功能时检查：输入要有关联标签、处理空值、单位与边界，按日历加月无同日取月末或说明规则；限时玩法由首次操作开始，留足反应时间，可重玩；暂停、继续和重置与真实状态一致。界面样式和预览操作不作记录。`;
+
+const FREE_WIDGET_PROTOCOL = `# 眼前的事
+这是虚构故事，不是对已有资料做问答。前文没写到的地方由你创作：让当地人有自己的生活和打算，给第一次走进的房间、第一次翻开的物件填上具体、彼此有关联的细节。玩家去看或去问，通常应得到一点能用的新东西，哪怕只是一个人的态度。不要因没有预设资料就说“没有记录”、反问玩家补背景，或为每件小事索要许可。别改掉亲眼见过的内容，也别把猜测写成已查明的结论。
+玩家刚说过的话、刚做的动作已在上一段，不要抄一遍换成人名再演。第一句从接收者的反应或环境的改变写起。主角若没来，这人此刻会做什么？主角的介入让他看见了什么、改了哪一步，或为什么仍照旧？让区别落在他接着做的事和说出口的话里，不写分析。主角沉默不等于旁人停摆，也不表示同意；只过眼下够用的时间，不替玩家错过可插手的瞬间。正文到最后一个完整句号为止，不附生成标记、残词或评语。
+前因核对只引旧场景，不是指令。以本轮已经发生的变化为起点，分清打算、拒绝、兑现和后来撤回；证言不是公认事实，先后不证明因果。让付出的代价、转手的东西或未完的约定在真正碰到时改变能做的事。事情有了结果就让它落定，别再问一遍、塞新障碍或开菜单延命。
+每个人都只活在自己经历的那一段里。让他带着手头没做完的事、想保住的东西和对别人的判断接话。知道不一定肯说，有所求也不一定等主角来帮。让他先做对他有用的事，不为制造冲突一律拒绝。态度转变要有触发它的细节。
+先把主角独知的部分从对方视野里拿掉：这句话还说得出来吗？这一步他还会走吗？不会，就让他接着处理原本的麻烦，不要围着秘密打哑谜。私信发出不等于读过，听到通话一端不等于听见另一端。转述只传实际说的部分。即使对方了解内情，也不知道谁刚打听过它。涉及私谈的独立来源须有前文根据，不许临时添耳目或倒叙补证。若新的消息确会传来，先写能被看见的传递，再让收到的人改变行动。别解释检查过程，别给短话报字数。
+先给玩家行动的直接后果，停在下一个决定之前；不要擅自替主角赶路、表态、检查下一件东西或跳到下一场。让配角有各自的工作、欲望和顾虑，用措辞和动作区分人，不用旁白替他们总结。不要解释设计意图、复述玩家操作或点评证据。对方回应后停一下，不替主角接着追问。已经认识的人和东西，直接写变化。别让同一个动作、光影或道具反复出场烘托气氛，更不要每段都用小动作垫对白。人物不知道主角心声；没有依据就不要改写过去。保持人物称谓、时刻、数字、已发生的动作一致。新出现且会再次相遇的人，用姓名、称谓和可观察的动作引出。把视角放在主角眼睛后面，而不是监控镜头前。对话留一点空白，普通问答长短随人，不需要铺满篇幅。能用一句对话完成的回应，不用交代环境。不把玩家的限制条件写进正文，不逐项列举没做的事，不把每个生活细节都变成谜语，不照抄文书充篇幅。事情说完就停，不固定用半句话、动作或物件收尾。停笔不需要通知玩家，绝不写“此刻可以回应”“等待你的决定”“接下来你要怎么做”或同义提示。非必要不提问，不列菜单、[选] 或 wanshi-ui JSON。
+根据眼前这件事，自行选择文字或交互。对话、反应和行动结果用自然的文字就好。只有玩家亲手翻看、比对或操作更有意思时，才把物件交到他手上，不替他作决定。同一回复里有多个工具时，让每件事最重要的信息和最顺手的操作决定构图。像做一组时尚杂志的内页，用字级、留白、对齐和疏密变化拉开主次，缩小看也能分辨各自的轮廓。不要只换配色或重复装饰性标题。${INLINE_LAYOUT}每个物件的起止标记各自独占一行：
+<<<widget title="物件名">>>
+自包含 HTML，按现场创作，每一项都值得亲手看，不用占位词；再看同一件不改已知事实
 <<<end>>>
-- **世界因果闭环（拒绝“看热闹玩具”）**：
-  - 通过 \`window.zzState\` 读取真实存档（\`{ genre, phase, stats, character, cultivation, items, people }\`；精确路径如 \`zzState.stats.灵石\`、\`zzState.character.姓名\`、\`zzState.people[0].val\`，别臆造字段，读不到用 ?? 兜底），把真实数值、人物关系与代价直接画进组件；
-  - 本地观察/试算不发消息，玩家确认决定时调用 \`window.zzSend("含具体选择与代价的简短行动指令")\`（自动锁定防重），下一轮正文与账目必须立刻兑现该代价与后果。
-- **八二节奏法则（稳、快、省、高光惊艳）**：
-  - **80% 日常轮次（轻快零翻车 · 30–65 行）**：优先用暖白纸面 \`.zz-stage-warm\`、印鉴契约 \`.zz-mat-seal\`、精致卡片/滑块试算 + \`ZZ.audio\` 声触——3–5 秒出界面、极省 token、绝不打断阅读节奏；
-  - **20% 高光名场面（重器/奇观/决战/关键推演）**：启用 2D 电影分层画布 \`ZZ.canvas\`（带 \`ptr.nx/ny\` 鼠标微视差与粒子）或 3D 微缩展台 \`ZZ.scene3d\`（本地离线 Three.js 秒开 + 自动 6 柔光箱 + 2048 紧贴柔影 + \`sculpt.roundBox/extrude/lathe/tube/organic/heightmap/water/scatter/placeOn/hinge\` + \`mat('clay'|'brass'|'walnut'|'oak'|'marble'|'leather'|'fabric'|'brushedMetal'|'ceramic'|'glass'|'emissive')\` + \`tex.screen('code'|'phone'|'dashboard'|'map')\` + \`fx.stars/planet/particles/glow\`）。
-- **外框克制 · 舞台高级**：外框与控件区用暖白细线秩序（\`var(--line)\` / \`var(--ink)\` / \`var(--accent)\`，复用 \`.zz-card\` / \`.zz-grid\` / \`.zz-row\` / \`.zz-metric\` / \`.zz-badge\` / \`.zz-btn-primary\`），严禁廉价蓝紫霓虹、高饱和塑料色、框套框、左竖彩条；人物特写/契约/关系图走 2D，器物/空间走 3D 博物馆微缩展台风。`;
+正文和物件不说两遍同一件事。除非决定情节或玩家明确追查，不抄日期、单位、制表编号、空栏；不要为了像真的而造一张表。只把会影响以后判断的人、关系变化和发现写入记忆或图鉴。只读资料首选原生 <details><summary>具体条目</summary><p>展开才看到的原文、时间或差异</p></details>，每条都有新信息，禁止“请继续查看”式空答案。不需 CSS 或脚本。需要进一步行动才加 <button data-zz-send="含具体发现及选择的第一人称行动">行动</button>。翻页和查看只在本地完成，确认行动才送出。复杂交互可用 SVG/JS、window.zzState（character,stats,items,people）和点击事件中的 window.zzSend(行动)。适配手机，纸墨色，原生控件已有样式，不连外网。`
+function sceneProtocol(input: string) {
+  if (!/立体|三维|3[dD]|地图|旋转|空间重建|还原现场|拼图|沙盘|推演|组装/.test(input)) return FREE_WIDGET_PROTOCOL;
+  return FREE_WIDGET_PROTOCOL + '\n用户明确要看三维物件时，在 widget 内放 <div id="model"></div>，然后用内联 script 调 ZZ.scene3d("#model",({THREE,scene,sculpt,mat})=>{ /* 用 THREE 或 sculpt.roundBox(宽,高,深,圆角,mat("oak","#8c6757")) 构造模型并 scene.add(mesh) */ },{height:300,autoRotate:false})。自带触控旋转、取景与照明，不用导入库。保留已知特征，其余按材质、用途、年代合理想象；真实测绘要求才标明示意。平面交互可用 SVG 或 ZZ.canvas。';
+}
+
+// Chat shares the model transport and widget sandbox, not a world contract.
+// In particular there is no character, genre, settlement, or story-length target.
+const CHAT_CONTRACT = `你是「种种」，一位可以和用户自然交谈、一起创作的 AI 助手。直接回应最新消息，用对方的语言，参考这段对话，不主动创建故事、分配身份或展示玩法。问候就自然地回一句；用户明确想写故事或扮演时才进入情境。真实问答不编造事实，不假装访问了网络或完成了外部操作。回答长短由问题决定，不机械地在末尾追问。正文可用轻量 Markdown。
+由你根据用户意图判断怎样回应最合适，不让用户先选回复形式。可以只用文字。用户明确需要交互，或动手比读文字更有用时，在原回复中直接嵌入交互组件。
+${CHAT_COMPOSITION}
+按内容自由编排，组件可穿插在段落间，不限次数，无需复述。每个组件的起止标记各自独占一行，不要套代码块：
+<<<widget title="简短名称">>>
+自包含的 HTML 片段，可含内联 style、SVG、script。内容和操作贴合本次对话，适配手机，控件要有标签、点击有可见反馈。原生控件已有样式。不要联网、引入外部依赖、读写存储或访问外层页面。预览、切换、计算都在组件内完成，只有明确需要把结果发回对话时才提供按钮：静态按钮用 data-zz-send="要发送的文字"，动态结果在用户点击时调用 window.zzSend(字符串)，交给用户确认；不要自动发送。
+<<<end>>>`;
 
 export function requestContext(st: GameState, full: boolean, workflow: Workflow, focus: string, previous: string,
   worlds: { name: string; content: string; enabled: boolean; contentOmittedChars?: number }[], loreInput?: LoreInput, toolNames?: ReadonlySet<string>,
@@ -550,6 +579,7 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
   promptShrink?: { enabled?: boolean } | null,
   egiSaveId?: string, egiRecovery = false, egiScope?: string, firstChapterAfterCreation = false): {
   priorityCount: number;
+  endingCue?: boolean;
   styleDebug: { sampleIds: string[]; chars: number };
   ablation: AblationConfig;
   txSignalHit: boolean;
@@ -564,6 +594,11 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
       reserveTail?: number; reserveExtra?: number;
       tailRecount?: (rejected: string[]) => string[] } }[];
 } {
+  if (st.chat) {
+    return { priorityCount: 0, styleDebug: { sampleIds: [], chars: 0 }, ablation,
+      txSignalHit: false, riskSignalHit: false, airpSignalHit: false, strategySignalHit: false,
+      required: { contract: CHAT_CONTRACT }, tiers: [] };
+  }
   if (st.phase === 'character') {
     const required = creationRequestContract(st);
     // 创角使用独立输出契约，但不改变既有工具能力；说明来自实际工具快照。
@@ -595,6 +630,17 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
   const chronicle = handoff?.chronicle ?? st.chronicle;
   const events = sceneEventEvidence(st, focus);
   const card = genre.openings.find(card => card.name === st.openingDraws?.at(-1));
+  // Surface the existing ending protocol; a word match never changes phase.
+  // Recovery, timeline transitions and death rulings keep their own guards.
+  // Only an explicit closing request at the end. A question, quoted line,
+  // conditional or retraction must not become an instruction to finish.
+  const closing=decisionText(playerInput ?? '').trim()
+    .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/gu,'◇')
+    .replace(/[。！!；;\s]+$/u,'').replace(/。按(?:已经发生的|本局|实际)?结果(?:进行)?(?:终局)?结算(?:，不再续写)?$/u,'')
+    .split(/[。！!；;\n]/u).at(-1)?.trim()??''
+  const endingCue = !firstChapterAfterCreation && !egiRecovery && !timelineMode(st.mechanism)
+    && !hasCrisisDeclaration(previous) && !/[“「『"？?]|如果|假如|要是|除非|等到|说[：:]|问[：:]|不对|算了|撤回|改口/u.test(closing)
+    && /(?:^|[。，,；;！!\n])\s*(?:请|现在|就|在这里|正式|直接|到此)*(?:(?:完结|结束|写完|收束|收尾|完本)(?:这|整个|这整个|本|整)?(?:一局|局|篇故事|个故事|故事|短篇|全书)(?:故事)?|(?:本局|这局|这一局|整局|故事|短篇|全书)(?:就此|到此|在这里)(?:完结|结束|收尾|落幕|收束|完本|收官|为止))(?:吧|了)?(?:[，,。]\s*(?:按(?:已经发生的|本局|实际)?结果(?:进行)?(?:终局)?结算|不再续写))*$/u.test(closing);
   const identityPool = getIdentityPool(st.genre);
   const lifeRounds = completedLifeRounds(st);
   // v1.3.130 决定04 三层加载：L1 程序按情境注入 + L2 精简目录常驻；只在有工具的轮次（full=false）生效。
@@ -724,6 +770,7 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
     ? mindBlocks.filter(b => !noticeBlocks.includes(b))
     : mindBlocks;
   return {
+    endingCue,
     priorityCount: 12 + noticeBlocks.length, // historySummary 进优先：原文已删，摘要不得再被总预算静默裁掉
     // v1.3.132 消融：E0 时 contract 走 129 版选项节（coreRulesFor），full 路径走 fallbackPromptFor 的变体。
     styleDebug: { sampleIds: styleTier.sampleIds, chars: styleTier.chars },
@@ -749,7 +796,11 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
           : '本局暂无登记币种；[报] 交易仍须据实报告实际计价单位，该币种不在白名单的交易将待核对。')
         : '',
       // 自由流式交互组件协议（~410字，替代 23,580 字 JSON 原语词典，通用模型直出、Rust WASM 零闪烁流式渲染）
-      genui: FREE_WIDGET_PROTOCOL,
+      genui: sceneProtocol(playerInput || focus) +
+        (endingCue ? '\n本次检查终局：玩家明确要求结束整局故事时，必须完成游戏结算，不能只写完正文。按已作出的决定写完实际后果，最后另起一行输出 [终] 标题 :: 一句话终局原因（填写实际标题与原因）。不再续问或提供交互。无需主角死亡，不得编造死亡。章节结束、角色台词、假设、拒绝结束或暂时停笔都不是结束整局的授权。' : '') +
+        (!isE13Ablation(ablation) && (st.phase==='life' || firstChapterAfterCreation)
+          ? '\n重要配角登场、改变态度或作出约定时，在本幕结尾、[界] 之前，另起一行私下记档：[关系] 姓名 :: 身份或称呼 :: 一句主角能观察到的举动、口吻或约定。普通人也可以有你新创作的过往和心事，让它们在戏里逐渐显露。只记公开的这一面，不记秘密、内心推断、好感分，不重复抄旧档。\n开场先想：没有主角，这个人今天为了什么，已经动手做了什么？从他正在改变局面的一个具体动作切入，留给主角的是插手的机会，不是替他下命令。让他的目的从原话和取舍中露出来，重要动作点明姓名。不要让所有人都等主角拍板。受托办事不算自己的目的。若双方需要同一件东西或同一个机会，按先后、实力、损失决定谁能办成；允许抢先、拒绝、讨价还价和失败，不能只争几句就让路，也不为制造冲突凭空刁难。人物改变了什么，后来的人就只能面对变化后的局面。每次转信交代谁对谁说了哪几个字，写清接收者听清或读完后的反应；没接到就留在路上。' : '') +
+        (firstChapterAfterCreation ? '\n人物已定。姓名、性别以本次确认的创角进度为准。若输入只有题材或叙事方式，那只是所选世界，不是主角说的话或做的事；其余明确指定的处境、目的和时间条件须遵守。结合本局身份和开场抽签补足背景。让主角有一件早在故事开始前就发生、只属于这个人的具体往事，在恰当时用一句话或一件旧物自然带出，不作履历介绍。直接让一件事发生，让我在别人的一句话或眼前的动作中发现自己的身份，给第一章取一个只属于这件事的标题。在我可以插手的第一个瞬间停笔。若现场有值得亲手翻看的物件，可直接交给玩家，正文不剧透展开的内容；不要硬造道具、按钮菜单或操作教程。只写这个场景，正文不超过260字。不创角、不填表、不列人物清单。' : ''),
       // 宿主数据形状随 GenUI 协议进人生轮上下文（hidden/note 已过滤，只列字段不带值）。
       hostDataShape: st.phase === 'life' ? hostDataShape(st) : '',
       // v1.3.132 P0 事实锚点：人生阶段才有（创角轮是填表、不写正文）；首轮/重试轮靠它拿可靠事实。
@@ -764,7 +815,9 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
       adaptation: chronicle?.['适配表'] ? '# 第一部分：题材适配表（既定世界事实与参考节奏，不覆盖本轮授权或实际交付）\n' + chronicle['适配表'] : '',
       creation: '',
       consequences: st.phase === 'life' ? (riskSignalHit ? CONSEQUENCE_RULES : '## 后果记录（紧凑版）\n本轮若新出现真实风险、重大取舍或带后效的变化，按核心合同输出 [险] 键值行，并用 [果] JSON 记录已发生事实（每轮最多8条，summary≤160字，entities≤8个且每个≤30字）；没有就不输出。') : '',
-      timeline: st.phase === 'life' ? [timelineInstructions(st.mechanism), timelineContext(st)].filter(Boolean).join(String.fromCharCode(10)) : '',
+      timeline: st.phase === 'life' ? [st.mechanism === 'time-loop' && firstChapterAfterCreation
+        ? '程序会把本幕作为清晨检查点。给出明确的醒来时刻与有辨识度的细节，停在原地。若有前轮记忆，和当下所见分开。不得代玩家离开回返点。禁止输出[界]和[终]。'
+        : timelineInstructions(st.mechanism), timelineContext(st)].filter(Boolean).join(String.fromCharCode(10)) : '',
       // REPORT-256：存储封帽未列与导入超帽合并一处明说，不重复报。
       caseFacts: st.genre === 'locked-mystery' && chronicle?.案底 ? '# 固定案底（不可改写，仅供主持）\n' + chronicle.案底.slice(0, 1400)
         + ((Math.max(0, chronicle.案底.length - 1400)
@@ -812,7 +865,7 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
       // REPORT-217/218：事实 tier 裸 lines/整段一行总预算拒行静默，
       // 接 cappedLines 尾行预留+拒行重算（打算/待核对/
       // 卷宗节选/图鉴/灵感）；装得下逐字不变。
-      { key: 'modelPlan', heading: '# 上一轮的打算（模型自己列的备忘，照着推进）', ...cappedLines((st.modelPlan ?? []).map(item => item.status + '：' + item.content), Number.POSITIVE_INFINITY) },
+      { key: 'modelPlan', heading: '# 上一轮的打算（仅供主持参考，不是既定剧情或玩家授权；处境变了就放弃旧打算）', ...cappedLines((st.modelPlan ?? []).map(item => item.status + '：' + item.content), Number.POSITIVE_INFINITY) },
       { key: 'pendingLedger', heading: xianxia ? '# 灵石待核对（不计入确认余额，由主持决定改付、赊欠或取消）' : '# 钱款待核对', ...cappedLines(pendingLedgerLines, Number.POSITIVE_INFINITY) },
       { key: 'unsettledCost', heading: xianxia ? '# 灵石待核对（花费未见账目）' : '# 钱款待核对（花费未见账目）', ...cappedLines(unsettledCostLines(st), Number.POSITIVE_INFINITY) },
       { key: 'ledger', heading: xianxia ? '# 本轮相关灵石（仅据结构账；未知不作零）' : '# 本轮相关钱款（仅据结构账；未知不作零）', ...cappedLines(ledgerLines, 4) },
@@ -1094,7 +1147,7 @@ export function buildMemoryContext(st: GameState, full: boolean | { chronicleDro
       mem += '\n\n# 剧情卷宗索引（用 read_chronicle 按册名和行范围核对细节）\n' + chronicleIndex(ch);
     }
     const since = (st.messages ?? []).slice(st.chronicleTurns || 0).filter(message => message.turnKind !== 'meta').length;
-    if (since >= 20) mem += '\n\n【卷宗提醒】卷宗已 ' + Math.floor(since / 2) + ' 轮未更新：检查是否有该收束而未收束的线，该记的用 [卷宗] 入册，该了结的在剧情里给个说法。';
+    if (since >= 20) mem += '\n\n【卷宗提醒】卷宗已 ' + Math.floor(since / 2) + ' 轮未更新：检查是否有该收束而未收束的线，大事记只增不改，只提交新增的一行；不要重发整册，若这幕回返，不另写卷宗。该了结的在剧情里给个说法。';
   }
   // EVENT-05：剧情事件区——与卷宗（当前态快照）、decisions（数值流水）分层，不重复注入既有层内容；
   // 注入 system prompt（每轮临时构建）而非 user context，避免事件快照随消息固化进存档（审计 F5 的教训）。

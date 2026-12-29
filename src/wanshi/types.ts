@@ -75,14 +75,14 @@ export interface GalleryBlock extends BlockBase { type: 'gallery'; names: string
 /** 每轮四行小计划（[计] 经营/篇幅/人物/主角所知）：解析保留、不显示、不写任何状态 */
 export interface PlanBlock extends BlockBase { type: 'plan'; lines: string[] }
 /** 自由生成的流式交互组件（<<<widget>>> / ```widget）：模型自主创作 HTML/CSS/JS，边吐字边实时渲染 */
-export interface WidgetBlock extends BlockBase { type: 'widget'; title: string; code: string; streaming?: boolean; fence?: 'tag' | 'md' }
+export interface WidgetBlock extends BlockBase { type: 'widget'; title: string; code: string; streaming?: boolean; fence?: import('./protocol/widgetFence').WidgetFence }
 
 export type GameBlock =
   | ChapterBlock | ProseBlock | ThinkBlock | StateNoteBlock | RegistrationBlock
   | LedgerBlock | ErrorBlock | ChoiceListBlock | EndingBlock | ProposalBlock
   | FormBlock | DTableBlock | CardBlock | GalleryBlock | PlanBlock | WidgetBlock;
 
-export interface DashPerson { name: string; role: string; val: number; note: string }
+export interface DashPerson { name: string; role: string; val?: number; note: string }
 /** 行囊物品：A02 扩展 grade/source 可选字段，旧数据缺省合法（设计见 docs/A01-修行系统数据模型设计.md） */
 /** 行囊物品：grade/source A02 可选；price/priceCurrency 最近已知成交单价
  * （结算买/卖写入，旧档缺省时投影层从 desc 显式单价派生，见 core/itemPrice）。 */
@@ -330,7 +330,19 @@ export interface InferenceAnnotation {
   redactions?: number;
 }
 
+/** Reader-owned pointers to a public passage in this exact message version.
+ * No executable widget state, extra prose or copies of model input are stored. */
+export interface StoryMark {
+  part: 'line' | 'object' | 'input';
+  ordinal: number;
+  kind: 'favorite' | 'clue';
+  at: number;
+}
+
 export interface GameState {
+  /** Plain conversation in the same slot format. Absent in existing interactive stories. */
+  chat?: true;
+  storyStart?: { line:string; profile:Record<string,string>; direct?:boolean; simple?:true };
   messageOrigin?: {parent:string;index:number;anchorTurnId?:string};
   genre?: GenreId;
   /** 玩法（机制，可选，不选就是在那个世界里按正常路子走；世界和玩法分开选，见 mechanisms.ts） */
@@ -339,7 +351,7 @@ export interface GameState {
   step: number;
   character: Record<string, unknown>;
   stats: Record<string, number>;
-  messages: { role: 'user' | 'assistant'; content: string; /** 稳定消息身份（内容版本）：编辑/重生成换新，fork 前缀原样复制；旧档缺省，本地回填。 */ id?: string; /** 稳定轮身份：同轮 user+assistant 共用，续写继承；旧档缺省。 */ turnId?: string; /** 稳定轮号（第N轮）：盖章后不重排，删消息留空号；旧档缺省。 */ round?: number; turnKind?: TurnKind; images?: string[]; image?: string; silent?: boolean; planning?: boolean; interactive?: InteractiveReceipt[]; compositions?: CompositionReceipt[]; /** 协议版本：2 = GenUI 内核；缺省 = 旧行协议（旧档永久走 legacy） */ protocol?: number; /** Host-stamped wire boundary revision; absent on older messages. */ wireFraming?: 1 | 2; /** Host-stamped semantics revision; absent on legacy messages. */ wireNormalization?: 1 }[];
+  messages: { role: 'user' | 'assistant'; content: string; keeps?: StoryMark[]; /** 稳定消息身份（内容版本）：编辑/重生成换新，fork 前缀原样复制；旧档缺省，本地回填。 */ id?: string; /** 稳定轮身份：同轮 user+assistant 共用，续写继承；旧档缺省。 */ turnId?: string; /** 稳定轮号（第N轮）：盖章后不重排，删消息留空号；旧档缺省。 */ round?: number; turnKind?: TurnKind; images?: string[]; image?: string; silent?: boolean; planning?: boolean; interactive?: InteractiveReceipt[]; compositions?: CompositionReceipt[]; /** 协议版本：2 = GenUI 内核；缺省 = 旧行协议（旧档永久走 legacy） */ protocol?: number; /** Host-stamped wire boundary revision; absent on older messages. */ wireFraming?: 1 | 2; /** Host-stamped semantics revision; absent on legacy messages. */ wireNormalization?: 1 }[];
   decisions: { type: string; text: string; at: number }[];
   dash: { items: DashItem[]; people: DashPerson[] };
   chronicle: Record<string, string>;
@@ -419,6 +431,15 @@ export function newGameState(genre: GenreId = 'xianxia', mechanism?: MechanismId
     chronicle: {}, chronicleTurns: 0,
     ended: false, updatedAt: null,
   };
+}
+
+/** A conversation shares the transport and save envelope, never a default genre. */
+export function newChatState(): GameState {
+  const state = newGameState();
+  delete state.genre;
+  state.phase = 'life';
+  state.chat = true;
+  return state;
 }
 
 // Shared identity and proposed Module 33 transaction result contracts.

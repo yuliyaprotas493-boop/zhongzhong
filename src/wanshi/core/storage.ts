@@ -44,6 +44,7 @@ import { currentSaveEnvelope, inspectSaveEnvelope } from './saveEnvelope';
 import { applyMindSceneMigration } from './mind/migrate';
 import type { WorldClockState } from './history/clock';
 import { remapAfterMessageRemoval } from './messageIdentity';
+import { repairImportedBoundary } from './timelineWire';
 import { lifeRoundCount, roundPairs } from './historySummary';
 import { OPEN_ITEM_ID_MAX, trimTerminalOpenItems } from './openItems';
 import { MAX_INFERENCE_ANNOTATIONS, normalizeInferenceAnnotation, scrubAnnotationText } from './awareness/annotations';
@@ -766,7 +767,7 @@ export function migrateStateDetailed(s: GameState): { state: GameState; quaranti
     !!v && typeof v === 'object' && !Array.isArray(v);
   const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   const raw = s as unknown as Record<string, unknown>;
-  if (typeof raw.genre !== 'string' || !raw.genre) raw.genre = 'xianxia';
+  if (raw.chat !== true && (typeof raw.genre !== 'string' || !raw.genre)) raw.genre = 'xianxia';
   if (raw.mechanism !== undefined && typeof raw.mechanism !== 'string') {
     quarantine('mechanism', ['mechanism'], '玩法字段类型非法，已清除', raw.mechanism);
     delete raw.mechanism;
@@ -845,7 +846,7 @@ export function migrateStateDetailed(s: GameState): { state: GameState; quaranti
           quarantine('dash-person', ['dash', 'people', String(i)], '人物条目形状非法，已隔离', pp ?? null); return;
         }
         if (typeof pp.role !== 'string') pp.role = '';
-        if (!finite(pp.val)) pp.val = 0;
+        if (pp.val !== undefined && !finite(pp.val)) delete pp.val;
         if (typeof pp.note !== 'string') pp.note = '';
         kept.push(pp);
       });
@@ -920,7 +921,7 @@ export function migrateStateDetailed(s: GameState): { state: GameState; quaranti
       }
     }
   }
-  if (s.genre === undefined) s.genre = 'xianxia';
+  if (!s.chat && s.genre === undefined) s.genre = 'xianxia';
   // 旧预设题材迁移（v1.3.117 世界和玩法分开选）：旧预设题材是“世界 + 玩法”的组合，
   // 拆回世界 + 玩法两样；旧 presetSwitches 字段读档时直接丢掉
   if (s.genre === 'preset-history-travel') { s.genre = 'history-court-drama'; s.mechanism = 'time-travel'; }
@@ -937,6 +938,7 @@ export function migrateStateDetailed(s: GameState): { state: GameState; quaranti
   else if (s.genre === 'palace') { s.genre = 'xianxia'; s.mechanism = 'harem'; }
   delete (s as GameState & { presetSwitches?: unknown }).presetSwitches;
   if (!Array.isArray(s.messages)) s.messages = [];
+  repairImportedBoundary(s);
   if (!Array.isArray((s as GameState & { loadedRules?: unknown }).loadedRules)) (s as GameState & { loadedRules?: unknown[] }).loadedRules = [];
   if (!s.dash || typeof s.dash !== 'object' || Array.isArray(s.dash)) s.dash = { items: [], people: [] };
   if (!Array.isArray(s.dash.items)) s.dash.items = [];
@@ -2232,10 +2234,14 @@ export function loadApis(defaultCfg: ConnectionConfig, altCfg?: ConnectionConfig
  * 只把思考强度写盘（设置页思考强度「应用」按钮，v1.3.84）：芯片只改草稿，不点保存就不落盘，
  * 她点了芯片以为生效了就退出来，结果没存上。拿已存档的原样，只改 thinking，草稿里别的字段不动。
  */
-export function applyThinkingStrength(id: string, thinking: ThinkingStrength): ApiProfile | null {
-  const profile = getApis().items.find(item => item.id === id);
-  if (!profile) return null;
-  return saveApiProfile({ ...profile, thinking }, profile.id);
+export function applyThinkingStrength(id: string, thinking: ThinkingStrength): (ApiProfile & { persisted: boolean }) | null {
+  const profiles = getApis()
+  const index = profiles.items.findIndex(item => item.id === id)
+  if (index < 0) return null
+  // 这里只改一项。saveApiProfile 还会切换当前接口，不能用它更新后台档。
+  const updated = { ...profiles.items[index], thinking: normalizeThinkingStrength(thinking) }
+  profiles.items[index] = updated
+  return { ...updated, persisted: persistProfiles(profiles, false) }
 }
 
 export function saveApiProfile(

@@ -64,12 +64,12 @@
     .sd-row:hover .sd-chevron,.settings-row:hover svg:last-child{transform:translateX(2px)}
     .sd-row svg,.settings-row svg{transition:transform 160ms ease-out}
   }
-  .tab-pane,.page-pane{animation:rise-in var(--dur-menu,250ms) var(--ease-drawer,ease-out)}
+  .page-pane{animation:rise-in var(--dur-menu,250ms) var(--ease-drawer,ease-out)}
   /* home↔game 整屏切换淡入（v-if 重挂载即播），不硬切 */
-  .start-view,.game-shell{animation:screen-in 180ms var(--ease-out)}
+  .start-view{animation:screen-in 180ms var(--ease-out)}
   @keyframes screen-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
   /* perf：切页动画只播首次进入，复访即时到位（App settledTabs） */
-  .tab-pane.pane-settled,.page-pane.pane-settled{animation:none}
+  .page-pane.pane-settled{animation:none}
   .settings-page:first-child .sd-group{animation:rise-in var(--dur-menu,250ms) var(--ease-drawer,ease-out) backwards}
   .settings-page:first-child .sd-group:nth-child(2){animation-delay:20ms}
   .settings-page:first-child .sd-group:nth-child(3){animation-delay:40ms}
@@ -77,6 +77,6 @@
   .settings-page:first-child .sd-group:nth-child(5){animation-delay:80ms}
   .settings-page:first-child .sd-group:nth-child(n+6){animation-delay:80ms}
   @media (prefers-reduced-motion:reduce){
-    .tab-pane,.page-pane,.settings-page .sd-group,.start-view,.game-shell{animation:none}
+    .page-pane,.settings-page .sd-group,.start-view{animation:none}
   }
 }

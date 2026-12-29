@@ -2,10 +2,7 @@
 // 模型无关 / 题材无关：只认宿主固定意图与 state「行动」这一宿主契约，不认具体题材内容。
 import { isWritableType } from './genui/streamRegistry';
 
-/** IME 组字判定：组件状态、事件原生 isComposing、keyCode 229 三路任一命中即组字中。 */
-export function isImeComposing(composingState: boolean, event?: { isComposing?: boolean; keyCode?: number } | null): boolean {
-  return composingState || event?.isComposing === true || event?.keyCode === 229;
-}
+export { isImeComposing } from './shell/useImeComposer'
 
 export interface CompositionReceiptLike { validated?: boolean; submitted?: unknown; settlement?: unknown }
 

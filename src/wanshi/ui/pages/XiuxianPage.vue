@@ -18,11 +18,27 @@ import AdaptiveList from '../AdaptiveList.vue';
 
 import { chapterRangeLabel, readChapters } from '../../core/chapters';
 
-import { isXianxia } from '../../text/genreMeta';
+import { storyMemories } from '../../core/storyDetails';
+import WorldTrail from '../edition/WorldTrail.vue';
+import type { SceneSource } from '../../core/sceneSearch'
+import type { Passage } from '../../core/storyMarks'
+import type { StoryMark } from '../../types'
+import WorldJournal from '../edition/WorldJournal.vue';
+import { ArrowRight, ChevronDown } from '../icons';
+import { MECHANISMS } from '../../text/mechanisms';
+import { getGenreMeta, isXianxia } from '../../text/genreMeta';
 
-const props = defineProps<{ state: GameState }>();
+const props = defineProps<{ state: GameState; view: 'now'|'notes'; slotId: string; markVersion: number }>();
+const emit = defineEmits<{ select: [view: 'now'|'catalog'|'notes']; settings: []; mark:[index:number,passage:Passage,kind:StoryMark['kind']]; locate:[source:SceneSource]; quote: [index: number, text: string] }>();
+const timeline = computed(() => props.state.timeline);
+const memoryCount = computed(()=>storyMemories(timeline.value?.memory,props.state.character?.姓名).length);
+const stage = computed(() => [getGenreMeta(props.state.genre).label,
+  props.state.mechanism && MECHANISMS[props.state.mechanism]?.label].filter(Boolean).join(' · '));
+const identity = computed(() => [showRealName.value, ch.value.性别, ageText.value && ageText.value.replace(/岁$/, '') + ' 岁',
+  ch.value.身份 || ch.value.职业 || ch.value.办案分工 || props.state.identityDraw].filter(v => typeof v === 'string' && v.trim()).join('　'));
+
 const xianxia = computed(() => isXianxia(props.state.genre));
-const chapterTurns = computed(() => readChapters(props.state).turns);
+const chapterTurns = computed(() => readChapters(props.state,'reading').turns);
 
 
 // 数值归一：缺失/非数值回落五维基准，并钳制 0—100（雷达与数值行共用同一份）
@@ -76,10 +92,14 @@ const deltas = computed(() => {
   const d = props.state.lastDeltas;
   return d && Object.keys(d).length ? d : null;
 });
-// 最近结算原文（decisions 原样展示，不做二次解析）
+// 数值变化已在「我的状态」里，近况只读有具体内容的变化，不回退到过时的结算。
 const lastStateText = computed(() => {
   const ds = props.state.decisions || [];
-  for (let i = ds.length - 1; i >= 0; i--) if (ds[i].type === 'state') return ds[i].text;
+  for (let i = ds.length - 1; i >= 0; i--) if (ds[i].type === 'state') {
+    const text = ds[i].text.trim();
+    const delta = text.split(/[·，,；;]/).map(s=>s.trim()).filter(t => t && !/[:：]\s*[+-]?0(?:\.0+)?\s*$/.test(t));
+    return delta.filter(t=>!/^.{1,10}[:：]\s*[+-]?\d+(?:\.\d+)?%?$/.test(t)).join(' · ');
+  }
   return '';
 });
 const descFor = ref<string | null>(null);
@@ -187,7 +207,7 @@ const traits = computed(() => {
   const gifts: unknown = ch.value.天赋;
   const giftText = Array.isArray(gifts) ? gifts.filter(Boolean).join(' · ') : typeof gifts === 'string' ? gifts.trim() : '';
   if (giftText) rows.push({ label: '天赋', text: giftText });
-  if (ch.value.性别) rows.push({ label: '性别', text: ch.value.性别 });
+
   return rows;
 });
 const lookText = computed(() => String(ch.value.容貌 || ch.value.容貌特征 || ''));
@@ -218,12 +238,12 @@ const facts = computed(() => [
 ].filter(row => row.text));
 
 /* —— 卷首印文：道号首字，未留名则「未」 —— */
-const sealChar = computed(() => (daoName.value || realName.value || '未').slice(0, 1));
+
 
 /* —— 修行近况：只取已有事实（结算原文 / 大事记 / 突破 / 当前修行），无则空态 —— */
 const recentNotes = computed(() => {
   const rows: { label: string; text: string }[] = [];
-  if (lastStateText.value) rows.push({ label: '最近结算', text: lastStateText.value });
+  if (lastStateText.value) rows.push({ label: '变化', text: lastStateText.value });
   const chr = playerChronicleNotes(props.state.chronicle, props.state.genre, 2);
   for (const t of chr) rows.push({ label: '记事', text: t });
   if (btText.value) rows.push({ label: '突破', text: btText.value });
@@ -232,6 +252,9 @@ const recentNotes = computed(() => {
 });
 
 /* —— 「行囊」跳到右栏行囊（移动端尤其有用） —— */
+// Preserve both independent scrollports and the journal query across inner tab switches.
+const journalSeen = ref(false)
+watch(() => props.view, view => { if (view === 'notes') journalSeen.value = true }, { immediate:true })
 const bagRef = ref<HTMLElement | null>(null);
 function scrollToBag() {
   bagRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -239,37 +262,30 @@ function scrollToBag() {
 </script>
 
 <template>
-  <div class="page-pane xiuxian-pane">
-    <!-- 顶部：页题 + 题注 + 次行动 -->
-    <header class="xx-head">
-      <div class="xx-head-main">
-        <h2 class="xx-title">{{ xianxia ? '修行' : '人物' }}</h2>
-      </div>
-      <div v-if="items.length" class="xx-actions">
-        <button type="button" class="xx-btn" @click="scrollToBag">行囊 · {{ items.length }}</button>
-      </div>
-    </header>
-
-    <div class="xx-body">
-      <!-- 左主栏：道号卷首 → 五维 → 近况 -->
+  <div class="page-pane ed-world">
+    <div v-if="journalSeen" v-show="view === 'notes'" key="notes" class="ed-world-scroll">
+      <WorldJournal @mark="(index,p,kind)=>emit('mark',index,p,kind)" @locate="source=>emit('locate',source)" :state="state" :turns="chapterTurns" :slot-id="slotId" :mark-version="markVersion" @quote="(index,text) => emit('quote',index,text)" />
+    </div>
+    <div v-show="view === 'now'" key="now" class="ed-world-scroll">
+    <div class="ed-present">
+      <header class="ed-portrait">
+        <div class="ed-portrait-id">
+          <span>{{ stage }}</span>
+          <h2>{{ daoName || realName || '尚未留名' }}</h2>
+          <p v-if="identity">{{ identity }}</p>
+          <p v-if="xianxia && realm">{{ realm.tier }} {{ realm.tierText }}</p>
+          <button v-if="items.length" class="ed-bag" type="button" @click="scrollToBag">行囊 · {{ items.length }} <ArrowRight/></button>
+        </div>
+        <button v-if="timeline" type="button" class="ed-timeline" @click="emit('select','notes')">
+          <span>第 {{ timeline.iteration }} {{ state.mechanism === 'time-loop' ? '轮' : '界' }}</span>
+          <span>{{ memoryCount ? memoryCount + ' 条记忆' : '回忆' }}<ArrowRight/></span>
+        </button>
+      </header>
+      <WorldTrail :state="state" :turns="chapterTurns" @quote="(index,text) => emit('quote',index,text)" @journal="emit('select','notes')" />
+      <div class="xx-body">
       <div class="xx-main">
-        <section v-if="realName || daoName || ageText || (xianxia && realm) || traits.length || lookText || facts.length" class="panel xx-card xx-persona">
-          <div v-if="realName || daoName || (xianxia && realm)" class="xx-persona-top">
-            <div v-if="realName || daoName" class="xx-seal" aria-hidden="true">{{ sealChar }}</div>
-            <div class="xx-persona-id">
-              <div v-if="realName || daoName" class="xx-dao">{{ daoName || realName }}</div>
-              <div v-if="showRealName" class="xx-real">{{ showRealName }}</div>
-              <div v-if="xianxia && realm" class="xx-realm" :style="{ '--gc': realm.color }">
-                  <i class="xx-realm-dot" aria-hidden="true"></i>
-                  <span>{{ realm.tier }}<template v-if="realm.tierText"> · {{ realm.tierText }}</template></span>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="traits.length || ageText" class="xx-tags">
-            <span v-if="ageText" class="xx-tag"><b>年岁</b>{{ ageText }}</span>
-            <span v-for="t in traits" :key="t.label" class="xx-tag"><b>{{ t.label }}</b>{{ t.text }}</span>
-          </div>
+        <section v-if="traits.length || facts.length || lookText" class="ed-person">
+          <div v-for="t in traits" :key="t.label" class="ed-detail"><b>{{ t.label }}</b><span>{{ t.text }}</span></div>
           <p v-if="lookText" class="xx-look">{{ lookText }}</p>
 
           <div v-if="facts.length" class="xx-meta">
@@ -280,11 +296,8 @@ function scrollToBag() {
           </div>
         </section>
 
-        <section class="panel xx-card">
-          <div class="xx-sec-head">
-            <h3 class="xx-sec-title">能力概览</h3>
-            <i class="xx-sec-rule" aria-hidden="true"></i>
-          </div>
+        <details class="ed-health">
+          <summary>我的状态<ChevronDown /></summary>
           <div class="xx-stats">
             <div class="xx-bars">
               <template v-for="s in stats" :key="s.key">
@@ -298,8 +311,7 @@ function scrollToBag() {
               </template>
             </div>
           </div>
-          <p v-if="lastStateText" class="xx-stats-foot">最近结算 · {{ lastStateText }}</p>
-        </section>
+        </details>
 
         <section v-if="recentNotes.length" class="panel xx-card">
           <div class="xx-sec-head">
@@ -405,6 +417,8 @@ function scrollToBag() {
           </AdaptiveList>
         </section>
       </div>
+    </div>
+    </div>
     </div>
   </div>
 </template>

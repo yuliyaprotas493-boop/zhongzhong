@@ -1,0 +1,436 @@
+/* The same surface as the conversation drawer. The header and footer never
+   scroll. The current page alone supplies --sheet-height; CSS owns the cap. */
+.app .ed-settings.settings-view {
+  --pref-pad:clamp(14px,4.55vw,24px);
+  --row-pad:clamp(14px,4.5vw,20px);
+  --pref-gap:14px;
+  --pref-dim:var(--chat-quiet);
+  --pref-tint:var(--chat-hover);
+  --pref-rule:var(--chat-frame);
+  --pref-river:var(--chat-leaf);
+  --pref-surface:var(--chat-panel);
+  --pref-card:var(--chat-glass);
+  --pref-ease:var(--chat-ease);
+  --pref-heading:var(--chat-serif);
+  inset:0;position:fixed;display:flex;justify-content:center;align-items:flex-end;
+  padding:0;min-width:0;min-height:0;overflow:clip;
+  background:rgba(20,30,25,.24);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+  color:var(--chat-ink);font-family:var(--sans);accent-color:var(--chat-leaf);-webkit-tap-highlight-color:transparent;
+}
+.app .ed-settings.settings-view::before,.app .ed-settings.settings-view::after {display:none}
+:root[data-theme=night] .app .ed-settings.settings-view {background:#0007}
+:root[data-skin=mist] .app .ed-settings.settings-view {
+  --pref-surface:linear-gradient(154deg,color-mix(in srgb,var(--mist-2) 40%,white),var(--mist-glow) 61%,color-mix(in srgb,var(--mist-3) 50%,white));
+  --pref-card:#ffffffad;--chat-leaf:#244f46;--chat-ink:#192523;--chat-quiet:#53615d;--chat-you:var(--mist-glow);
+  --canvas:var(--mist-glow);--ink:var(--chat-ink)
+}
+.app .ed-settings .settings-viewport {
+  flex:none;position:relative;inset:auto;margin:0;padding:0;min-width:0;width:min(100%,540px);
+  height:min(var(--sheet-height,100%),calc(100% - 14px - var(--safe-top,0px)));
+  max-height:100%;min-height:0;isolation:isolate;box-sizing:border-box;
+  overflow:clip;touch-action:pan-y pinch-zoom;border:0;border-radius:28px 28px 0 0;
+  color:var(--chat-ink);background:var(--pref-surface);box-shadow:var(--chat-float);
+  transition:height .28s var(--pref-ease),translate .22s var(--pref-ease)
+}
+.app .ed-settings .settings-viewport.is-pulling {transition:none}
+.app .ed-settings .settings-track {
+  height:100%;width:100%;display:flex;align-items:stretch;min-width:0;min-height:0
+}
+.app .ed-settings .settings-track.settings-track-sliding {transition:transform .28s var(--pref-ease)}
+.app .ed-settings .settings-page {
+  flex:0 0 100%;max-width:100%;min-width:0;margin:0;padding:0;border:0;
+  min-height:0;height:100%;display:flex;flex-direction:column;box-sizing:border-box;
+  overflow:clip;color:var(--chat-ink);background:none
+}
+.app .ed-settings .settings-page .settings-nav {
+  position:relative;isolation:isolate;display:flex;align-items:center;flex:none;
+  gap:4px;min-height:0;height:72px;box-sizing:border-box;touch-action:none;
+  padding:15px calc(var(--pref-pad) - 4px) 9px;margin:0;
+  background:none;box-shadow:none;border:0
+}
+.app .ed-settings .settings-page .settings-nav::before {
+  content:"";position:absolute;z-index:1;top:8px;left:50%;width:34px;height:4px;
+  margin-left:-17px;border-radius:6px;background:color-mix(in srgb,var(--chat-ink) 20%,transparent)
+}
+.app .ed-settings .settings-page .settings-nav h2 {
+  margin:0;min-width:0;flex:1;order:0;padding:0 0 0 12px;text-align:left;letter-spacing:0;
+  color:var(--chat-ink);font:600 18px/1.4 var(--sans);overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;user-select:none;outline:0;pointer-events:none
+}
+.app .ed-settings .settings-page[data-setting=root] .settings-nav {height:108px}
+.app .ed-settings .settings-page[data-setting=root] .settings-nav h2 {
+  font:560 25px/1.32 var(--chat-serif);letter-spacing:.09em;-webkit-text-stroke:.3px
+}
+.settings-water {
+  position:absolute;isolation:isolate;z-index:-1;inset:0 7% 0 0;pointer-events:auto;
+  mask-image:linear-gradient(90deg,transparent 18%,#000a 47%,#000 80%,transparent 100%)
+}
+.settings-water .waterline {background-color:var(--chat-panel)}
+.app .ed-settings .settings-page:not([data-setting=root]) .settings-nav {
+  display:grid;grid-template-columns:44px minmax(0,1fr) 44px;grid-template-rows:44px;align-content:center
+}
+.app .ed-settings .settings-page:not([data-setting=root]) .settings-nav h2 {
+  padding:0;grid-column:2;grid-row:1;text-align:center;font-size:17px
+}
+.app .ed-settings .settings-page .settings-nav .icon-btn.settings-back {grid-column:1;grid-row:1;justify-self:center}
+.app .ed-settings .settings-page .settings-nav .icon-btn.settings-close {grid-column:3;grid-row:1;justify-self:center}
+.app .ed-settings .settings-page .settings-nav .icon-btn {
+  position:relative;display:grid;place-items:center;width:44px;height:44px;flex:none;padding:0;
+  border:0;border-radius:50%;background:none;cursor:pointer;color:var(--chat-ink)
+}
+.app .ed-settings .settings-page .settings-nav .icon-btn::before {
+  content:"";position:absolute;z-index:-1;inset:5px;border-radius:50%;transition:background .16s,transform .16s var(--pref-ease)
+}
+.app .ed-settings .settings-page .settings-nav .settings-close::before {background:var(--pref-card);box-shadow:var(--chat-subtle)}
+.app .ed-settings .settings-page .settings-nav .icon-btn:active::before {background:var(--chat-pressed);transform:scale(.94)}
+.app .ed-settings .settings-page .settings-nav svg {width:21px;height:21px;stroke-width:1.7}
+.app .ed-settings .settings-page .settings-nav .settings-close svg {width:18px;height:18px}
+.app .ed-settings .settings-page .settings-body:not(.is-playground) {
+  flex:1;min-height:0;min-width:0;width:100%;max-width:none;box-sizing:border-box;
+  display:block;padding:0;margin:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  scrollbar-gutter:auto;scrollbar-width:thin;scrollbar-color:var(--pref-rule) transparent;
+  background:none;color:var(--chat-ink);scroll-padding-block:12px
+}
+.ed-settings .settings-content {
+  display:flow-root;min-width:0;box-sizing:border-box;
+  padding:3px var(--pref-pad) calc(24px + var(--chat-safe))
+}
+.ed-settings .settings-body.is-playground .settings-content {display:contents}
+.ed-settings .settings-body button {touch-action:manipulation}
+.app .ed-settings :is(button,input,textarea,summary,select):focus-visible {outline-offset:2px;outline:2px solid var(--pref-river)}
+.ed-settings :is(button:disabled,[aria-disabled=true]) {opacity:.5;cursor:default}
+.ed-settings :is(.ed-setting,.pref-choice,.ed-skin,.sd-row,.pref-primary,.pref-steps button,.ed-api-main,.pref-fold summary) {
+  transition:color .17s,background-color .17s,opacity .17s,transform .21s var(--pref-ease)
+}
+.ed-settings .settings-body :is(.ed-setting,.pref-primary,.ed-skin,.pref-choice,.ed-api-main,button.sd-row):not(:disabled):active {
+  background-color:var(--chat-pressed);transform:scale(.986);transition-duration:60ms
+}
+.ed-settings .pref-card {
+  display:block;min-width:0;margin:0;padding:0;border:0;border-radius:20px;
+  background:var(--pref-card);box-shadow:0 0 0 1px var(--chat-rim),var(--chat-subtle);
+  color:var(--chat-ink)
+}
+.ed-settings .pref-card+.pref-card,.ed-settings .ed-find+.pref-card {margin-top:var(--pref-gap)}
+.ed-settings .pref-card.pref-inset {padding:var(--row-pad)}
+.ed-settings .pref-inset h3,.ed-settings .pref-inset p {margin:0;overflow-wrap:anywhere}
+.ed-settings .pref-inset h3 {font:560 16px/1.5 var(--sans);color:var(--chat-ink);margin:0 0 12px}
+.ed-settings .pref-inset p {font:14px/1.74 var(--sans);color:var(--pref-dim)}
+.ed-settings .pref-inset :is(.pref-steps,p)+p {margin-top:11px}
+.ed-settings .pref-about h3 {display:flex;align-items:baseline;justify-content:space-between;gap:10px;font:560 24px/1.4 var(--pref-heading);letter-spacing:.08em}
+.ed-settings .pref-about small {font:13px/1.6 var(--sans);letter-spacing:0;color:var(--pref-dim)}
+.ed-settings .memory-heading {position:relative;padding-right:27%}
+.ed-settings .memory-heading h3 {margin-bottom:5px}
+.ed-settings .pref-inset .pref-primary {margin-bottom:0}
+.ed-settings .ed-directory {min-width:0}
+.ed-settings .ed-setting,.ed-settings .pref-choice,.ed-settings .ed-api-profile .ed-api-main {
+  box-sizing:border-box;position:relative;align-items:center;min-width:0;min-height:57px;
+  padding:9px var(--row-pad);width:100%;margin:0;gap:13px;border:0;border-radius:13px;
+  background:none;cursor:pointer;color:var(--chat-ink);font:450 16px/1.5 var(--sans);text-align:left
+}
+.ed-settings .ed-setting {display:grid;grid-template-columns:21px max-content minmax(0,1fr) auto}
+.ed-settings .pref-card>:is(button,.ed-api-profile):first-child {border-start-start-radius:inherit;border-start-end-radius:inherit}
+.ed-settings .pref-card>:is(button,.ed-api-profile):last-child {border-end-start-radius:inherit;border-end-end-radius:inherit}
+.ed-settings .pref-card>:is(.ed-setting,.pref-choice,.ed-api-profile):not(:last-child)::after {
+  position:absolute;content:"";pointer-events:none;bottom:0;height:1px;left:var(--row-pad);right:var(--row-pad);background:var(--chat-rim)
+}
+.ed-settings .pref-card>.ed-setting:not(:last-child)::after {left:calc(var(--row-pad) + 34px)}
+.ed-setting svg {width:20px;height:20px;stroke-width:1.65;justify-self:center}
+.ed-setting svg:last-child,.ed-api-main>svg {width:16px;height:16px;color:var(--chat-faint);opacity:.76;justify-self:end}
+.ed-setting b {font-weight:500}
+.ed-setting span {color:var(--pref-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font:400 14px/1.5 var(--sans)}
+.ed-setting .needs-setup,.ed-setting.add-provider {color:var(--chat-leaf)}
+.ed-setting[role=switch] i {position:relative;width:46px;height:27px;background:var(--chat-frame);border:1px solid var(--pref-rule);border-radius:20px;transition:background .18s}
+.ed-setting i:after {content:'';position:absolute;top:2px;left:2px;width:21px;height:21px;border-radius:12px;background:#fff;box-shadow:0 1px 4px #0002;transition:transform .26s var(--pref-ease),width .15s}
+.ed-setting[aria-checked=true] i {background:var(--chat-send)}
+.ed-setting[aria-checked=true] i:after {transform:translateX(19px);background:var(--chat-on-send)}
+.ed-setting:active i:after {width:25px}
+.ed-setting:active[aria-checked=true] i:after {transform:translateX(15px)}
+.ed-settings .pref-choice {display:flex}
+.ed-settings .pref-choice span {flex:1;min-width:0;overflow-wrap:anywhere}
+.ed-settings .pref-choice svg {width:20px;height:20px;stroke-width:2.1;flex:none}
+.ed-settings .pref-choice small {color:var(--pref-dim);font-size:13px}
+.ed-settings .pref-choice[aria-pressed=true] {color:var(--chat-leaf);font-weight:570}
+.ed-settings .model-branch h3 {font:500 13px/1.5 var(--sans);color:var(--pref-dim);padding:16px var(--row-pad) 0;overflow-wrap:anywhere;margin:0}
+.ed-settings .ed-find {
+  display:flex;align-items:center;gap:9px;padding:0 13px;min-height:46px;width:100%;
+  background:var(--pref-card);color:var(--pref-dim);border-radius:15px;box-sizing:border-box
+}
+.ed-find:focus-within {outline:1px solid var(--pref-dim)}
+.ed-find svg {width:18px;height:18px;flex:none}
+.app .ed-settings .settings-body .ed-find input {min-width:0;flex:1;background:transparent;color:var(--chat-ink);border:0;outline:0;margin:0;padding:8px 0;font:16px/1.4 var(--sans);appearance:none}
+.ed-find input::-webkit-search-cancel-button {display:none}
+.ed-find button {display:grid;place-items:center;width:44px;height:44px;color:var(--chat-ink);border:0;background:none;cursor:pointer;margin-right:-10px}
+.app .ed-settings .settings-page .sd-group-title {color:var(--pref-dim);font:500 13px/1.6 var(--sans);letter-spacing:.05em;margin:16px 0 6px}
+.ed-settings .pref-statement p,.app .ed-settings .settings-page .sd-note-line {
+  color:var(--pref-dim);font:14px/1.72 var(--sans);margin:12px 4px 14px;letter-spacing:0;padding:0;overflow-wrap:anywhere
+}
+.app .ed-settings .settings-page .sd-note-line:first-child {margin-top:0}
+.app .ed-settings .settings-page .sd-note-line:last-child {margin-bottom:0}
+.ed-settings .pref-statement {position:relative;padding:var(--row-pad);background:var(--pref-card);border-radius:20px;box-shadow:var(--chat-subtle)}
+.pref-statement>svg {color:var(--pref-river);width:25px;height:25px;stroke-width:1.6}
+.pref-statement h3 {margin:10px 0 7px;color:var(--chat-ink);font:560 17px/1.5 var(--sans);overflow-wrap:anywhere}
+.ed-settings .pref-statement p {margin:0}
+.app .ed-settings .ed-clear {display:block;color:var(--red);text-align:left;padding:4px 0;background:none;font:14px var(--sans);border:0;min-height:44px;cursor:pointer}
+.app .ed-settings .settings-page :is(.sd-group,.saves-embedded) {margin:0 0 var(--pref-gap);padding:0 var(--row-pad);background:var(--pref-card);box-shadow:var(--chat-subtle);border:0;border-radius:19px}
+.app .ed-settings .settings-page .sd-row {min-height:54px;padding:10px 0;gap:10px;min-width:0;width:100%;
+  background:transparent;color:var(--chat-ink);border-bottom:1px solid var(--chat-rim);border-radius:0}
+.app .ed-settings .settings-page .sd-row:last-child {border-bottom:none}
+.app .ed-settings .settings-page .sd-row .sd-name {font-size:15px;min-width:0}
+.app .ed-settings .settings-page .sd-value {font-size:14px;text-overflow:ellipsis;min-width:0;overflow:hidden}
+.app .ed-settings .settings-page button.sd-row[aria-pressed=true] {color:var(--pref-river)}
+.app .ed-settings .settings-page button.sd-row[aria-pressed=true] .sd-arrow {margin-left:auto;width:19px;height:19px;color:inherit}
+.ed-settings .pref-primary {display:flex;align-items:center;gap:8px;min-height:46px;background:var(--chat-send);color:var(--chat-on-send);
+  border:0;border-radius:24px;font:500 15px/1.45 var(--sans);margin:14px 0;padding:10px 20px;cursor:pointer;justify-content:center}
+.pref-primary svg {width:18px;height:18px}
+.pref-note {display:flex;flex-direction:column;gap:9px;font:500 15px/1.5 var(--sans);color:var(--chat-ink);margin-top:14px}
+.pref-note small {font-weight:400;color:var(--pref-dim)}
+.app .ed-settings .pref-note .sd-textarea {width:100%;padding:12px 14px;border-radius:15px;border:1px solid var(--pref-rule);background:var(--pref-tint);color:var(--chat-ink);font:16px/1.65 var(--sans);resize:vertical;min-height:100px}
+.ed-settings .pref-steps {display:flex;padding:3px;gap:2px;background:var(--pref-tint);border-radius:15px}
+.pref-steps button {flex:1;min-width:0;border:0;min-height:44px;border-radius:12px;font:500 14px/1.5 var(--sans);
+  font-variant-numeric:tabular-nums;color:var(--chat-ink);background:none;cursor:pointer;padding:0}
+.pref-steps button[aria-pressed=true] {background:var(--chat-lift);color:var(--chat-leaf);font-weight:600;box-shadow:0 1px 5px #09182618}
+.ed-settings .pref-fold {color:var(--chat-ink);margin:0;border-bottom:1px solid var(--pref-rule)}
+.ed-settings .pref-card .pref-fold {border:0;padding-inline:var(--row-pad)}
+.ed-settings :is(.pref-fold,.ed-save-reset){scroll-margin-block:8px}
+.ed-settings .pref-card .pref-fold[open] {padding-bottom:16px}
+.pref-fold summary {list-style:none;display:flex;align-items:center;gap:13px;min-height:57px;font:500 16px/1.5 var(--sans);cursor:pointer}
+.pref-fold summary::-webkit-details-marker {display:none}
+.pref-fold summary small {font:14px var(--sans);margin-left:auto;color:var(--pref-dim)}
+.pref-fold summary svg {width:20px;height:20px;stroke-width:1.65}
+.pref-fold summary svg:last-child {margin-left:auto;width:16px;color:var(--chat-faint);transition:transform .23s var(--pref-ease)}
+.pref-fold summary small+svg:last-child {margin-left:0}
+.pref-fold[open] summary svg:last-child {transform:rotate(180deg)}
+.app .ed-settings .settings-body .sd-switch.world-switch {flex:none;position:relative}
+.app .ed-settings .settings-body .sd-switch.world-switch:before {content:"";position:absolute;inset:-10px -2px}
+.app .ed-settings .settings-body .world-rule .sd-row-edit {display:grid;place-items:center;width:44px;height:44px;flex:none;padding:0;border:0;background:none;cursor:pointer}
+.world-rule .sd-row-edit svg {width:17px;height:17px;color:var(--pref-dim)}
+
+/* Theme choices are miniature chat surfaces; no second menu for type. */
+.ed-settings .skin-picker {padding:var(--row-pad)}
+.ed-settings .ed-skins {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,3.7vw,19px)}
+.ed-settings button.ed-skin {display:grid;gap:10px;position:relative;text-align:center;padding:0;
+  width:100%;background:none;color:var(--chat-ink);border:0;border-radius:12px;cursor:pointer}
+.ed-skin b {font:480 14px/1.5 var(--sans)}
+.ed-skin>svg {position:absolute;right:6px;bottom:37px;box-sizing:border-box;width:18px;height:18px;border-radius:50%;
+  color:var(--chat-on-send);background:var(--chat-send);padding:3px;stroke-width:2.4}
+.ed-skin-sample {
+  display:flex;flex-direction:column;justify-content:center;gap:6px;width:100%;height:clamp(64px,10dvh,92px);
+  border-radius:12px;background:#fdfdfb;box-shadow:inset 0 0 0 1px #18271f1a;
+  padding:0 14%;box-sizing:border-box
+}
+.ed-skin-sample i {display:block;width:80%;height:4px;border-radius:5px;background:#35463f88}
+.ed-skin-sample i:first-child {width:55%;height:12px;align-self:end;background:#dfebe6;margin-bottom:5px}
+.ed-skin-sample i:last-child {width:48%}
+.ed-skin[data-tone=night] .ed-skin-sample {background:#222827}
+.ed-skin[data-tone=night] i {background:#ebefeda1}
+.ed-skin[data-tone=night] i:first-child {background:#486258}
+.ed-skin[data-tone=mist] .ed-skin-sample {background:linear-gradient(143deg,var(--mist-2,#889e98),var(--mist-glow,#e5ede9))}
+.ed-skin[data-tone=mist] i:first-child {background:#ffffffa6}
+.ed-skin[aria-pressed=true] .ed-skin-sample {outline:2px solid var(--chat-leaf);outline-offset:2px}
+.ed-skin[aria-pressed=true] b {font-weight:600;color:var(--chat-leaf)}
+.skin-tones {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin:13px -9px -5px;padding-top:9px;border-top:1px solid var(--chat-rim)}
+.skin-tone {
+  position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:7px;min-height:71px;
+  padding:0;border:0;cursor:pointer;background:none;color:var(--chat-quiet);font:12px/1.5 var(--sans)
+}
+.skin-tone i {
+  display:grid;place-items:center;position:relative;width:32px;height:32px;border-radius:50%;
+  background:radial-gradient(70% 60% at 70% 84%,var(--c),transparent 85%),linear-gradient(150deg,var(--a),var(--b));
+  box-shadow:inset 0 0 0 1px #0001;transition:transform .15s var(--pref-ease),box-shadow .2s
+}
+.skin-tone svg {width:17px;height:17px;color:white}
+.skin-tone:active i {transform:scale(.94)}
+.skin-tone:is([aria-pressed=true],.is-custom) {color:var(--chat-ink)}
+.skin-tone:is([aria-pressed=true],.is-custom) i {box-shadow:0 0 0 2px var(--chat-lift),0 0 0 3.5px var(--chat-ink)}
+.skin-tone input {position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:0;padding:0}
+.skin-tone:has(input:focus-visible) i {outline:2px solid var(--chat-ink);outline-offset:4px}
+@media (hover:hover) {
+  .ed-settings .settings-body :is(.ed-setting,.pref-choice,.ed-api-main,.ed-skin,button.sd-row,.pref-steps button:not([aria-pressed=true])):enabled:hover,
+  .app .ed-settings .settings-page .settings-nav .icon-btn:hover::before {background-color:var(--chat-hover)}
+  .pref-fold summary:hover {color:var(--chat-leaf)}
+}
+@media (max-width:699px) {
+  .app .ed-settings .settings-page .settings-body:not(.is-playground) {scrollbar-width:none}
+  .app .ed-settings .settings-page .settings-body:not(.is-playground)::-webkit-scrollbar {display:none}
+}
+@media (min-width:700px) {
+  .app .ed-settings.settings-view {align-items:center;padding:24px}
+  .app .ed-settings .settings-viewport {max-height:min(88dvh,880px);border-radius:26px}
+  .app .ed-settings .settings-viewport.is-wide {width:min(1080px,100%);max-height:90dvh}
+  .app .ed-settings .settings-page .settings-nav {padding-block:13px}
+  .app .ed-settings .settings-page .settings-nav::before {display:none}
+}
+@media (max-width:1023px) {
+  html[data-zz-keyboard] .app .ed-settings.settings-view {bottom:var(--vp-keyboard-height);padding-bottom:0}
+  html[data-zz-keyboard] .app .ed-settings .settings-viewport {transition:none}
+  .app .ed-settings .settings-page :is(input[type=text],input[type=search],input[type=password],textarea){font-size:16px}
+}
+@media (max-width:360px) {
+  .ed-settings .ed-setting,.pref-fold summary,.ed-settings .ed-api-profile .ed-api-main {gap:8px;font-size:15px}
+  .ed-setting span,.pref-fold summary small {font-size:13px}
+}
+@media (max-height:610px) {
+  .ed-settings .pref-card.skin-picker {padding-block:12px}
+  .ed-settings .ed-skins {gap:12px}
+  .ed-settings button.ed-skin {gap:6px}
+  .ed-settings .ed-skin-sample {height:49px;gap:4px}
+  .ed-settings .ed-skin>svg {bottom:31px;right:5px;width:16px;height:16px}
+  .ed-settings .skin-tones {margin-top:8px;padding-top:6px}
+  .ed-settings .skin-tone {min-height:57px;gap:4px}
+  .ed-settings .skin-tone i {width:28px;height:28px}
+}
+@media (max-height:690px) {
+  .app .ed-settings.settings-view {--pref-gap:11px}
+  .app .ed-settings .settings-page .settings-nav {height:62px;padding-block:13px 5px}
+  .app .ed-settings .settings-page[data-setting=root] .settings-nav {height:82px}
+  .ed-settings .ed-setting,.ed-settings .pref-choice,.pref-fold summary {min-height:51px}
+  .ed-settings .settings-content {padding-bottom:calc(16px + var(--chat-safe))}
+}
+.app .ed-settings:is(.settings-view-enter-active,.settings-view-leave-active) {transition:opacity .26s var(--pref-ease)}
+.app .ed-settings:is(.settings-view-enter-from,.settings-view-leave-to) {opacity:0;transform:none}
+.app .ed-settings:is(.settings-view-enter-active,.settings-view-leave-active) .settings-viewport {transition:transform .26s var(--pref-ease)}
+.app .ed-settings:is(.settings-view-enter-from,.settings-view-leave-to) .settings-viewport {transform:translateY(48px)}
+@media (min-width:700px) {
+  .app .ed-settings:is(.settings-view-enter-from,.settings-view-leave-to) .settings-viewport {transform:scale(.975) translateY(7px)}
+}
+/* 同一个目录在宽屏常驻。子页共享右栏的网格位置，切换时不挪动目录。 */
+.app .ed-settings.settings-view.is-split {
+  padding:8px 8px 8px 0;box-sizing:border-box;background:var(--pref-surface);
+  -webkit-backdrop-filter:none;backdrop-filter:none
+}
+.app .ed-settings.is-split .settings-viewport {
+  width:100%;height:100%;max-height:none;border-radius:0;box-shadow:none;background:none;
+  transition:none;transform:none
+}
+.app .ed-settings.is-split .settings-track {
+  display:grid;grid-template-columns:256px minmax(0,1fr);grid-template-rows:minmax(0,1fr)
+}
+.app .ed-settings.is-split .settings-page {grid-area:1/2;border-radius:16px;background:var(--chat-paper)}
+.app .ed-settings.is-split .settings-page[inert] {display:none}
+.app .ed-settings.is-split .settings-page[data-setting=root] {grid-area:1/1;border-radius:0;background:none;--pref-pad:12px}
+.app .ed-settings.is-split .settings-page[data-setting=root] .settings-nav {height:94px;padding-inline:12px}
+.app .ed-settings.is-split .ed-directory .pref-card {background:none;box-shadow:none;border-radius:0}
+.app .ed-settings.is-split .ed-directory .pref-card+.pref-card {
+  margin-top:12px;padding-top:12px;border-top:1px solid var(--chat-frame)
+}
+.app .ed-settings.is-split .ed-directory .ed-setting {
+  grid-template-columns:20px minmax(0,1fr) auto;gap:10px;min-height:44px;
+  border-radius:12px;padding:8px 12px;font-size:14px
+}
+.app .ed-settings.is-split .ed-directory .ed-setting::after,
+.app .ed-settings.is-split .ed-directory .ed-setting>:is(span,svg:last-child) {display:none}
+.app .ed-settings.is-split .ed-directory .ed-setting[aria-current] {
+  background:var(--chat-select);color:var(--chat-leaf)
+}
+.app .ed-settings.is-split .ed-directory .ed-setting[aria-current] b {font-weight:600}
+.app .ed-settings.is-split .settings-page:not([data-setting=root]) .settings-nav {
+  height:76px;display:flex;padding-inline:24px;gap:4px
+}
+.app .ed-settings.is-split .settings-page:not([data-setting=root]) .settings-nav h2 {
+  text-align:left;padding-left:8px;font:600 20px/1.4 var(--sans)
+}
+.app .ed-settings.is-split .settings-page:not([data-setting=root]) .settings-content {
+  width:min(100%,calc(var(--w-settings) + 80px));margin-inline:auto;padding:14px 40px 40px
+}
+.app .ed-settings.is-split .ed-settings-foot {
+  padding-inline:max(40px,calc((100% - var(--w-settings)) / 2))
+}
+.app .ed-settings.is-split .ed-skin-sample {height:110px}
+.app .ed-settings.is-split .reading-sample {text-align:center}
+/* 确认层 Teleport 到 body，保留正在编辑的表单轮廓。 */
+.overlay.settings-confirm {
+  background:color-mix(in srgb,var(--ink) 24%,transparent);
+  -webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)
+}
+:root[data-theme=night] .overlay.settings-confirm {background:color-mix(in srgb,var(--chrome) 60%,transparent)}
+.settings-confirm .confirm-dialog {
+  max-width:calc(100% - 32px);box-sizing:border-box;padding:22px;border:0;
+  border-radius:var(--r-2xl);background:var(--surface);box-shadow:var(--shadow-lg)
+}
+.settings-confirm .confirm-title {font:600 17px/1.5 var(--sans);color:var(--ink);letter-spacing:0}
+.settings-confirm .confirm-body {font:14px/1.6 var(--sans);color:var(--muted);margin:6px 0 20px}
+.settings-confirm .confirm-btn {font:500 15px/1.4 var(--sans);border-radius:var(--r-full);color:var(--ink);border-color:var(--line-strong)}
+.settings-confirm .confirm-btn.confirm-danger {color:var(--danger);background:color-mix(in srgb,var(--danger) 7%,transparent);border-color:transparent}
+.settings-confirm .confirm-btn:hover {background:var(--fill-hover)}
+.settings-confirm .confirm-btn.confirm-danger:hover {background:color-mix(in srgb,var(--danger) 13%,transparent)}
+@media (prefers-reduced-motion:reduce) {
+  .app .ed-settings.settings-view,.app .ed-settings.settings-view *,.app .ed-settings.settings-view *::before,.app .ed-settings.settings-view *::after {
+    transition:none!important;animation:none!important
+  }
+}
+.app .ed-settings .ed-saves {display:block;width:100%;background:none;min-height:0;overflow:visible;color:var(--ink);padding:0;margin:0;font-family:var(--sans)}
+.ed-saves .slot-list {padding:5px;background:var(--pref-card);border-radius:20px;box-shadow:var(--chat-subtle)}
+.ed-saves .saves-hint {color:var(--pref-dim);font-size:13px;line-height:1.7;margin:0 0 10px}
+.ed-saves .save-manage {padding:0 11px 6px}
+.ed-saves .save-manage .save-ops {display:grid;grid-template-columns:minmax(0,.75fr) 1fr 1.2fr;gap:5px}
+.ed-saves .save-ops button {
+  padding:0 2px;min-width:0;min-height:44px;cursor:pointer;white-space:nowrap;border-radius:12px;
+  border:1px solid var(--chat-frame);font:480 clamp(13px,3.6vw,14px)/1.5 var(--sans);background:var(--pref-card);color:var(--chat-ink)
+}
+.ed-saves .save-ops button:enabled:active {background:var(--chat-pressed)}
+@media(hover:hover){.ed-saves .save-ops button:enabled:hover {color:var(--chat-leaf);background:var(--chat-select)}}
+.ed-saves .saves-actions {margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ed-saves .saves-actions button.action-btn {display:flex;align-items:center;justify-content:center;gap:6px;background:none;border:1px solid var(--line);border-radius:16px;font:15px var(--sans);color:var(--ink);cursor:pointer;min-height:50px;padding:0}
+.ed-saves .saves-actions button.action-btn:first-child {color:var(--chat-on-send);background:var(--chat-send)}
+.ed-saves .saves-actions svg {width:18px;height:18px;stroke-width:1.7}
+.ed-saves .saves-actions .saves-hint {grid-column:1/-1}
+.ed-saves .ed-save-reset {margin:2px 0 0;min-width:0}
+.ed-saves .save-manage .ed-save-reset summary {
+  position:static;justify-content:center;min-height:44px;cursor:pointer;list-style:none;
+  color:var(--pref-dim);font:14px/1.5 var(--sans)
+}
+.ed-saves .ed-save-reset summary::-webkit-details-marker {display:none}
+.ed-saves .ed-save-reset[open] summary::after {transform:rotate(225deg)}
+.app .ed-saves .ed-save-reset .ed-clear {width:100%;padding-inline:8px;text-align:center;overflow-wrap:anywhere}
+.app .ed-settings .settings-page .settings-body .sd-group-title{padding-inline:0}
+
+/* The footer is a sibling of the scroller. Neither the keyboard nor a
+   translucent theme can place an action on top of an editable field. */
+.app .ed-settings .ed-settings-foot {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;
+  min-width:0;box-sizing:border-box;padding:11px var(--pref-pad) calc(11px + var(--safe-bottom,0px));
+  background:var(--pref-card);border-top:1px solid var(--pref-rule);
+}
+.app .ed-settings .ed-settings-foot>span {
+  color:var(--pref-dim);font:13px/1.55 var(--sans);
+  min-width:0;max-height:clamp(52px,12dvh,82px);overflow:auto;overflow-wrap:anywhere;
+}
+.app .ed-settings .ed-settings-foot .bad {color:var(--red)}
+.app .ed-settings .ed-settings-foot .ok {color:var(--ink)}
+.app .ed-settings .ed-settings-foot button {
+  flex:none;display:inline-flex;justify-content:center;align-items:center;min-height:44px;gap:7px;cursor:pointer;
+  padding:7px 18px;border:none;border-radius:999px;background:var(--chat-send);color:var(--chat-on-send);font:500 15px/1.5 var(--sans);
+}
+.ed-settings .ed-settings-foot button:disabled,.ed-settings .ed-remove-provider:disabled {opacity:.5;cursor:default}
+.ed-settings .ed-api-profile {position:relative;display:flex;align-items:center;gap:8px;min-width:0}
+.ed-api-main {display:grid;flex:1;min-width:0;gap:3px;background:none;padding:7px 0;text-align:left;cursor:pointer;border:0}
+.ed-settings .ed-api-profile .ed-api-main {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:9px}
+.ed-api-main b,.ed-api-main small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--chat-ink);font:500 16px/1.5 var(--sans)}
+.ed-api-main small {font:13px/1.5 var(--sans);color:var(--pref-dim)}
+.ed-api-profile .ed-api-main span {min-width:0;display:grid;gap:2px;padding-block:3px}
+.ed-api-profile .ed-api-main>small {max-width:clamp(5em,33vw,13em)}
+.app .ed-settings .ed-api-profile .sd-radio {width:44px;height:44px;display:grid;place-items:center;flex:none}
+.app .ed-settings .settings-body .sd-group.ed-api-fields {padding-block:6px}
+.app .ed-settings .settings-page:is([data-setting=api-detail],[data-setting=model-detail]) .pref-fold .sd-group {margin-top:6px}
+.app .ed-settings .settings-page:is([data-setting=api-detail],[data-setting=model-detail]) .pref-fold:last-of-type {border-bottom:0}
+.app .ed-settings .settings-page:is([data-setting=api-detail],[data-setting=model-detail]) .settings-content {padding-bottom:18px}
+.app .ed-settings .settings-page .sd-group .sd-group-title:first-child {padding-top:14px}
+.app .ed-settings .settings-body>.settings-content>.ed-setting[role=switch] {margin-top:14px;background:var(--pref-card)}
+.app .ed-settings .ed-api-fields .sd-field {display:flex;flex-direction:column;padding:10px 0;gap:5px;border:0}
+.app .ed-settings .ed-api-fields .sd-field>span {font:500 14px/1.5 var(--sans);color:var(--ink)}
+.app .ed-settings .ed-api-fields .sd-field small {font:13px/1.62 var(--sans);color:var(--pref-dim);overflow-wrap:anywhere}
+.app .ed-settings .ed-api-fields .sd-field input {
+  box-sizing:border-box;width:100%;min-height:44px;min-width:0;background:var(--pref-tint);
+  font:16px/1.55 var(--sans);padding:9px 12px;color:var(--ink);
+  border:1px solid transparent;border-radius:12px;outline:none;scroll-margin-block:18px;
+}
+.app .ed-settings .ed-api-fields .sd-field input:focus {border-color:var(--pref-dim)}
+.app .ed-settings .ed-api-fields .sd-field input::placeholder {color:var(--pref-dim)}
+.app .ed-settings .ed-remove-provider {
+  min-height:44px;padding:8px 0;font:14px var(--sans);color:var(--red);border:none;background:none;cursor:pointer;
+}
+.ed-settings .settings-body :is(.sd-status,.sd-note-line,.sd-field small) {overflow-wrap:anywhere}
+@media (max-width:355px) {
+  .app .ed-settings .ed-settings-foot button {padding-inline:14px;font-size:14px}
+  .app .ed-settings .ed-settings-foot {gap:8px}
+}

@@ -1,9 +1,4 @@
-<script setup lang="ts">
-// 自由流式交互组件渲染舞台（v8 · 外框克制 × 舞台解放 × window.ZZ 现实引擎）
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { GameState, WidgetBlock } from '../types';
-import { initWidgetWasm, prepareWidgetHtml } from './widgetWasm';
-
+<script lang="ts">
 // 模块级缓存本地 Three.js 源码，父页面同源拉取一次，跨 postMessage 注入 iframe 彻底规避 srcdoc origin=null 的 CORS 限制
 let localThreeCodePromise: Promise<string | null> | null = null;
 function fetchLocalThreeCode(): Promise<string | null> {
@@ -16,15 +11,130 @@ function fetchLocalThreeCode(): Promise<string | null> {
   return localThreeCodePromise;
 }
 
-const props = defineProps<{ block: WidgetBlock; state?: GameState }>();
-const emit = defineEmits<{ (e: 'send', text: string): void; (e: 'error', message: string): void }>();
+</script>
+<script setup lang="ts">
+// 自由流式交互组件渲染舞台（v8 · 外框克制 × 舞台解放 × window.ZZ 现实引擎）
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import WidgetReceipt from './WidgetReceipt.vue'
+import { ChevronUp, Expand, Minimize2, Shapes } from '../ui/icons'
+import { isolateModalSiblings } from '../ui/modalLifecycle'
+import { claimReveal } from '../viewport/surfaceBridge'
+import type { GameState, WidgetBlock } from '../types';
+import { documentHeading, inspectDocument } from '../core/objectRecords';
+import { initWidgetWasm, prepareWidgetHtml } from './widgetWasm';
+import widgetTabs from './widgetTabs.js?raw';
+import widgetFeedback from './widgetFeedback.js?raw';
+import widgetPlay from './widgetPlay.js?raw';
+import widgetFields from './widgetFields.js?raw';
+import widgetSurface from './widgetSurface.js?raw';
+import widgetSurfaceStyles from './widgetSurface.css?raw';
+
+const props = defineProps<{ block: WidgetBlock; state?: GameState; historical?: boolean; reveal?:boolean; canSubmit?: boolean }>();
+const emit = defineEmits<{ (e:'collapse'):void; (e:'quote', text:string):void; (e: 'send', text: string): void; (e: 'error', message: string): void }>();
 
 const expanded = ref(false);
+const stage = ref<HTMLElement | null>(null);
+const pendingAction = ref('');
+const confirmation = ref<HTMLElement | null>(null);
+const widgetError = ref(false);
+let sizeObserver: ResizeObserver | undefined;
+function measureFrame() {
+  const frame = iframeEl.value;
+  if (frame?.clientWidth && iframeReady.value) {
+    frame.contentWindow?.postMessage({ type: 'zz-widget-size', id: channelId, width:frame.clientWidth, height:frame.clientHeight, stageHeight:frame.parentElement?.clientHeight }, '*');
+  }
+}
+function confirmAction() {
+  const text = pendingAction.value;
+  if (!text || !props.canSubmit || props.historical || submittedText.value || isStreaming.value) return;
+  // Only a committed reply archives a widget. On failure it stays available.
+  pendingAction.value = '';
+  expanded.value = false;
+  emit('send', text);
+}
+
+// Leave the control and the proposed text visible together. Scroll only on
+// the initiating gesture, through the same revocable lease as a disclosure.
+function revealConfirmation(frame:HTMLIFrameElement, bottom:number) {
+  if (expanded.value || !Number.isFinite(bottom) || bottom <= 0 || bottom > frame.clientHeight + 1) return;
+  const feed = frame.closest<HTMLElement>('.feed');
+  const move = claimReveal(frame);
+  if (!feed || !move) return;
+  const action = pendingAction.value;
+  void nextTick(() => {
+    const bar = confirmation.value;
+    if (!bar || action !== pendingAction.value || expanded.value || frame !== iframeEl.value) return;
+    const clip = feed.getBoundingClientRect();
+    const buttonBottom = frame.getBoundingClientRect().top + bottom;
+    if (buttonBottom < clip.top || buttonBottom > clip.bottom + 44) return;
+    const overlap = buttonBottom - bar.getBoundingClientRect().top + 12;
+    if (overlap > 0) move(Math.ceil(overlap));
+  });
+}
+
+// Native focus scrolls to the edge of the feed without accounting for
+// the sticky title. Reveal just the caption + field, not the whole card.
+function revealField(frame:HTMLIFrameElement, top:number, bottom:number) {
+  if (expanded.value || document.activeElement!==frame || !Number.isFinite(top) ||
+      !Number.isFinite(bottom) || top<0 || bottom<=top || bottom>frame.clientHeight+1) return;
+  const feed = frame.closest('.feed');
+  const bar = frame.closest('.zz-widget')?.querySelector('.zz-widget-float');
+  if (!feed || !bar) return;
+  const clip = feed.getBoundingClientRect();
+  const y = frame.getBoundingClientRect().top;
+  const inset = clip.top + (getComputedStyle(bar).position==='sticky' ? bar.getBoundingClientRect().height : 0) + 6;
+  if (y+bottom<clip.top || y+top>clip.bottom || bottom-top>clip.bottom-inset-12) return;
+  const delta = Math.min(0, y+top-inset) || Math.max(0, y+bottom+12-clip.bottom);
+  if (Math.abs(delta)>1) claimReveal(frame)?.(Math.round(delta));
+}
+
 const collapsed = ref(false);
 const iframeEl = ref<HTMLIFrameElement | null>(null);
 const frameHeight = ref(96);
+const fullFrameHeight = ref(96);
+const inlineHeight = ref(0);
+const hasStage = ref(false);
+const surface = ref<''|'light'|'dark'|'framed'>('');
+const expandLabel = computed(() => hasStage.value
+  ? (expanded.value ? '退出全屏' : '全屏')
+  : (expanded.value ? '收起浮层' : '展开查看'));
+const toggleButton=ref<HTMLButtonElement|null>(null);
+let expandedHistory=false;
+function exitViaBack(){
+  if (expanded.value && history.state?.zzSpecimen!==channelId) {
+    expandedHistory=false;
+    expanded.value=false;
+  }
+}
+function popSpecimen(){
+  window.removeEventListener('popstate',exitViaBack);
+  if (expandedHistory && history.state?.zzSpecimen===channelId) history.back();
+  expandedHistory=false;
+}
+watch(expanded, (active,_,onCleanup)=>{
+  if (active) {
+    inlineHeight.value=stage.value?.getBoundingClientRect().height??0;
+    fullFrameHeight.value=frameHeight.value;
+    if (stage.value) onCleanup(isolateModalSiblings(stage.value));
+    try {
+      history.pushState({zzSpecimen:channelId},'');
+      expandedHistory=true;
+      window.addEventListener('popstate',exitViaBack);
+    } catch { /* History can be unavailable in an embedded WebView. */ }
+  } else popSpecimen();
+},{flush:'sync'});
 const iframeReady = ref(false);
-const submittedText = ref<string | null>(null);
+const archiveLabel = props.state?.chat ? '已归档' : '历史场景 · 仅回看';
+const submittedText = ref<string | null>(props.historical ? archiveLabel : null);
+if (props.historical && !props.reveal) collapsed.value = true;
+watch(() => props.historical, past => {
+  if (!past || submittedText.value) return;
+  pendingAction.value = '';
+  expanded.value = false;
+  submittedText.value = archiveLabel;
+  collapsed.value = !props.reveal;
+  iframeEl.value?.contentWindow?.postMessage({type:'zz-widget-lock',id:channelId},'*');
+});
 const channelId = `zzw-${props.block.id}`;
 
 let lastHash = -1;
@@ -37,9 +147,75 @@ let visObserver: IntersectionObserver | null = null;
 const isStreaming = computed(() => !!props.block.streaming);
 const isHidden = computed(() => !!submittedText.value && collapsed.value && !expanded.value);
 
+// Only the ordinal crosses the sandbox. Derive the citation from the host's
+// saved, static document, never from a script, iframe text or current state.
+const openPages = ref<number[]>([]);
+const showOriginal = ref(false);
+const focused = computed(()=>isStreaming.value ? undefined : inspectDocument(props.block.code,props.block.title));
+const hasOriginal = computed(()=>!!focused.value && focused.value.code!==props.block.code);
+const fitted = computed(()=>!!surface.value && !!props.state?.chat && !expanded.value && !hasStage.value &&
+  !isStreaming.value && !hasOriginal.value && !props.historical && !submittedText.value && !widgetError.value &&
+  !pendingAction.value && !selectedLine.value);
+const shownTitle = computed(()=>focused.value?.title || props.block.title);
+// The original can contain pages (such as the cover sheet) absent in the
+// reading edition. Never silently cite a different, previously opened page.
+const originalLines = computed(()=>hasOriginal.value ? inspectDocument(props.block.code,props.block.title,true).lines : []);
+const selectedLine = computed(() => {
+  if (isStreaming.value || !openPages.value.length) return;
+  const lines = showOriginal.value ? originalLines.value : focused.value?.lines ?? [];
+  for (const ordinal of openPages.value) {
+    const line = lines.find(item => item.ordinal === ordinal);
+    if (line) return line;
+  }
+});
+watch([isHidden, () => props.block.code], () => { showOriginal.value = false; if (openPages.value.length) openPages.value = []; });
+// A press may reveal one row when the iframe supplies its actual height.
+// No timers chase the frame and no insert can seize a later scrolling gesture.
+let pendingReveal: (() => void) | undefined
+function revealPage(ordinal:number, top:number, bottom:number) {
+  pendingReveal = undefined
+  if (!Number.isFinite(top) || !Number.isFinite(bottom) || top < 0 || bottom <= top || bottom > 1600) return
+  const frame = iframeEl.value
+  // Showing a row is a layout action, not permission to read it as evidence.
+  // A styled or scripted <details> can be opened but is never indexed for quotes.
+  if (!frame || !openPages.value.includes(ordinal)) return
+  const full = expanded.value
+  const move = !full ? claimReveal(frame) : undefined
+  const surface = full ? frame.closest<HTMLElement>('.zz-sheet-content') : frame.closest<HTMLElement>('.feed')
+  if (!surface || (!full && !move)) return
+  const start = surface.scrollTop
+  const reveal = () => {
+    if (pendingReveal !== reveal) return
+    if (frame !== iframeEl.value || full !== expanded.value || document.hidden ||
+        !openPages.value.includes(ordinal) || !surface.clientHeight || Math.abs(surface.scrollTop-start)>1) {
+      pendingReveal = undefined
+      return
+    }
+    const r = frame.getBoundingClientRect()
+    if (r.height < bottom-2) return
+    pendingReveal = undefined
+    const clip = surface.getBoundingClientRect()
+    const delta = Math.min(r.top+bottom-clip.bottom+14, r.top+top-clip.top-(full ? 8 : 50))
+    if (delta <= 1 || r.top >= clip.bottom || r.bottom <= clip.top) return
+    if (move) move(Math.ceil(delta))
+    else if (full) surface.scrollBy({top:Math.ceil(delta),behavior:'instant'})
+  }
+  pendingReveal = reveal
+  reveal()
+}
+watch([frameHeight,fullFrameHeight],() => pendingReveal?.(),{flush:'post'})
+watch([isHidden,expanded,() => props.block.code],() => { pendingReveal = undefined })
+
+function quotePage() {
+  const line = selectedLine.value;
+  if (!line) return;
+  expanded.value = false;
+  emit('quote', (line.title ? '《'+documentHeading(line.title).slice(0,40)+'》' : '') + line.text);
+}
+
 function buildStateSnapshot(): Record<string, unknown> {
   const st = props.state;
-  if (!st) return {};
+  if (!st || st.chat || props.historical) return {};
   try {
     return JSON.parse(JSON.stringify({
       genre: st.genre,
@@ -70,11 +246,13 @@ function readHostTheme(): { vars: Record<string, string>; dark: boolean } {
     const val = cs.getPropertyValue(key).trim();
     if (val) vars[key] = val;
   }
-  const attr = (root.dataset.theme || root.getAttribute('data-color-scheme') || '').toLowerCase();
-  const dark = root.classList.contains('dark')
-    || /dark|night|ink/.test(attr)
-    || (cs.colorScheme || '').includes('dark')
-    || (!attr && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  // A light app on a dark phone is still light. A mismatched iframe scheme
+  // makes Chromium paint an opaque black canvas behind our light-theme ink.
+  const scheme = cs.colorScheme.split(' ').filter(s => s==='light' || s==='dark');
+  const dark = scheme.length === 1 ? scheme[0] === 'dark'
+    : root.classList.contains('dark') || root.dataset.theme==='night' ||
+      root.dataset.skin==='night' || root.getAttribute('data-color-scheme')==='dark' ||
+      !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
   return { vars, dark };
 }
 
@@ -91,10 +269,11 @@ const shellSrcDoc = computed(() => {
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #F7F5F0; --surface: #FFFEFB; --surface-2: #F0EDE6;
   --hover: rgba(28,26,23,0.045); --pressed: rgba(28,26,23,0.08);
   --line: rgba(28,26,23,0.09); --line-strong: rgba(28,26,23,0.15);
@@ -109,6 +288,8 @@ const shellSrcDoc = computed(() => {
   --font-serif: "Songti SC","Noto Serif CJK SC","STSong",Georgia,serif;
   --font-mono: "SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
   --ease: cubic-bezier(0.22,1,0.36,1);
+  --zz-move: cubic-bezier(.4,0,.2,1);
+  --zz-settle: cubic-bezier(0,0,.2,1);
 }
 html[data-dark="1"] {
   color-scheme: dark;
@@ -122,6 +303,48 @@ html[data-dark="1"] {
   --shadow-md: 0 0 0 1px var(--line-strong), 0 10px 28px rgba(0,0,0,0.44);
 }
 *, *::before, *::after { box-sizing: border-box; }
+html,body,#zz-root { min-width:0; width:100%; max-width:100%; overflow-wrap:anywhere }
+/* Only the document can scroll vertically at the iframe height cap. Nested
+   scrollbars during measurement change the width of every grid twice. */
+html { max-width: min(100%, var(--host-width,100%))!important; scrollbar-width:none }
+#zz-root details { border-block-end:1px solid var(--line) }
+/* Base control display rules must not resurrect a hidden action. */
+#zz-root [hidden]:not([hidden="until-found" i]) {display:none}
+#zz-root details[hidden] { display:none!important }
+#zz-root summary { display:flex; align-items:center; justify-content:space-between; gap:1em; min-height:48px; padding:10px 2px; list-style:none; cursor:pointer; color:var(--ink); font-weight:550 }
+#zz-root summary::-webkit-details-marker { display:none }
+:where(#zz-root details > summary)::after {
+  content:'';flex:none;width:8px;height:8px;margin-inline:5px;opacity:.64;
+  border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;
+  transform:rotate(-45deg);transition:none
+}
+:where(#zz-root details[open] > summary)::after {transform:rotate(45deg)}
+#zz-root details>p { margin:0 0 14px; font-size:15px; line-height:1.75; color:var(--ink-2) }
+#zz-root details>p:has(+p) { margin-bottom:4px; font-variant-numeric:tabular-nums; color:var(--ink) }
+#zz-root details:last-child { border-block-end:0 }
+#zz-root button[data-zz-send] { padding:10px 16px; background:var(--ink); color:var(--surface); border-radius:22px; margin:8px 0 }
+/* An archived card can still be explored, but never offer an inert send. */
+body.zz-locked #zz-root :is([data-zz-send],[data-zz-submit],button[type="submit"],input[type="submit"],button#send,button[onclick*="zzSend"]) { display:none!important }
+#zz-root .zz-specimen{border-radius:12px;overflow:hidden}
+body.zz-expanded #zz-root .zz-specimen{min-height:clamp(220px,calc(var(--stage-height,600px) * .68),570px)}
+#zz-root .zz-views{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:5px 0 14px;align-items:center;gap:0;border-bottom:1px solid var(--line);padding-bottom:5px}
+#zz-root .zz-views button{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;min-height:44px;padding:0;font:500 13px/1.2 var(--font-ui);box-shadow:none;background:none;color:var(--ink);border:0;border-radius:12px;cursor:pointer}
+#zz-root .zz-views button:nth-child(4),#zz-root .zz-views button:nth-child(5){font-size:19px}
+#zz-root .zz-views button:is(:active,[data-on]){background:var(--surface-2)}
+@media(max-width:276px){#zz-root .zz-views{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#zz-root { overflow-x:auto; overscroll-behavior-inline:contain }
+#zz-root > :where(div,section,article,main), .zz-card, .zz-grid, .zz-row { min-width:0; max-width:100% }
+.zz-grid > *, .zz-row > *, .zz-layers > * { min-width:0; max-width:100% }
+/* One local stacking context per object. The tallest child sizes the iframe;
+   an overlay never covers a neighbouring control or another message. */
+.zz-layers { display:grid; grid-template-columns:minmax(0,1fr); isolation:isolate; position:relative }
+.zz-layers > * { grid-area:1/1 }
+.zz-layers > :where(img,svg,canvas) { width:100%; height:auto; align-self:center }
+:where(.zz-row,.zz-grid) :where(button,select,input,textarea) { max-width:100% }
+@media(max-width:480px){
+  #zz-root button:not(.zz-icon){min-height:44px;white-space:normal}
+  #zz-root > :is(div,section,main,article):not(.zz-stage){min-width:0!important;max-width:100%!important}
+}
 html, body {
   margin: 0; padding: 2px; font: 400 14px/1.55 var(--font-ui);
   background: transparent; color: var(--ink); overflow-x: clip;
@@ -129,33 +352,214 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 /* 零权重基础件：低端模型托底高质感，同时绝不劫持自定义样式 */
-:where(h1,h2,h3,h4) { margin: 0 0 8px; font-weight: 600; letter-spacing: 0.01em; line-height: 1.4; color: var(--ink); }
+:where(h1,h2,h3,h4) { margin: 0 0 8px; font-weight: 600; letter-spacing: 0.01em; line-height: 1.4; color: inherit; }
 :where(h1,h2) { font-size: 16px; }
 :where(h3,h4) { font-size: 14px; }
-:where(p) { margin: 0 0 8px; color: var(--ink-2); }
-:where(label) { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; }
+:where(p) { margin: 0 0 8px; color: inherit; }
+:where(label) { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; color: inherit; cursor: pointer; }
 :where(input[type="text"],input[type="number"],input[type="search"],textarea,select) {
-  width: 100%; min-height: 38px; padding: 8px 12px; border-radius: var(--r-sm); border: 0;
-  box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--surface); color: var(--ink);
+  width: 100%; min-height: 38px; padding: 8px 12px; border-radius: var(--r-sm); border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--ink);
   font: 400 14px/1.4 var(--font-ui); outline: none; transition: box-shadow 140ms var(--ease);
 }
 :where(input::placeholder,textarea::placeholder) { color: var(--faint); }
 :where(input[type="text"],input[type="number"],textarea,select):focus-visible { box-shadow: inset 0 0 0 1px var(--ink), 0 0 0 3px var(--focus); }
 :where(input[type="radio"],input[type="checkbox"]) { accent-color: var(--ink); width: 16px; height: 16px; margin: 0; cursor: pointer; }
-:where(input[type="range"]) { width: 100%; height: 4px; accent-color: var(--ink); cursor: pointer; }
+:where(input[type="range"]) {
+  width:100%;height:44px;margin:0;vertical-align:middle;color:inherit;
+  accent-color:var(--zz-on,currentColor);cursor:pointer
+}
+/* Let the track, not a two-character caption, give up space on narrow screens. */
+:where(label:has(> input[type="range"])) {display:flex;min-width:0}
+:where(label > input[type="range"]) {width:auto;min-width:44px;flex:1 1 0}
+:where(output) {font-variant-numeric:tabular-nums}
+[data-zz-mono] {
+  font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",var(--font-ui),monospace!important;
+  font-variant-numeric:tabular-nums
+}
+#zz-root [data-zz-mono] label {font-size:max(13px,.92rem)}
+#zz-root [data-zz-mono] input[type=number] {
+  font-family:inherit;padding-inline:3px;min-width:0;appearance:textfield
+}
+[data-zz-mono] input[type=number]::-webkit-inner-spin-button {appearance:none;margin:0}
+#zz-root [data-zz-sheet=dark] :is(input,button,select):focus-visible {
+  outline:2px solid currentColor;outline-offset:1px;box-shadow:none
+}
+[data-zz-sheet] label:has(input[type=checkbox]:focus-visible) {outline:2px solid currentColor;outline-offset:-2px}
+/* Short native checklists fold by available width. Keep the author's
+   checked fill and the entire label as the touch target. */
+#zz-root [data-zz-checks] {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,8.6rem),1fr));
+  gap:5px 9px!important
+}
+#zz-root [data-zz-checks] > label {
+  min-height:47px;padding:7px 6px!important;gap:8px!important;line-height:1.45;font-size:14px;
+  border:0!important;border-radius:10px;touch-action:manipulation;
+  word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance
+}
+#zz-root [data-zz-checks] + button:last-child:not([data-zz-send]) {box-shadow:none;min-height:44px}
+#zz-root [data-zz-checks] + button:last-child:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+#zz-root [data-zz-checks] > label:has(:focus-visible) {outline:2px solid var(--accent);outline-offset:-2px}
+@media (forced-colors:none) {
+  [data-zz-checks] input[type=checkbox] {
+    appearance:none;display:grid;place-items:center;flex:none;width:19px;height:19px;
+    border:1.5px solid color-mix(in srgb,currentColor 38%,transparent);color:inherit;
+    border-radius:6px;background:transparent;outline:none
+  }
+  [data-zz-checks] input[type=checkbox]:checked {background:var(--zz-on,#23674f);border-color:transparent}
+  [data-zz-checks] input[type=checkbox]::before {
+    content:'';width:6px;height:11px;border:solid white;border-width:0 2px 2px 0;
+    transform:translateY(-1px) rotate(45deg) scale(0)
+  }
+  [data-zz-checks] input[type=checkbox]:checked::before {transform:translateY(-1px) rotate(45deg) scale(1)}
+  [data-zz-checks] input[type=checkbox]:disabled {opacity:.5}
+  [data-zz-readout] {font-size:14px}
+  [data-zz-readout] output {font-weight:650}
+  input[type=range][data-zz-range] {
+    appearance:none;--rail-ink:var(--zz-on,currentColor);touch-action:pan-y pinch-zoom;
+    background:linear-gradient(to right,var(--rail-ink) var(--zz-fill),color-mix(in srgb,currentColor 12%,transparent) var(--zz-fill)) center/100% 4px no-repeat;
+    border:0;padding:0;cursor:pointer
+  }
+  [data-zz-range]::-webkit-slider-thumb {
+    appearance:none;width:20px;height:20px;border:2px solid var(--rail-ink);border-radius:50%;
+    background:var(--surface);box-shadow:0 1px 3px #0002
+  }
+  [data-zz-range]::-moz-range-thumb {
+    width:16px;height:16px;border:2px solid var(--rail-ink);border-radius:50%;background:var(--surface)
+  }
+  [data-zz-range]:active::-webkit-slider-thumb {box-shadow:0 0 0 6px color-mix(in srgb,var(--rail-ink) 10%,transparent)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  [data-zz-checks] > label, [data-zz-checks] input[type=checkbox] {transition:background-color 160ms var(--ease),border-color 160ms var(--ease)}
+  [data-zz-checks] input[type=checkbox]::before {transition:transform 170ms cubic-bezier(.25,1.5,.5,1)}
+  [data-zz-range]::-webkit-slider-thumb {transition:box-shadow 120ms var(--ease),transform 120ms var(--ease)}
+  [data-zz-range]:active::-webkit-slider-thumb {transform:scale(1.12)}
+}
+/* A neutral utility already has the host's outer card and title. Avoid
+   nesting another white frame, but don't repaint custom surfaces. */
+@media(max-width:480px){
+  [data-zz-fields] {container-type:inline-size}
+  html:not([data-dark="1"]) [data-zz-fields] {
+    padding:3px 3px 6px!important;border:0!important;background:transparent!important
+  }
+  [data-zz-fields] > [data-zz-repeat] {display:none!important}
+  [data-zz-fields] > [data-zz-repeat] + * {margin-top:0!important}
+  [data-zz-fields] > [data-zz-columns] {
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px
+  }
+  [data-zz-columns] > * {min-width:0}
+  [data-zz-columns] input[type=time] {padding-inline:8px}
+  [data-zz-fields] :is(input:not([type=checkbox],[type=radio],[type=range]),select) {
+    min-width:0;max-width:100%;min-height:44px;font-size:16px
+  }
+  [data-zz-fields] :is(input:not([type=checkbox],[type=radio],[type=range]),select):focus-visible {
+    outline:2px solid var(--accent);outline-offset:1px;box-shadow:none
+  }
+  [data-zz-fields] label:has(> input[type=checkbox]) {min-height:44px;cursor:pointer}
+  [data-zz-fields] label > input[type=checkbox]:not(.zz-switch) {width:19px;height:19px}
+  [data-zz-result] {text-wrap:balance;line-break:strict;word-break:keep-all;font-variant-numeric:tabular-nums}
+  [data-zz-fields] :is(input,select,button) {touch-action:manipulation}
+  [data-zz-fields] > :has(+ [data-zz-secondary]) {margin-bottom:0}
+  [data-zz-fields] > [data-zz-secondary] {margin-block:3px 5px;gap:14px;justify-content:flex-start;flex-wrap:wrap}
+  [data-zz-fields] > [data-zz-secondary] > button.secondary {
+    min-width:44px;padding:0 4px;font-size:13px;box-shadow:none;
+    background-color:transparent;transition:color 140ms var(--ease),background-color 140ms var(--ease),transform 150ms var(--zz-settle)
+  }
+  [data-zz-fields] > [data-zz-secondary] > button.secondary:enabled:active {background-color:color-mix(in srgb,currentColor 8%,transparent)}
+  [data-zz-fields] button:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+  [data-zz-task] {position:relative}
+  [data-zz-sheet] [data-zz-task] {padding-block:4px}
+  [data-zz-task] > span {min-width:0;overflow-wrap:anywhere;cursor:pointer;font-size:15px}
+  [data-zz-task] > button {position:relative;flex:none;min-width:44px;box-shadow:none}
+  [data-zz-task] > button:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+  [data-zz-task] > input[type=checkbox] {
+    appearance:none;position:static;flex:none;width:20px;height:20px;border:1.5px solid #a5aba8;
+    border-radius:6px;background:white;display:grid;place-items:center
+  }
+  [data-zz-task] > input[type=checkbox]:checked {background:var(--zz-on,#25664f);border-color:transparent}
+  [data-zz-task] > input[type=checkbox]:checked::before {
+    content:'';width:6px;height:11px;border:solid white;border-width:0 2px 2px 0;
+    transform:translateY(-1px) rotate(45deg)
+  }
+  /* Extend the native checkbox hit area across the label, never the action. */
+  [data-zz-task] > input[type=checkbox]::after {content:'';position:absolute;inset:0 60px 0 0}
+}
+@container (max-width:300px) {
+  [data-zz-fields] > [data-zz-columns="time"] {grid-template-columns:minmax(0,1fr)!important}
+}
+@container (max-width:266px) {
+  [data-zz-fields] > [data-zz-columns="short"]:has(> select) {grid-template-columns:minmax(0,1fr)!important}
+}
+@media(forced-colors:active) {
+  [data-zz-task] > input[type=checkbox] {appearance:auto}
+}
+@media(prefers-reduced-motion:reduce) {
+  [data-zz-task] {animation-duration:.001ms!important;animation-delay:0s!important}
+}
+/* Only an opt-in switch gets a track. The checkbox remains the actual
+   keyboard, focus and touch target, including the quiet space around it. */
+:where(input.zz-switch[type="checkbox"]) {
+  appearance:none;display:inline-grid;place-items:center;vertical-align:middle;
+  color:inherit;background:none;border:none;width:44px;height:44px;flex:none;padding:0
+}
+:where(input.zz-switch[type="checkbox"])::before,
+:where(input.zz-switch[type="checkbox"])::after {
+  content:'';grid-area:1/1;border-radius:20px;pointer-events:none
+}
+:where(input.zz-switch[type="checkbox"])::before {
+  width:42px;height:24px;background:color-mix(in srgb,currentColor 34%,transparent);
+  transition:background-color 150ms var(--zz-move)
+}
+:where(input.zz-switch[type="checkbox"]:checked)::before {background:var(--zz-on,var(--accent))}
+:where(input.zz-switch[type="checkbox"])::after {
+  width:18px;height:18px;background:white;box-shadow:0 1px 3px #0003;
+  transform:translateX(-9px);transition:none
+}
+:where(input.zz-switch[type="checkbox"]:checked)::after {transform:translateX(9px)}
+:where(input.zz-switch[type="checkbox"]:disabled) {opacity:.5;cursor:default}
+@media(forced-colors:active) {
+  :where(input.zz-switch[type="checkbox"]) {appearance:auto;width:22px;height:22px}
+  :where(input.zz-switch[type="checkbox"])::before,:where(input.zz-switch[type="checkbox"])::after {content:none}
+}
 :where(button) {
   cursor: pointer; min-height: 34px; padding: 7px 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  border: 0; border-radius: var(--r-sm); background: var(--surface); color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-xs);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,currentColor 15%,transparent), var(--shadow-xs);
   font: 500 13.5px/1.25 var(--font-ui); letter-spacing: 0.01em;
-  transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease), transform 140ms var(--ease), opacity 140ms;
+  transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease), transform 150ms var(--zz-settle), opacity 150ms;
 }
-:where(button:hover) { background: var(--hover); }
-:where(button:active) { transform: scale(0.97); background: var(--pressed); }
+@media(hover:hover) {
+  :where(button:hover) { background: var(--hover); }
+}
+:where(button:enabled:active) {background: var(--pressed)}
+@media(prefers-reduced-motion:no-preference) {
+  :where(button:enabled:active:not([data-zz-motion="off"],[data-zz-motion="off"] *,[data-zz-faces] > button,[data-zz-target])) {transform:scale(.98)}
+  :where(details > summary:not([data-zz-motion="off"],[data-zz-motion="off"] *))::after,
+  :where(input.zz-switch[type="checkbox"]:not([data-zz-motion="off"],[data-zz-motion="off"] *))::after {
+    transition:transform 200ms var(--zz-move)
+  }
+}
 :where(button:focus-visible) { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus); }
 :where(button:disabled) { opacity: 0.4; pointer-events: none; }
 :where(button.primary,button.zz-btn-primary,button[type="submit"]) { background: var(--ink); color: var(--surface); box-shadow: none; }
 :where(button.primary:hover,button.zz-btn-primary:hover,button[type="submit"]:hover) { background: color-mix(in srgb, var(--ink) 88%, var(--bg)); }
+#zz-root [data-zz-presets] > button {
+  position:relative;border-color:transparent!important;box-shadow:none;
+  min-width:48px;min-height:44px;touch-action:manipulation
+}
+html:not([data-dark="1"]) #zz-root [data-zz-presets] > button {background:transparent!important}
+#zz-root [data-zz-presets] > button[aria-current] {font-weight:650}
+#zz-root [data-zz-presets] > button::after {
+  content:'';position:absolute;bottom:2px;left:calc(50% - 2.5px);
+  width:5px;height:5px;border-radius:50%;background:currentColor;transform:scale(0)
+}
+#zz-root [data-zz-presets] > button[aria-current]::after {transform:scale(1)}
+#zz-root [data-zz-presets] ~ button {min-width:5.5em;min-height:44px;box-shadow:none}
+#zz-root [data-zz-presets] > button:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+#zz-root [data-zz-stale] {visibility:hidden}
+@media(prefers-reduced-motion:no-preference) {
+  [data-zz-presets] > button::after {transition:transform 150ms var(--zz-settle)}
+}
 :where(table) { width: 100%; border-collapse: collapse; font-size: 13px; }
 :where(th,td) { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 :where(th) { font-weight: 500; color: var(--muted); font-size: 12px; }
@@ -163,11 +567,56 @@ html, body {
 :where(canvas,svg) { display: block; max-width: 100%; }
 
 /* 外框克制组件 */
-.zz-card { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-sm); padding: 14px 16px; transition: box-shadow 180ms var(--ease), transform 180ms var(--ease); }
-.zz-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); }
+:where(.zz-card:not(button)) { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-sm); padding: 14px 16px; transition: box-shadow 180ms var(--ease), transform 180ms var(--ease); }
+:where([data-zz-target]) {min-width:44px;left:50%;top:50%;box-shadow:none;touch-action:manipulation}
+:where([data-zz-hold]) {touch-action:none;user-select:none;-webkit-touch-callout:none}
+:where([data-zz-faces] > button) {position:relative;padding:0;gap:0;min-width:0}
+:where([data-zz-faces] > button)::after {position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.zz-grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--zz-column, 9.25rem)),1fr)); }
 .zz-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .zz-pills { display: flex; flex-wrap: wrap; gap: 8px; }
-.zz-segment { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-sm); background: var(--surface-2); }
+.zz-segment { display:inline-flex; flex-wrap:wrap; min-width:0; max-width:100%; padding:2px; gap: 2px; border-radius: var(--r-sm); background: var(--surface-2); }
+/* Give short declared labels room before the sandbox measures touch targets. */
+.zz-segment:has(> button[aria-pressed]) {display:flex}
+/* A single ink rule, not a row of competing primary buttons. The original
+   paper and foreground belong to the widget, including its night palette. */
+#zz-root [data-zz-switch] {
+  display:flex!important;flex-flow:row nowrap;position:relative;gap:0!important;padding:0;background:none;border-radius:0;
+  margin-block:8px 14px!important;box-shadow:inset 0 -1px color-mix(in srgb,currentColor 15%,transparent)
+}
+#zz-root [data-zz-switch] > button {
+  flex:1 1 0!important;min-height:46px;min-width:0;padding:0 3px 2px!important;
+  background:none!important;box-shadow:none!important;border:0!important;border-radius:0!important;
+  font:500 15px/1.35 var(--font-ui);letter-spacing:.05em;
+  color:inherit!important;opacity:.76;transition:opacity 150ms var(--zz-settle);touch-action:manipulation
+}
+#zz-root [data-zz-switch] > button:is(:active,:focus-visible,[data-zz-current]) {opacity:1}
+@media(hover:hover) {
+  #zz-root [data-zz-switch] > button:hover {opacity:1}
+}
+#zz-root [data-zz-switch] > button[data-zz-current] {font-weight:650}
+#zz-root [data-zz-switch] > button:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+#zz-root [data-zz-switch]::after {
+  content:'';pointer-events:none;position:absolute;bottom:0;left:50%;
+  margin-left:-11px;width:22px;height:2px;border-radius:2px;background:currentColor;
+  transform:translateX(var(--zz-cursor,0px));transition:none
+}
+@media(prefers-reduced-motion:no-preference) {
+  #zz-root [data-zz-switch][data-zz-slide]::after {transition:transform 200ms var(--zz-move)}
+}
+#zz-root [data-zz-choice] {
+  gap:4px!important;flex-wrap:nowrap!important;background:color-mix(in srgb,currentColor 5%,transparent);
+  border-radius:14px;padding:3px;margin-bottom:6px!important
+}
+#zz-root [data-zz-choice] > button {
+  flex:1 1 0;min-width:0;padding-inline:2px!important;min-height:44px;font-size:14px;
+  border:0!important;box-shadow:none;touch-action:manipulation;transition:transform 140ms var(--zz-settle)
+}
+html:not([data-dark="1"]) #zz-root [data-zz-choice] > button:not([data-zz-current]) {background-color:transparent!important}
+#zz-root [data-zz-choice] > button:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+#zz-root [data-zz-choice] + :is(div,p,section):not(:has(*)) {
+  border:0!important;padding:9px 4px 5px!important;font-size:15px;text-wrap:pretty
+}
 .zz-muted { color: var(--muted); font-size: 12.5px; }
 .zz-serif { font-family: var(--font-serif); }
 .zz-mono { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
@@ -228,6 +677,7 @@ html[data-dark="1"] .zz-grain::after { opacity: 0.14; mix-blend-mode: soft-light
 .zz-interactive:active { cursor: grabbing; }
 body.zz-locked button[type="submit"], body.zz-locked button.primary, body.zz-locked button.zz-btn-primary, body.zz-locked [data-zz-submit] { opacity: 0.42; pointer-events: none; }
 .zz-err { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(185,58,46,0.09); color: var(--danger); font: 12px var(--font-mono); }
+${widgetSurfaceStyles}
 </style>
 </head>
 <body>
@@ -259,19 +709,76 @@ body.zz-locked button[type="submit"], body.zz-locked button.primary, body.zz-loc
 (function(){
   var ID = ${safeId};
   var root = document.getElementById('zz-root');
+  ${widgetTabs}
+  ${widgetFeedback}
+  ${widgetPlay}
+  ${widgetFields}
+  ${widgetSurface}
+  var discoverTabs = watchWidgetTabs(root);
+  var feedback = widgetFeedback(root);
   var locked = false, visible = true, isExpanded = false, cleanups = [], threePromise = null, audioCtx = null;
   var threeCodeWaiters = [];
   var localThreeCode = null;
 
   window.zzState = {};
+  // A proposal belongs to one selection. Changing it invalidates the old
+  // confirmation before the model's click handler can offer a new one.
+  var offered = false, activation = null;
+  function beginEdit(e) {
+    if (!e.isTrusted || locked || !(e.target instanceof Element)) return;
+    // A click can reveal a header action without resizing the sheet.
+    if (placement && e.type==='click') reportHeight();
+    var control = e.target.closest('button,a,summary,input,textarea,select,[role="button"],[role="tab"],[role="option"],[data-zz-send],[onclick],[contenteditable]');
+    if (!control) return;
+    if ((e.type==='click' && control.matches('button,[role="button"],[role="tab"],input[type="checkbox"],input[type="radio"]')) ||
+        (e.type==='input' && !e.isComposing && control.matches('select,textarea,input[type="time"],input[type="number"],input[type="date"],input[type="text"],input:not([type])'))) feedback.beforeChange(control);
+    if (offered) {
+      offered = false;
+      parent.postMessage({type:'zz-widget-edit', id:ID}, '*');
+    }
+    var press = activation = {bottom:control.getBoundingClientRect().bottom};
+    setTimeout(function(){ if (activation===press) activation=null; },0);
+  }
+  root.addEventListener('click',beginEdit,true);
+  root.addEventListener('input',beginEdit,true);
+  root.addEventListener('focusin',function(e) {
+    var field = e.target;
+    if (!e.isTrusted || !visible || isExpanded || !navigator.userActivation?.isActive ||
+        !field.matches('input:not([type=checkbox],[type=radio],[type=range]),select,textarea')) return;
+    var rect = field.getBoundingClientRect(), label = field.labels?.[0]?.getBoundingClientRect();
+    var top = label && label.top < rect.top && rect.top-label.top <= 40 ? label.top : rect.top;
+    parent.postMessage({type:'zz-widget-focus',id:ID,top:top,bottom:rect.bottom},'*');
+  });
   window.zzSend = function(text){
     if (locked || text == null) return;
     var s = String(text).trim(); if (!s) return;
-    locked = true; document.body.classList.add('zz-locked');
-    parent.postMessage({ type: 'zz-widget-send', id: ID, text: s }, '*');
+    offered = true;
+    parent.postMessage({ type: 'zz-widget-send', id: ID, text: s, bottom:activation && activation.bottom }, '*');
   };
+  var pressedPage=null;
+  root.addEventListener('click',function(e) {
+    var heading=e.isTrusted && e.target.closest('summary');
+    pressedPage=heading ? heading.closest('details') : null;
+  },true);
+  root.addEventListener('toggle', function(e) {
+    if (!(e.target instanceof HTMLDetailsElement)) return;
+    var ordinal = Array.prototype.indexOf.call(root.querySelectorAll('details'), e.target);
+    var pressed=pressedPage===e.target;
+    if (pressed) pressedPage=null;
+    if (pressed && e.target.open) feedback.open(e.target);
+    var rect=e.target.getBoundingClientRect();
+    if (ordinal >= 0) parent.postMessage({ type:'zz-widget-item', id:ID, ordinal:ordinal, open:e.target.open,
+      pressed:pressed, top:rect.top, bottom:rect.bottom }, '*');
+  }, true);
+  root.addEventListener('click', function(e) {
+    var b = e.target.closest('[data-zz-send]');
+    if (e.isTrusted && b && !locked) window.zzSend(b.getAttribute('data-zz-send'));
+  });
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' && isExpanded) parent.postMessage({ type:'zz-widget-close', id:ID }, '*');
+  });
   function addCleanup(fn){ if (typeof fn === 'function') cleanups.push(fn); }
-  function runCleanups(){ while (cleanups.length) { try { cleanups.pop()(); } catch (e) {} } }
+  function runCleanups(){ feedback.stop(); while (cleanups.length) { try { cleanups.pop()(); } catch (e) {} } }
 
   /* 声触微引擎 */
   function getAudio(){
@@ -363,140 +870,6 @@ body.zz-locked button[type="submit"], body.zz-locked button.primary, body.zz-loc
     return { canvas: canvas, ctx: ctx, ptr: ptr, resize: resize };
   }
 
-  /* 程序化 PBR 纹理 + Three.js 按需加载 + PMREM 环境光 */
-  function mkTex(THREE, draw, rep){
-    var c = document.createElement('canvas'); c.width = c.height = 256;
-    draw(c.getContext('2d'), 256);
-    var t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; if (rep) t.repeat.set(rep, rep);
-    t.anisotropy = 4; if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
-    addCleanup(function(){ t.dispose(); }); return t;
-  }
-  function bindTextures(THREE){
-    var cache = {};
-    function cached(key, size, draw, rep){
-      var k = key + ':' + (rep || 1);
-      if (cache[k]) return cache[k];
-      var c = document.createElement('canvas'); c.width = c.height = size || 256;
-      draw(c.getContext('2d'), c.width);
-      var t = new THREE.CanvasTexture(c);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; if (rep) t.repeat.set(rep, rep);
-      t.anisotropy = 4; if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
-      addCleanup(function(){ t.dispose(); });
-      cache[k] = t;
-      return t;
-    }
-    function woodDraw(base, dark, light){
-      return function(g, s){
-        g.fillStyle = base; g.fillRect(0, 0, s, s);
-        for (var y = 0; y < s; y++) {
-          var wave = Math.sin(y * 0.09) * 10 + Math.sin(y * 0.27) * 4;
-          var band = Math.sin((y + wave) * 0.22);
-          g.fillStyle = band > 0 ? light : dark;
-          g.globalAlpha = Math.abs(band) * 0.22 + 0.04;
-          g.fillRect(0, y, s, 1);
-        }
-        g.globalAlpha = 0.14;
-        for (var i = 0; i < 650; i++) {
-          g.fillStyle = i % 2 ? dark : light;
-          g.fillRect(Math.random() * s, Math.random() * s, 14 + Math.random() * 48, 1);
-        }
-        g.globalAlpha = 1;
-      };
-    }
-    return {
-      paper:   function(r){ return cached('paper', 256, function(g,s){ g.fillStyle='#efe7d6'; g.fillRect(0,0,s,s); for(var i=0;i<2600;i++){var v=215+Math.random()*35|0; g.fillStyle='rgba('+v+','+(v-8)+','+(v-20)+',0.32)'; g.fillRect(Math.random()*s,Math.random()*s,2,1);} }, r||2); },
-      stone:   function(r){ return cached('stone', 256, function(g,s){ g.fillStyle='#848078'; g.fillRect(0,0,s,s); for(var i=0;i<2800;i++){var v=85+Math.random()*95|0; g.fillStyle='rgba('+v+','+v+','+(v-5)+',0.26)'; g.fillRect(Math.random()*s,Math.random()*s,3,3);} }, r||2); },
-      concrete:function(r){ return cached('concrete', 256, function(g,s){ g.fillStyle='#b8b4ac'; g.fillRect(0,0,s,s); for(var i=0;i<3200;i++){var v=145+Math.random()*65|0; g.fillStyle='rgba('+v+','+v+','+(v-3)+',0.22)'; g.fillRect(Math.random()*s,Math.random()*s,2,2);} }, r||2); },
-      wood:    function(r){ return cached('wood', 256, woodDraw('#7b573b', '#4d331f', '#a27955'), r||2); },
-      oak:     function(r){ return cached('oak', 256, woodDraw('#c6a47e', '#9b7752', '#dec3a0'), r||2); },
-      walnut:  function(r){ return cached('walnut', 256, woodDraw('#5c3d28', '#362013', '#7d573d'), r||2); },
-      marble:  function(r){ return cached('marble', 256, function(g,s){
-        g.fillStyle='#f3f0ea'; g.fillRect(0,0,s,s);
-        for (var v = 0; v < 14; v++) {
-          g.beginPath(); var y0 = Math.random() * s; g.moveTo(0, y0);
-          for (var x = 0; x <= s; x += 16) g.lineTo(x, y0 + Math.sin(x * 0.03 + v * 1.7) * 26 + (Math.random() - 0.5) * 10);
-          g.strokeStyle = v % 3 === 0 ? 'rgba(130,124,116,0.22)' : 'rgba(175,168,158,0.16)';
-          g.lineWidth = v % 3 === 0 ? 2.2 : 1; g.stroke();
-        }
-      }, r||2); },
-      leather: function(r){ return cached('leather', 256, function(g,s){
-        g.fillStyle='#342c26'; g.fillRect(0,0,s,s);
-        for (var i = 0; i < 2400; i++) {
-          var x = Math.random()*s, y = Math.random()*s, v = 36 + Math.random()*36|0;
-          g.fillStyle='rgba('+v+','+(v-4)+','+(v-8)+',0.45)'; g.beginPath(); g.arc(x,y,1.4,0,Math.PI*2); g.fill();
-        }
-      }, r||3); },
-      fabric:  function(r){ return cached('fabric', 256, function(g,s){
-        g.fillStyle='#d8d2c6'; g.fillRect(0,0,s,s);
-        for (var y = 0; y < s; y += 4) { g.fillStyle='rgba(80,74,66,0.08)'; g.fillRect(0,y,s,1); }
-        for (var x = 0; x < s; x += 4) { g.fillStyle='rgba(80,74,66,0.07)'; g.fillRect(x,0,1,s); }
-      }, r||4); },
-      metal:   function(r){ return cached('metal', 256, function(g,s){ g.fillStyle='#c4c1ba'; g.fillRect(0,0,s,s); for(var y=0;y<s;y++){var v=165+Math.random()*55|0; g.fillStyle='rgba('+v+','+v+','+v+',0.32)'; g.fillRect(0,y,s,1);} }, r||1); },
-      brushedMetal: function(r){ return cached('bmetal', 256, function(g,s){ g.fillStyle='#cfd0d2'; g.fillRect(0,0,s,s); for(var y=0;y<s;y++){var v=175+Math.random()*50|0; g.fillStyle='rgba('+v+','+v+','+(v+2)+',0.38)'; g.fillRect(0,y,s,1);} }, r||2); },
-      water:   function(r){ return cached('water', 256, function(g,s){ g.fillStyle='#1d3c47'; g.fillRect(0,0,s,s); for(var i=0;i<220;i++){var x=Math.random()*s,y=Math.random()*s,gr=g.createRadialGradient(x,y,1,x,y,16); gr.addColorStop(0,'rgba(180,225,235,0.16)'); gr.addColorStop(1,'rgba(20,50,60,0)'); g.fillStyle=gr; g.fillRect(x-16,y-16,32,32);} }, r||3); },
-      canvas:  function(w, h, drawFn){
-        var c = document.createElement('canvas'); c.width = w || 512; c.height = h || 512;
-        var g = c.getContext('2d');
-        if (typeof drawFn === 'function') drawFn(g, c.width, c.height);
-        var t = new THREE.CanvasTexture(c);
-        t.anisotropy = 8; if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
-        t.redraw = function(fn){ (fn || drawFn)(g, c.width, c.height); t.needsUpdate = true; };
-        addCleanup(function(){ t.dispose(); });
-        return t;
-      },
-      screen: function(kind){
-        var k = kind || 'code';
-        return cached('screen:' + k, 512, function(g, s){
-          if (k === 'phone') {
-            var gr = g.createLinearGradient(0, 0, 0, s);
-            gr.addColorStop(0, '#182436'); gr.addColorStop(0.55, '#3b2c38'); gr.addColorStop(1, '#c97b54');
-            g.fillStyle = gr; g.fillRect(0, 0, s, s);
-            g.fillStyle = 'rgba(255,255,255,0.92)'; g.textAlign = 'center';
-            g.font = '600 92px system-ui,sans-serif'; g.fillText('14:32', s/2, 165);
-            g.font = '400 24px system-ui,sans-serif'; g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText('星期五 · 晴 22°C', s/2, 208);
-            g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(48, 280, s-96, 84);
-            g.fillStyle = 'rgba(255,255,255,0.9)'; g.textAlign = 'left'; g.font = '500 22px system-ui,sans-serif'; g.fillText('新消息 · 准备出发', 72, 330);
-          } else if (k === 'dashboard') {
-            g.fillStyle = '#14171c'; g.fillRect(0, 0, s, s);
-            g.fillStyle = '#1e232b'; g.fillRect(24, 24, s-48, 120); g.fillRect(24, 164, s-48, 324);
-            g.fillStyle = '#e8e2d8'; g.font = '600 42px system-ui,sans-serif'; g.fillText('98.4%', 48, 96);
-            g.fillStyle = '#e0956a'; g.font = '400 20px system-ui,sans-serif'; g.fillText('SYSTEM NOMINAL · LIVE', 48, 128);
-            g.strokeStyle = '#e0956a'; g.lineWidth = 4; g.beginPath();
-            for (var x = 44; x < s - 44; x += 18) {
-              var y = 340 - Math.sin(x * 0.03) * 58 - Math.cos(x * 0.07) * 28;
-              if (x === 44) g.moveTo(x, y); else g.lineTo(x, y);
-            }
-            g.stroke();
-          } else if (k === 'map') {
-            g.fillStyle = '#ece5d5'; g.fillRect(0, 0, s, s);
-            g.strokeStyle = 'rgba(110,92,70,0.28)'; g.lineWidth = 2;
-            for (var r = 40; r < 240; r += 34) { g.beginPath(); g.ellipse(s*0.48, s*0.52, r*1.2, r*0.78, 0.3, 0, Math.PI*2); g.stroke(); }
-            g.strokeStyle = '#9a4b27'; g.lineWidth = 4; g.setLineDash([10, 8]);
-            g.beginPath(); g.moveTo(90, 410); g.quadraticCurveTo(240, 290, 390, 120); g.stroke(); g.setLineDash([]);
-            g.fillStyle = '#9a4b27'; g.beginPath(); g.arc(390, 120, 11, 0, Math.PI*2); g.fill();
-          } else {
-            g.fillStyle = '#191b1f'; g.fillRect(0, 0, s, s);
-            g.fillStyle = '#23262c'; g.fillRect(0, 0, s, 38);
-            ['#ff5f56','#ffbd2e','#27c93f'].forEach(function(col, idx){ g.fillStyle = col; g.beginPath(); g.arc(24 + idx * 22, 19, 6, 0, Math.PI*2); g.fill(); });
-            var lines = [
-              ['#c678dd', 'const ', '#e5c07b', 'world ', '#abb2bf', '= createStage();'],
-              ['#61afef', 'sculpt', '#abb2bf', '.placeOn(laptop, desk);'],
-              ['#98c379', '// ACES Filmic · Soft Shadows'],
-              ['#c678dd', 'return ', '#e06c75', 'render', '#abb2bf', '(scene, camera);']
-            ];
-            g.font = '500 22px ui-monospace,monospace';
-            for (var row = 0; row < 10; row++) {
-              var py = 82 + row * 40, segs = lines[row % lines.length], px = 36 + (row % 3) * 14;
-              for (var j = 0; j < segs.length; j += 2) {
-                g.fillStyle = segs[j]; g.fillText(segs[j+1], px, py); px += g.measureText(segs[j+1]).width;
-              }
-            }
-          }
-        }, 1);
-      }
-    };
-  }
   function loadThree(){
     if (window.THREE) return Promise.resolve(window.THREE);
     if (threePromise) return threePromise;
@@ -521,740 +894,45 @@ body.zz-locked button[type="submit"], body.zz-locked button.primary, body.zz-loc
           } catch (e) { URL.revokeObjectURL(blobUrl); }
         }
       } catch (e) {}
-      // 2. 兜底 CDN
-      var urls = (window.__ZZ_THREE_URL__ ? [window.__ZZ_THREE_URL__] : []).concat([
-        'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js',
-        'https://unpkg.com/three@0.170.0/build/three.module.min.js',
-        'https://esm.sh/three@0.170.0'
-      ]);
-      for (var i = 0; i < urls.length; i++) {
-        try { var m = await import(urls[i]); if (m && m.WebGLRenderer) { window.THREE = m; return m; } } catch (e) {}
-      }
-      throw new Error('3D 引擎加载失败（网络受限）');
+      throw new Error('本地 3D 引擎暂时无法载入');
     })();
     return threePromise;
   }
-  function bakeEnv(THREE, renderer, preset){
-    var pals = {
-      studio: ['#d9d2c5','#f5f1e8','#8b8378','#fffaf2','#dce6f4'],
-      sunset: ['#2c3654','#f0945d','#342721','#ffd69e','#9e74c4'],
-      night:  ['#0d1628','#1e2e4a','#0d111a','#b8d4ff','#f2b685'],
-      mist:   ['#cbd6da','#e7eceb','#838c89','#ffffff','#cbe0d8'],
-      space:  ['#040711','#0c1528','#03050a','#fff4dc','#7eb4ff']
-    };
-    var p = pals[preset] || pals.studio, envScene = new THREE.Scene();
-    var skyGeo = new THREE.SphereGeometry(24, 28, 18);
-    var skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      uniforms: { cTop:{value:new THREE.Color(p[0])}, cMid:{value:new THREE.Color(p[1])}, cBot:{value:new THREE.Color(p[2])} },
-      vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-      fragmentShader: 'uniform vec3 cTop,cMid,cBot;varying vec3 vP;void main(){float h=normalize(vP).y;vec3 c=h>0.0?mix(cMid,cTop,pow(h,0.7)):mix(cMid,cBot,pow(-h,0.65));gl_FragColor=vec4(c,1.0);}'
+  // Keep the large 3D modeling kit out of ordinary paper documents.
+  var sceneKitPromise = null, installScene = null;
+  function getSceneKit(){
+    if (sceneKitPromise) return sceneKitPromise;
+    sceneKitPromise = new Promise(function(resolve, reject){
+      var timer = setTimeout(function(){ reject(new Error('立体物件加载超时')); }, 12000);
+      installScene = function(code){
+        clearTimeout(timer);
+        if (!code) { reject(new Error('暂时无法显示立体物件')); return; }
+        var script = document.createElement('script');
+        script.textContent = code;
+        document.head.appendChild(script);
+        script.remove();
+        try {
+          var make = window.zzSceneFactory;
+          delete window.zzSceneFactory;
+          resolve(make(loadThree, addCleanup, showErr, function(){return visible;}, function(){return isExpanded;}));
+        } catch (e) { reject(e); }
+      };
+      parent.postMessage({type:'zz-widget-need-scene', id:ID}, '*');
     });
-    envScene.add(new THREE.Mesh(skyGeo, skyMat));
-    // RoomEnvironment 级多柔光箱 + 暗反差条：让金属/玻璃/釉面呈现真实摄影棚反射层次
-    var disposables = [skyGeo, skyMat];
-    function addPanel(w, h, pos, col, mult){
-      var g = new THREE.PlaneGeometry(w, h);
-      var m = new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(mult), side: THREE.DoubleSide });
-      var mesh = new THREE.Mesh(g, m);
-      mesh.position.set(pos[0], pos[1], pos[2]); mesh.lookAt(0, 0, 0);
-      envScene.add(mesh); disposables.push(g, m);
-    }
-    addPanel(14, 14, [0, 14, 0], p[3], preset === 'night' || preset === 'space' ? 1.6 : 2.8);
-    addPanel(10, 8, [10, 7, 8], p[3], 3.2);
-    addPanel(10, 7, [-11, 5, -4], p[4], 1.8);
-    addPanel(12, 5, [0, 4, -12], p[3], 2.2);
-    addPanel(9, 6, [-6, 2, 10], '#1a1816', 0.35);
-    addPanel(9, 6, [8, 2, -8], '#1c1a17', 0.4);
-    var pmrem = new THREE.PMREMGenerator(renderer), rt = pmrem.fromScene(envScene, 0.035);
-    pmrem.dispose();
-    disposables.forEach(function(d){ d.dispose(); });
-    return rt;
+    return sceneKitPromise;
   }
-
-  /* 一行构建现实级 3D PBR/Shader 舞台 */
-  function createScene3d(target, setupFn, opts){
+  function createScene3d(target, setup, opts){
     var el = typeof target === 'string' ? document.querySelector(target) : target;
-    if (!el) return Promise.resolve(null);
-    opts = opts || {}; el.classList.add('zz-interactive');
-    if (!el.style.minHeight && !el.style.height) el.style.height = (opts.height || 300) + 'px';
-    if (el.__zzDispose) { try { el.__zzDispose(); } catch (e) {} }
-    var prom = loadThree().then(function(THREE){
-      var isCanvas = el.tagName === 'CANVAS';
-      var w = Math.max(1, el.clientWidth || (el.parentElement && el.parentElement.clientWidth) || 320);
-      var h = Math.max(1, el.clientHeight || opts.height || 300);
-      var lastW = w, lastH = h;
-      var renderer = new THREE.WebGLRenderer({
-        canvas: isCanvas ? el : undefined,
-        antialias: true, alpha: opts.alpha !== false, powerPreference: 'high-performance', logarithmicDepthBuffer: true
-      });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(w, h, false);
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = opts.exposure || 1.15;
-      if (THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
-      if (opts.shadows !== false) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
-      if (!isCanvas) {
-        renderer.domElement.style.cssText = 'width:100%;height:100%';
-        el.appendChild(renderer.domElement);
-      } else {
-        el.style.width = el.style.width || '100%';
-        el.style.height = el.style.height || (h + 'px');
-      }
-
-      var scene = new THREE.Scene();
-      if (opts.bg && opts.bg !== 'transparent') scene.background = new THREE.Color(opts.bg);
-      var envPreset = opts.env || 'studio';
-      var envRT = bakeEnv(THREE, renderer, envPreset);
-      scene.environment = envRT.texture;
-      if (opts.envBg === true) scene.background = envRT.texture;
-
-      var camera = new THREE.PerspectiveCamera(opts.fov || 42, w / h, 0.05, 1200);
-      var tTheta = opts.theta != null ? opts.theta : 0.65, tPhi = opts.phi != null ? opts.phi : 1.12, tRadius = opts.radius != null ? opts.radius : 4.2;
-      var autoRotVal = opts.autoRotate === true ? 0.18 : (typeof opts.autoRotate === 'number' ? opts.autoRotate : (opts.autoRotate === false ? 0 : 0.18));
-      var followTarget = null, followOffset = null;
-      var orbit = {
-        enabled: true,
-        theta: tTheta, phi: tPhi, radius: tRadius, target: new THREE.Vector3(0,0,0),
-        autoRotate: autoRotVal,
-        minDist: opts.minDist || 1.4, maxDist: opts.maxDist || 18, maxPolarAngle: Math.PI - 0.14,
-        set: function(th, ph, r){
-          if (th != null) { this.theta = tTheta = th; }
-          if (ph != null) { this.phi = tPhi = ph; }
-          if (r != null) { this.radius = tRadius = r; }
-        },
-        update: function(){ syncOrbitFromCamera(); },
-        follow: function(obj, offset){
-          followTarget = obj || null;
-          if (obj) {
-            followOffset = offset ? (offset.isVector3 ? offset.clone() : new THREE.Vector3(offset[0]||0, offset[1]||4, offset[2]||12)) : null;
-            if (followOffset) {
-              var d = followOffset.length();
-              if (d > 0.5) { tRadius = orbit.radius = d; orbit.maxDist = Math.max(orbit.maxDist, d * 4); }
-            }
-          } else {
-            followOffset = null;
-          }
-        }
-      };
-      // 兼容模型习惯的 OrbitControls 属性别名
-      Object.defineProperties(orbit, {
-        minDistance: { get: function(){ return orbit.minDist; }, set: function(v){ if (typeof v === 'number') orbit.minDist = v; } },
-        maxDistance: { get: function(){ return orbit.maxDist; }, set: function(v){ if (typeof v === 'number') orbit.maxDist = v; } },
-        autoRotateSpeed: { get: function(){ return orbit.autoRotate; }, set: function(v){ if (typeof v === 'number') orbit.autoRotate = v; } }
-      });
-      var pts = new Map(), pinch = 0, dragging = false, dom = renderer.domElement;
-      function applyCam(){
-        var sp = Math.sin(orbit.phi);
-        camera.position.set(orbit.target.x + orbit.radius * sp * Math.sin(orbit.theta), orbit.target.y + orbit.radius * Math.cos(orbit.phi), orbit.target.z + orbit.radius * sp * Math.cos(orbit.theta));
-        camera.lookAt(orbit.target);
-      }
-      function syncOrbitFromCamera(){
-        var dx = camera.position.x - orbit.target.x;
-        var dy = camera.position.y - orbit.target.y;
-        var dz = camera.position.z - orbit.target.z;
-        var dist = Math.hypot(dx, dy, dz);
-        if (dist > 0.01) {
-          tRadius = orbit.radius = dist;
-          tPhi = orbit.phi = Math.max(0.14, Math.min(orbit.maxPolarAngle, Math.acos(Math.max(-1, Math.min(1, dy / dist)))));
-          tTheta = orbit.theta = Math.atan2(dx, dz);
-          if (dist > orbit.maxDist) orbit.maxDist = dist * 2.2;
-          if (dist * 4 > camera.far) { camera.far = dist * 8; camera.updateProjectionMatrix(); }
-        }
-      }
-      function fitSceneToCamera(){
-        if (!THREE.Box3) return;
-        try {
-          var box = new THREE.Box3();
-          scene.children.forEach(function(ch){
-            if (ch && !ch.isLight && !ch.userData.__zzAutoFloor) box.expandByObject(ch);
-          });
-          if (box.isEmpty()) return;
-          var size = new THREE.Vector3(), center = new THREE.Vector3();
-          box.getSize(size); box.getCenter(center);
-          var maxDim = Math.max(size.x, size.y, size.z);
-          if (!isFinite(maxDim) || maxDim <= 0.01) return;
-          if (orbit.target.lengthSq() < 0.0001) orbit.target.copy(center);
-          var fovRad = (camera.fov * Math.PI) / 180;
-          var sphereR = size.length() * 0.5;
-          var fitDist = Math.max(2.6, Math.min((sphereR * 1.35) / Math.sin(fovRad / 2), 260));
-          tRadius = orbit.radius = fitDist;
-          if (tPhi > 1.15) tPhi = orbit.phi = 1.05;
-          orbit.minDist = Math.min(orbit.minDist, Math.max(0.6, fitDist * 0.15));
-          orbit.maxDist = Math.max(orbit.maxDist, fitDist * 3.0);
-          if (fitDist * 4 > camera.far) { camera.far = fitDist * 10; camera.updateProjectionMatrix(); }
-        } catch (e) {}
-      }
-      var fallbackKeyLight = null;
-      function ensureFallbackLights(){
-        var hasLight = false;
-        scene.traverse(function(o){ if (o && o.isLight) hasLight = true; });
-        if (hasLight) return;
-        var hemi = new THREE.HemisphereLight(
-          envPreset === 'night' ? 0x8fb4e8 : envPreset === 'sunset' ? 0xffcaa0 : 0xfff8ee,
-          envPreset === 'night' ? 0x1e2430 : 0x5c5246,
-          envPreset === 'night' ? 0.9 : 1.05
-        );
-        scene.add(hemi);
-        var key = new THREE.DirectionalLight(
-          envPreset === 'sunset' ? 0xffc692 : envPreset === 'night' ? 0xc2d8ff : 0xfff7ec,
-          envPreset === 'night' ? 1.5 : 2.3
-        );
-        key.position.set(8, 13, 7);
-        if (opts.shadows !== false) {
-          key.castShadow = true;
-          key.shadow.mapSize.set(2048, 2048);
-          key.shadow.camera.left = -10; key.shadow.camera.right = 10;
-          key.shadow.camera.top = 10; key.shadow.camera.bottom = -10;
-          key.shadow.camera.near = 0.2; key.shadow.camera.far = 50;
-          key.shadow.bias = -0.0003; key.shadow.normalBias = 0.018;
-          key.shadow.radius = 3;
-        }
-        fallbackKeyLight = key;
-        scene.add(key);
-        var rim = new THREE.DirectionalLight(envPreset === 'night' ? 0x88b2e8 : 0xeaf0fa, 1.15);
-        rim.position.set(-8, 7, -10);
-        scene.add(rim);
-      }
-      applyCam();
-      var initCamX = camera.position.x, initCamY = camera.position.y, initCamZ = camera.position.z;
-      dom.addEventListener('pointerdown', function(e){
-        dom.setPointerCapture && dom.setPointerCapture(e.pointerId);
-        pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragging = true;
-        if (pts.size === 2) { var a = Array.from(pts.values()); pinch = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
-      });
-      dom.addEventListener('pointermove', function(e){
-        var prev = pts.get(e.pointerId); if (!prev) return;
-        var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
-        pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (pts.size === 1) { tTheta -= dx * 0.0085; tPhi = Math.max(0.14, Math.min(orbit.maxPolarAngle, tPhi - dy * 0.0075)); }
-        else if (pts.size === 2) {
-          var a = Array.from(pts.values()), d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
-          if (pinch > 0) tRadius = Math.max(orbit.minDist, Math.min(orbit.maxDist, tRadius * (pinch / Math.max(10, d))));
-          pinch = d;
-        }
-      });
-      function up(e){ pts.delete(e.pointerId); if (!pts.size) dragging = false; }
-      dom.addEventListener('pointerup', up); dom.addEventListener('pointercancel', up);
-      dom.addEventListener('dblclick', fitSceneToCamera);
-      dom.addEventListener('webglcontextlost', function(e){ e.preventDefault(); showErr('WebGL 上下文暂时丢失，请刷新重试'); });
-      if (opts.wheelZoom !== false) dom.addEventListener('wheel', function(e){
-        // 常规状态下把滚轮留给页面滚动，绝不卡死用户滑屏；全屏或按住 Ctrl 时才缩放 3D
-        if (!isExpanded && !e.ctrlKey && !e.metaKey) return;
-        e.preventDefault();
-        tRadius = Math.max(orbit.minDist, Math.min(orbit.maxDist, tRadius * (1 + e.deltaY * 0.001)));
-      }, { passive: false });
-
-      var ro = window.ResizeObserver ? new ResizeObserver(function(){
-        var nw = el.clientWidth, nh = el.clientHeight;
-        if (nw < 2 || nh < 2) return;
-        if (Math.abs(nw - lastW) <= 1 && Math.abs(nh - lastH) <= 1) return;
-        lastW = nw; lastH = nh;
-        camera.aspect = nw / nh; camera.updateProjectionMatrix();
-        renderer.setSize(nw, nh, false);
-        renderer.render(scene, camera);
-      }) : null;
-      ro && ro.observe(el);
-
-      var frameCbs = [], alive = true, raf = 0, last = performance.now(), start = last;
-      var tmpFollow = new THREE.Vector3();
-      function toHex(c, fb){
-        try {
-          if (c == null) return fb || '#ffbb66';
-          if (typeof c === 'number') return '#' + ('000000' + (c >>> 0).toString(16)).slice(-6);
-          return '#' + new THREE.Color(c).getHexString();
-        } catch (e) { return fb || '#ffbb66'; }
-      }
-      var fx = {
-        glow: function(arg0, arg1, arg2){
-          var attachTo = (arg0 && arg0.isObject3D) ? arg0 : null;
-          var color = attachTo ? arg1 : arg0;
-          var sizeOrScale = attachTo ? arg2 : arg1;
-          var hex = toHex(color, '#ffbb66');
-          var s = attachTo ? 128 : Math.max(16, Math.min(512, Number(sizeOrScale) || 128));
-          var c = document.createElement('canvas'); c.width = c.height = s;
-          var g = c.getContext('2d'), gr = g.createRadialGradient(s/2, s/2, 0, s/2, s/2, s/2);
-          gr.addColorStop(0, '#ffffff');
-          gr.addColorStop(0.22, hex);
-          gr.addColorStop(0.55, hex + '55');
-          gr.addColorStop(1, 'rgba(0,0,0,0)');
-          g.fillStyle = gr; g.fillRect(0, 0, s, s);
-          var t = new THREE.CanvasTexture(c); addCleanup(function(){ t.dispose(); });
-          if (attachTo) {
-            var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.85 }));
-            var sc = Number(sizeOrScale) || 8;
-            sp.scale.set(sc, sc, 1);
-            attachTo.add(sp);
-            return sp;
-          }
-          return t;
-        },
-        stars: function(scOrCount, countOrRad, maybeRad){
-          var targetSc = scene, n = 2200, r = 240;
-          if (scOrCount && scOrCount.isObject3D) { targetSc = scOrCount; n = countOrRad || 2200; r = maybeRad || 240; }
-          else if (typeof scOrCount === 'number') { n = scOrCount; r = countOrRad || 240; }
-          var pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
-          var tints = [[1,0.96,0.9],[0.82,0.9,1],[1,0.85,0.72],[0.9,0.94,1]];
-          for (var i = 0; i < n; i++) {
-            var u = Math.random(), v = Math.random(), th = u * Math.PI * 2, ph = Math.acos(2 * v - 1);
-            var d = r * (0.55 + Math.random() * 0.65);
-            pos[i*3] = d * Math.sin(ph) * Math.cos(th);
-            pos[i*3+1] = d * Math.cos(ph);
-            pos[i*3+2] = d * Math.sin(ph) * Math.sin(th);
-            var tc = tints[i % tints.length], b = 0.65 + Math.random() * 0.35;
-            col[i*3] = tc[0] * b; col[i*3+1] = tc[1] * b; col[i*3+2] = tc[2] * b;
-          }
-          var geo = new THREE.BufferGeometry();
-          geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-          geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-          var mat = new THREE.PointsMaterial({ size: 1.5, vertexColors: true, transparent: true, opacity: 0.94, depthWrite: false, blending: THREE.AdditiveBlending });
-          var ptsObj = new THREE.Points(geo, mat);
-          targetSc.add(ptsObj);
-          return ptsObj;
-        },
-        planet: function(arg0, arg1){
-          var targetSc = null, pOpts = arg0 || {};
-          if (arg0 && arg0.isObject3D) { targetSc = arg0; pOpts = arg1 || {}; }
-          var rad = pOpts.radius || 4, c1 = toHex(pOpts.color1, '#2e6da4'), c2 = toHex(pOpts.color2, '#4a8f5c');
-          var c = document.createElement('canvas'); c.width = 512; c.height = 256;
-          var g = c.getContext('2d'); g.fillStyle = c1; g.fillRect(0, 0, 512, 256);
-          for (var i = 0; i < 180; i++) {
-            var x = Math.random() * 512, y = Math.random() * 256, rx = 12 + Math.random() * 48, ry = 8 + Math.random() * 26;
-            g.fillStyle = c2; g.globalAlpha = 0.30 + Math.random() * 0.45;
-            g.beginPath(); g.ellipse(x, y, rx, ry, Math.random() * 3, 0, Math.PI * 2); g.fill();
-          }
-          if (pOpts.clouds) {
-            for (var k = 0; k < 90; k++) {
-              g.fillStyle = '#ffffff'; g.globalAlpha = 0.14 + Math.random() * 0.22;
-              g.beginPath(); g.ellipse(Math.random()*512, Math.random()*256, 18+Math.random()*54, 5+Math.random()*12, 0.1, 0, Math.PI*2); g.fill();
-            }
-          }
-          g.globalAlpha = 1;
-          var texP = new THREE.CanvasTexture(c);
-          if (THREE.SRGBColorSpace) texP.colorSpace = THREE.SRGBColorSpace;
-          addCleanup(function(){ texP.dispose(); });
-          var grp = new THREE.Group();
-          var mat = pOpts.emissive
-            ? new THREE.MeshBasicMaterial({ map: texP, color: new THREE.Color(toHex(pOpts.emissive, '#ffaa44')) })
-            : new THREE.MeshPhysicalMaterial({ map: texP, roughness: pOpts.roughness != null ? pOpts.roughness : 0.7, metalness: 0.05, clearcoat: pOpts.clouds ? 0.15 : 0 });
-          var body = new THREE.Mesh(new THREE.SphereGeometry(rad, 48, 32), mat);
-          grp.add(body);
-          if (pOpts.atmosphere) {
-            var halo = new THREE.Sprite(new THREE.SpriteMaterial({
-              map: fx.glow(pOpts.atmosphere, 128), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: pOpts.emissive ? 0.95 : 0.58
-            }));
-            halo.scale.set(rad * (pOpts.emissive ? 3.8 : 2.55), rad * (pOpts.emissive ? 3.8 : 2.55), 1);
-            grp.add(halo);
-          }
-          if (targetSc) targetSc.add(grp);
-          return grp;
-        },
-        particles: function(arg0, arg1){
-          var targetSc = scene, pOpts = arg1 || {};
-          if (arg0 && arg0.isObject3D) { targetSc = arg0; pOpts = arg1 || {}; }
-          else if (arg0 && typeof arg0 === 'object') { pOpts = arg0; }
-          var max = pOpts.max || 500, grav = pOpts.gravity || 0, drag = pOpts.drag != null ? pOpts.drag : 0.98;
-          var pos = new Float32Array(max * 3), col = new Float32Array(max * 3);
-          var vel = new Float32Array(max * 3), life = new Float32Array(max), maxLife = new Float32Array(max);
-          for (var i = 0; i < max; i++) { pos[i*3+1] = -99999; life[i] = 0; }
-          var geo = new THREE.BufferGeometry();
-          geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-          geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-          var mat = new THREE.PointsMaterial({
-            size: pOpts.size || 1.3, map: fx.glow(pOpts.color || '#ff9944', 64),
-            vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
-          });
-          var mesh = new THREE.Points(geo, mat); mesh.frustumCulled = false;
-          targetSc.add(mesh);
-          var cursor = 0, tmpCol = new THREE.Color();
-          function vec3(v){
-            if (!v) return [0, 0, 0];
-            if (Array.isArray(v)) return [v[0] || 0, v[1] || 0, v[2] || 0];
-            return [v.x || 0, v.y || 0, v.z || 0];
-          }
-          function emit(p, v, lf, hex){
-            var idx = cursor; cursor = (cursor + 1) % max;
-            var pv = vec3(p), vv = vec3(v);
-            pos[idx*3] = pv[0]; pos[idx*3+1] = pv[1]; pos[idx*3+2] = pv[2];
-            vel[idx*3] = vv[0]; vel[idx*3+1] = vv[1]; vel[idx*3+2] = vv[2];
-            life[idx] = maxLife[idx] = lf || 1.2;
-            tmpCol.set(toHex(hex || pOpts.color, '#ffaa44'));
-            col[idx*3] = tmpCol.r; col[idx*3+1] = tmpCol.g; col[idx*3+2] = tmpCol.b;
-          }
-          function burst(origin, count, speed, hexList){
-            var n = count || 100, sp = speed || 14, cols = hexList || ['#ffffff', '#ffcc55', '#ff6622', '#cc2200'];
-            var ov = vec3(origin);
-            for (var k = 0; k < n; k++) {
-              var th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1), s = sp * (0.25 + Math.random() * 0.95);
-              emit(ov, [Math.sin(ph)*Math.cos(th)*s, Math.cos(ph)*s, Math.sin(ph)*Math.sin(th)*s], 0.7 + Math.random() * 1.4, cols[k % cols.length]);
-            }
-          }
-          function update(dt){
-            var d = Math.pow(drag, dt * 60);
-            for (var i = 0; i < max; i++) {
-              if (life[i] <= 0) continue;
-              life[i] -= dt;
-              if (life[i] <= 0) { pos[i*3+1] = -99999; continue; }
-              vel[i*3] *= d; vel[i*3+1] = vel[i*3+1] * d + grav * dt; vel[i*3+2] *= d;
-              pos[i*3] += vel[i*3] * dt; pos[i*3+1] += vel[i*3+1] * dt; pos[i*3+2] += vel[i*3+2] * dt;
-              var fade = Math.max(0, life[i] / (maxLife[i] || 1));
-              col[i*3] *= (0.97 + 0.03 * fade); col[i*3+1] *= (0.95 + 0.05 * fade); col[i*3+2] *= (0.93 + 0.07 * fade);
-            }
-            geo.attributes.position.needsUpdate = true;
-            geo.attributes.color.needsUpdate = true;
-          }
-          return { mesh: mesh, system: mesh, points: mesh, emit: emit, burst: burst, update: update };
-        }
-      };
-
-      /* 通用万物雕塑刀 sculpt + 通用 PBR 材质工厂 mat（不硬编码具体物体，赋予模型造万物的底层能力） */
-      var autoTimeUniforms = [];
-      function hash2(x, z, seed){
-        var n = Math.sin(x * 127.1 + z * 311.7 + (seed || 1) * 74.7) * 43758.5453;
-        return n - Math.floor(n);
-      }
-      function vnoise(x, z, seed){
-        var ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
-        var ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
-        var a = hash2(ix, iz, seed), b = hash2(ix + 1, iz, seed), c = hash2(ix, iz + 1, seed), d = hash2(ix + 1, iz + 1, seed);
-        return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
-      }
-      function fbm(x, z, seed){
-        return vnoise(x, z, seed) * 0.5 + vnoise(x * 2.03, z * 2.03, seed + 7) * 0.25 + vnoise(x * 4.07, z * 4.07, seed + 19) * 0.125 + vnoise(x * 8.1, z * 8.1, seed + 31) * 0.0625;
-      }
-      var texKit = bindTextures(THREE);
-      var matKit = function(kind, color, extra){
-        extra = extra || {};
-        var hasCol = color != null && color !== '';
-        var hex = hasCol ? toHex(color, '#d8d2c6') : '#ffffff';
-        var presets = {
-          clay:         { color: hasCol ? hex : '#e9e2d6', metalness: 0.0,  roughness: 0.86, sheen: 0.25, sheenRoughness: 0.9 },
-          brass:        { color: hasCol ? hex : '#c8a86b', metalness: 0.88, roughness: 0.26, clearcoat: 0.25, bumpMap: texKit.brushedMetal(2), bumpScale: 0.01 },
-          metal:        { color: hasCol ? hex : '#c8c6c0', metalness: 0.86, roughness: 0.24, clearcoat: 0.25, bumpMap: texKit.metal(2), bumpScale: 0.018 },
-          brushedMetal: { color: hasCol ? hex : '#d4d6d9', metalness: 0.92, roughness: 0.34, roughnessMap: texKit.brushedMetal(2), clearcoat: 0.22, map: texKit.brushedMetal(2), bumpMap: texKit.brushedMetal(2), bumpScale: 0.012 },
-          stone:        { color: hasCol ? hex : '#ffffff', metalness: 0.05, roughness: 0.90, roughnessMap: texKit.stone(2), map: texKit.stone(2), bumpMap: texKit.stone(2), bumpScale: 0.06 },
-          concrete:     { color: hasCol ? hex : '#ffffff', metalness: 0.02, roughness: 0.92, roughnessMap: texKit.concrete(2), map: texKit.concrete(2), bumpMap: texKit.concrete(2), bumpScale: 0.04 },
-          wood:         { color: hasCol ? hex : '#ffffff', metalness: 0.04, roughness: 0.62, roughnessMap: texKit.wood(2), clearcoat: 0.16, map: texKit.wood(2), bumpMap: texKit.wood(2), bumpScale: 0.025 },
-          oak:          { color: hasCol ? hex : '#ffffff', metalness: 0.03, roughness: 0.58, roughnessMap: texKit.oak(2), clearcoat: 0.18, map: texKit.oak(2), bumpMap: texKit.oak(2), bumpScale: 0.022 },
-          walnut:       { color: hasCol ? hex : '#ffffff', metalness: 0.04, roughness: 0.52, roughnessMap: texKit.walnut(2), clearcoat: 0.28, clearcoatRoughness: 0.22, map: texKit.walnut(2), bumpMap: texKit.walnut(2), bumpScale: 0.024 },
-          marble:       { color: hasCol ? hex : '#ffffff', metalness: 0.02, roughness: 0.22, roughnessMap: texKit.marble(2), clearcoat: 0.78, clearcoatRoughness: 0.10, map: texKit.marble(2) },
-          leather:      { color: hasCol ? hex : '#ffffff', metalness: 0.02, roughness: 0.74, roughnessMap: texKit.leather(3), sheen: 0.42, map: texKit.leather(3), bumpMap: texKit.leather(3), bumpScale: 0.018 },
-          fabric:       { color: hasCol ? hex : '#ffffff', metalness: 0.0,  roughness: 0.90, sheen: 0.55, map: texKit.fabric(4), bumpMap: texKit.fabric(4), bumpScale: 0.025 },
-          cloth:        { color: hasCol ? hex : '#d8d2c6', metalness: 0.0,  roughness: 0.88, sheen: 0.55, sheenRoughness: 0.75 },
-          skin:         { color: hasCol ? hex : '#dfb597', metalness: 0.0,  roughness: 0.58, clearcoat: 0.08 },
-          glass:        { color: hasCol ? hex : '#eef4f6', metalness: 0.05, roughness: 0.06, transmission: 0.86, ior: 1.48, thickness: 0.8, transparent: true },
-          ceramic:      { color: hasCol ? hex : '#f4efe6', metalness: 0.05, roughness: 0.20, clearcoat: 0.78, clearcoatRoughness: 0.10 },
-          foliage:      { color: hasCol ? hex : '#4a6b48', metalness: 0.0,  roughness: 0.80, side: THREE.DoubleSide },
-          emissive:     { color: hex, emissive: new THREE.Color(hex), emissiveIntensity: extra.intensity != null ? extra.intensity : 2.2, roughness: 0.3 }
-        };
-        var base = Object.assign({ color: hex }, presets[kind] || { roughness: 0.65, metalness: 0.1 }, extra);
-        return new THREE.MeshPhysicalMaterial(base);
-      };
-      var sculpt = {
-        // 0. 倒角圆角体：工业设计精工必备（电脑机身/桌面/手机/平板/键帽/建筑构件），边缘自然吃高光
-        roundBox: function(w, h, d, radius, material){
-          var W = w || 1, H = h || 1, D = d || 1, r = Math.min(radius != null ? radius : Math.min(W, H, D) * 0.12, W * 0.45, D * 0.45, H * 0.45);
-          var bev = Math.min(r * 0.55, H * 0.35), innerH = Math.max(0.001, H - bev * 2);
-          var hw = Math.max(0.001, W / 2 - bev), hd = Math.max(0.001, D / 2 - bev), cr = Math.min(r, hw, hd);
-          var sh = new THREE.Shape();
-          sh.moveTo(-hw + cr, -hd);
-          sh.lineTo(hw - cr, -hd); sh.quadraticCurveTo(hw, -hd, hw, -hd + cr);
-          sh.lineTo(hw, hd - cr); sh.quadraticCurveTo(hw, hd, hw - cr, hd);
-          sh.lineTo(-hw + cr, hd); sh.quadraticCurveTo(-hw, hd, -hw, hd - cr);
-          sh.lineTo(-hw, -hd + cr); sh.quadraticCurveTo(-hw, -hd, -hw + cr, -hd);
-          var geo = new THREE.ExtrudeGeometry(sh, { depth: innerH, bevelEnabled: bev > 0.0005, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 8 });
-          geo.rotateX(-Math.PI / 2); geo.center();
-          var m = new THREE.Mesh(geo, material || matKit('metal', '#d8d4cc'));
-          m.castShadow = m.receiveShadow = true; return m;
-        },
-        // 0b. 任意 2D 轮廓倒角拉伸（支架/机翼/书立/门拱/标识/刀剑）
-        extrude: function(points2d, depth, bevel, material){
-          var sh = new THREE.Shape();
-          points2d.forEach(function(p, i){ if (i === 0) sh.moveTo(p[0], p[1]); else sh.lineTo(p[0], p[1]); });
-          sh.closePath();
-          var b = bevel != null ? bevel : Math.min((depth || 0.2) * 0.12, 0.05);
-          var geo = new THREE.ExtrudeGeometry(sh, { depth: depth || 0.2, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 2 });
-          geo.center();
-          var m = new THREE.Mesh(geo, material || matKit('metal', '#ccc8c0'));
-          m.castShadow = m.receiveShadow = true; return m;
-        },
-        // 1. 旋转体：2D 轮廓点 [[r,y], ...] 绕轴生成任意对称器物（火箭/瓶器/穹顶/灯笼/飞碟/柱体）
-        lathe: function(profile, material, segs){
-          var pts = profile.map(function(p){ return new THREE.Vector2(p[0], p[1]); });
-          var geo = new THREE.LatheGeometry(pts, segs || 28);
-          var m = new THREE.Mesh(geo, material || matKit('ceramic', '#dcd6cc'));
-          m.castShadow = m.receiveShadow = true; return m;
-        },
-        // 2. 样条管体：3D 路径点 [[x,y,z], ...] 扫掠出有机弯管（枝干/四肢/龙蛇/轨道/山路/触手）
-        tube: function(points, radius, material, segs){
-          var vecs = points.map(function(p){ return p.isVector3 ? p : new THREE.Vector3(p[0], p[1], p[2]); });
-          var curve = new THREE.CatmullRomCurve3(vecs);
-          var geo = new THREE.TubeGeometry(curve, segs || 36, radius || 0.2, 14, false);
-          var m = new THREE.Mesh(geo, material || matKit('wood', '#6b4e38'));
-          m.castShadow = m.receiveShadow = true; return m;
-        },
-        // 3. 有机噪点雕塑：同时兼容 BufferGeometry 与 Mesh，把任意几何体自然起伏化
-        organic: function(target, amp, freq, seed){
-          if (!target) return target;
-          var geo = target.isMesh ? target.geometry : target;
-          if (!geo || !geo.attributes || !geo.attributes.position) return target;
-          var pos = geo.attributes.position, a = amp != null ? amp : 0.25, f = freq || 1.4, sd = seed || 7;
-          for (var i = 0; i < pos.count; i++) {
-            var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-            var n = 1 + (fbm(x * f, z * f + y * f * 0.7, sd) - 0.45) * a;
-            pos.setXYZ(i, x * n, y * n, z * n);
-          }
-          geo.computeVertexNormals();
-          return target;
-        },
-        // 4. 高度场地形：自定义 heightFn(x, z) 生成任意地貌（悬崖/山谷/火山/沙丘/海岸）
-        heightmap: function(hOpts){
-          hOpts = hOpts || {};
-          var sz = hOpts.size || 80, seg = hOpts.segments || 72, amp = hOpts.height != null ? hOpts.height : 10, sd = hOpts.seed || 3;
-          var cLow = new THREE.Color(toHex(hOpts.colorLow, '#4b5a42')), cMid = new THREE.Color(toHex(hOpts.colorMid, '#6b655c')), cHigh = new THREE.Color(toHex(hOpts.colorHigh, '#a69f93'));
-          var geo = new THREE.PlaneGeometry(sz, sz, seg, seg); geo.rotateX(-Math.PI / 2);
-          var pos = geo.attributes.position, cols = new Float32Array(pos.count * 3), tc = new THREE.Color();
-          for (var i = 0; i < pos.count; i++) {
-            var x = pos.getX(i), z = pos.getZ(i);
-            var h = typeof hOpts.heightFn === 'function' ? hOpts.heightFn(x, z, fbm) : (fbm(x * 0.055, z * 0.055, sd) - 0.38) * amp;
-            pos.setY(i, h);
-            var k = Math.max(0, Math.min(1, (h + amp * 0.45) / (amp * 1.25 || 1)));
-            tc.copy(k < 0.5 ? cLow.clone().lerp(cMid, k * 2) : cMid.clone().lerp(cHigh, (k - 0.5) * 2));
-            cols[i*3] = tc.r; cols[i*3+1] = tc.g; cols[i*3+2] = tc.b;
-          }
-          geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-          geo.computeVertexNormals();
-          var m = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.04, flatShading: !!hOpts.flat }));
-          m.receiveShadow = m.castShadow = true; return m;
-        },
-        // 5. 动态流体水面：GLSL 波浪 + 菲涅尔天光反射（海面/湖泊/岩浆/星河水体）
-        water: function(wOpts){
-          wOpts = wOpts || {};
-          var sz = wOpts.size || 240, uTime = { value: 0 }; autoTimeUniforms.push(uTime);
-          var mat = new THREE.ShaderMaterial({
-            transparent: true,
-            uniforms: {
-              uTime: uTime,
-              uDeep: { value: new THREE.Color(toHex(wOpts.deepColor, '#0d2638')) },
-              uShallow: { value: new THREE.Color(toHex(wOpts.color, '#256078')) },
-              uSun: { value: new THREE.Color(toHex(wOpts.sunColor, '#ffcf96')) }
-            },
-            vertexShader: 'uniform float uTime;varying vec3 vW;varying float vH;void main(){vec3 p=position;float w=sin(p.x*0.18+uTime*1.3)*0.22+cos(p.y*0.24-uTime*1.1)*0.18+sin((p.x+p.y)*0.11+uTime*0.8)*0.14;p.z+=w;vH=w;vec4 wp=modelMatrix*vec4(p,1.0);vW=wp.xyz;gl_Position=projectionMatrix*viewMatrix*wp;}',
-            fragmentShader: 'uniform vec3 uDeep,uShallow,uSun;uniform float uTime;varying vec3 vW;varying float vH;void main(){vec3 V=normalize(cameraPosition-vW);vec3 N=normalize(vec3(sin(vW.x*0.4+uTime)*0.08,1.0,cos(vW.z*0.35-uTime*1.2)*0.08));float fres=pow(1.0-max(dot(N,V),0.0),3.2);vec3 L=normalize(vec3(0.4,0.55,-0.7));float spec=pow(max(dot(reflect(-L,N),V),0.0),64.0);vec3 col=mix(uDeep,uShallow,clamp(vH*1.5+0.45,0.0,1.0));col=mix(col,uSun*0.85,fres*0.48)+uSun*spec*1.2;gl_FragColor=vec4(col,0.92);}'
-          });
-          var mesh = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz, 72, 72), mat);
-          mesh.rotation.x = -Math.PI / 2; mesh.position.y = wOpts.y != null ? wOpts.y : -2;
-          return mesh;
-        },
-        // 6. GPU 群体散布 InstancedMesh：1 行铺开百千个元素（森林/楼群/草海/陨石带/花瓣/人群）
-        scatter: function(geo, material, count, placeFn){
-          var n = count || 100, im = new THREE.InstancedMesh(geo, material, n);
-          var dummy = new THREE.Object3D();
-          for (var i = 0; i < n; i++) {
-            dummy.position.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
-            if (typeof placeFn === 'function') placeFn(dummy, i, n);
-            dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix);
-          }
-          im.instanceMatrix.needsUpdate = true; im.castShadow = im.receiveShadow = true;
-          return im;
-        },
-        // 7. 物理贴合器：把 child 严丝合缝放到 surface（Mesh 或 Y 高度）正上方，x/z 相对 surface 中心偏移，彻底消灭浮空与错位！
-        placeOn: function(child, surface, x, z, sink){
-          if (!child) return child;
-          var topY = 0, cx = 0, cz = 0;
-          if (typeof surface === 'number') {
-            topY = surface;
-          } else if (surface && surface.isObject3D) {
-            surface.updateMatrixWorld(true);
-            var sBox = new THREE.Box3().setFromObject(surface);
-            if (!sBox.isEmpty()) {
-              topY = sBox.max.y;
-              cx = (sBox.min.x + sBox.max.x) * 0.5;
-              cz = (sBox.min.z + sBox.max.z) * 0.5;
-            }
-          }
-          if (typeof x === 'number') child.position.x = cx + x;
-          else if (surface && surface.isObject3D) child.position.x = cx;
-          if (typeof z === 'number') child.position.z = cz + z;
-          else if (surface && surface.isObject3D) child.position.z = cz;
-          child.updateMatrixWorld(true);
-          var cBox = new THREE.Box3().setFromObject(child);
-          if (!cBox.isEmpty()) {
-            child.position.y += (topY - cBox.min.y) - (sink || 0);
-            child.updateMatrixWorld(true);
-          }
-          return child;
-        },
-        // 8. 铰链枢轴：把盖板 lid 严密装在 base 后缘接缝处，pivot.setOpen(deg) 丝滑开合永不分离！
-        hinge: function(lid, base, angleDeg){
-          var pivot = new THREE.Group();
-          if (base && base.isObject3D) {
-            base.updateMatrixWorld(true);
-            var bBox = new THREE.Box3().setFromObject(base);
-            if (!bBox.isEmpty()) {
-              pivot.position.set((bBox.min.x + bBox.max.x) * 0.5, bBox.max.y, bBox.min.z);
-            }
-          }
-          if (lid && lid.isObject3D) {
-            lid.updateMatrixWorld(true);
-            var lBox = new THREE.Box3().setFromObject(lid);
-            if (!lBox.isEmpty()) {
-              lid.position.set(0, (lBox.max.y - lBox.min.y) * 0.5, 0);
-            }
-            pivot.add(lid);
-          }
-          pivot.setOpen = function(deg){
-            var d = typeof deg === 'number' ? deg : 108;
-            pivot.rotation.x = -(Math.max(0, Math.min(180, d)) - 90) * Math.PI / 180;
-          };
-          pivot.setOpen(angleDeg != null ? angleDeg : 108);
-          return pivot;
-        },
-        fbm: fbm
-      };
-      var api = {
-        THREE: THREE, scene: scene, camera: camera, renderer: renderer, orbit: orbit,
-        tex: texKit, fx: fx, mat: matKit, sculpt: sculpt,
-        fit: fitSceneToCamera,
-        setEnv: function(preset, asBg){
-          envPreset = preset || envPreset;
-          var next = bakeEnv(THREE, renderer, envPreset);
-          envRT.dispose(); envRT = next; scene.environment = envRT.texture;
-          if (asBg !== false && scene.background !== null) scene.background = envRT.texture;
-          else if (asBg === true) scene.background = envRT.texture;
-        },
-        onFrame: function(fn){ if (typeof fn === 'function') frameCbs.push(fn); }
-      };
-      // 防止模型漏解构 fx/sculpt/mat/tex/setEnv/fit/onFrame 导致中途 ReferenceError
-      window.fx = fx; window.sculpt = sculpt; window.mat = matKit; window.tex = texKit;
-      window.setEnv = api.setEnv; window.fit = api.fit; window.onFrame = api.onFrame;
-      try {
-        if (typeof setupFn === 'function') setupFn(api);
-      } catch (e) {
-        showErr(e);
-      }
-      // 永不黑屏 + 自动全局投/接影 + 永不悬空兜底
-      scene.traverse(function(o){
-        if (o && o.isMesh && !o.userData.__zzAutoFloor) {
-          var m = o.material;
-          var isEmissiveOnly = m && m.isMeshBasicMaterial;
-          if (!isEmissiveOnly) {
-            if (o.castShadow === false) o.castShadow = true;
-            if (o.receiveShadow === false) o.receiveShadow = true;
-          }
-        }
-      });
-      if (!scene.background && opts.bg !== 'transparent' && opts.envBg !== false) {
-        scene.background = envRT.texture;
-      }
-      ensureFallbackLights();
-      if (opts.floor !== false && envPreset !== 'space' && THREE.Box3) {
-        try {
-          var fbox = new THREE.Box3().setFromObject(scene);
-          if (!fbox.isEmpty()) {
-            var fsize = new THREE.Vector3(), fcenter = new THREE.Vector3();
-            fbox.getSize(fsize); fbox.getCenter(fcenter);
-            var hasWideFloor = false;
-            scene.traverse(function(o){
-              if (o && o.isMesh && o.geometry) {
-                o.geometry.computeBoundingBox();
-                var b = o.geometry.boundingBox;
-                if (b) {
-                  var sx = (b.max.x - b.min.x) * o.scale.x, sz = (b.max.z - b.min.z) * o.scale.z;
-                  if (sx > Math.max(24, fsize.x * 1.6) && sz > Math.max(24, fsize.z * 1.6)) hasWideFloor = true;
-                }
-              }
-            });
-            if (!hasWideFloor) {
-              var floorRad = Math.max(40, Math.max(fsize.x, fsize.z) * 5.5);
-              var floorGeo = new THREE.CircleGeometry(floorRad, 64);
-              floorGeo.rotateX(-Math.PI / 2);
-              var floorCol = envPreset === 'night' ? '#161b24' : envPreset === 'sunset' ? '#362d27' : '#ebe5da';
-              var floorMat = new THREE.MeshPhysicalMaterial({ color: floorCol, roughness: 0.86, metalness: 0.02 });
-              var floorMesh = new THREE.Mesh(floorGeo, floorMat);
-              floorMesh.position.set(fcenter.x, fbox.min.y - 0.006, fcenter.z);
-              floorMesh.receiveShadow = true;
-              floorMesh.userData.__zzAutoFloor = true;
-              scene.add(floorMesh);
-              if (!scene.fog) {
-                scene.fog = new THREE.FogExp2(floorCol, Math.min(0.035, 0.85 / floorRad));
-              }
-            }
-            // 将主阴影相机的视锥体紧贴实际物体包围盒，让 2048x2048 柔影像素 100% 集中到主角与桌面上！
-            if (fallbackKeyLight && fallbackKeyLight.castShadow) {
-              var maxD = Math.max(1.2, Math.max(fsize.x, fsize.y, fsize.z));
-              var pad = maxD * 0.95;
-              fallbackKeyLight.position.set(fcenter.x + maxD * 1.6, fcenter.y + maxD * 2.4, fcenter.z + maxD * 1.4);
-              fallbackKeyLight.target.position.copy(fcenter);
-              scene.add(fallbackKeyLight.target);
-              fallbackKeyLight.shadow.camera.left = -pad; fallbackKeyLight.shadow.camera.right = pad;
-              fallbackKeyLight.shadow.camera.top = pad; fallbackKeyLight.shadow.camera.bottom = -pad;
-              fallbackKeyLight.shadow.camera.near = Math.max(0.1, maxD * 0.1);
-              fallbackKeyLight.shadow.camera.far = maxD * 8;
-              fallbackKeyLight.shadow.camera.updateProjectionMatrix();
-            }
-          }
-        } catch (e) {}
-      }
-      if (Math.hypot(camera.position.x - initCamX, camera.position.y - initCamY, camera.position.z - initCamZ) > 0.05) {
-        syncOrbitFromCamera();
-      } else if (followTarget) {
-        followTarget.getWorldPosition(tmpFollow);
-        orbit.target.copy(tmpFollow);
-        if (!followOffset && opts.radius == null) { tRadius = orbit.radius = 14; orbit.maxDist = Math.max(orbit.maxDist, 120); }
-      } else if (opts.radius == null) {
-        fitSceneToCamera();
-      }
-      if (orbit.autoRotate === true) orbit.autoRotate = 0.18;
-      if (orbit.autoRotate === false) orbit.autoRotate = 0;
-
-      function tick(now){
-        if (!alive) return;
-        raf = requestAnimationFrame(tick);
-        if (!visible) { last = now; return; }
-        var dt = Math.min((now - last) / 1000, 0.05), t = (now - start) / 1000; last = now;
-        for (var u = 0; u < autoTimeUniforms.length; u++) autoTimeUniforms[u].value = t;
-        var damp = 1 - Math.exp(-10 * dt);
-        if (followTarget && orbit.enabled) {
-          followTarget.getWorldPosition(tmpFollow);
-          orbit.target.lerp(tmpFollow, Math.min(1, dt * 6));
-        }
-        if (orbit.enabled) {
-          if (orbit.autoRotate && !dragging) tTheta += orbit.autoRotate * dt;
-          orbit.theta += (tTheta - orbit.theta) * damp; orbit.phi += (tPhi - orbit.phi) * damp; orbit.radius += (tRadius - orbit.radius) * damp;
-          applyCam();
-        }
-        var preX = camera.position.x, preY = camera.position.y, preZ = camera.position.z;
-        for (var i = 0; i < frameCbs.length; i++) { try { frameCbs[i](t, dt); } catch (e) { showErr(e); alive = false; return; } }
-        // 如果模型在 onFrame 里直接接管了 camera.position（如电影跟拍运镜），自动让位不拉回
-        if (orbit.enabled && !dragging && Math.hypot(camera.position.x - preX, camera.position.y - preY, camera.position.z - preZ) > 0.02) {
-          syncOrbitFromCamera();
-        }
-        renderer.render(scene, camera);
-      }
-      var disposed = false;
-      function disposeScene(){
-        if (disposed) return;
-        disposed = true;
-        alive = false; cancelAnimationFrame(raf); ro && ro.disconnect(); envRT.dispose();
-        scene.traverse(function(o){
-          if (o.geometry) o.geometry.dispose();
-          if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){ m.dispose(); });
-        });
-        renderer.dispose();
-        if (!isCanvas && renderer.domElement && renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
-      }
-      api.dispose = disposeScene;
-      el.__zzDispose = disposeScene;
-      raf = requestAnimationFrame(tick);
-      addCleanup(disposeScene);
-      return api;
+    if (el && !el.style.height && !el.style.minHeight) el.style.height = ((opts && opts.height) || 300)+'px';
+    var canceled = false;
+    addCleanup(function(){ canceled = true; });
+    var pending = getSceneKit().then(function(create){
+      if(canceled || !el || !el.isConnected) return null;
+      return create(el, setup, opts);
     }).catch(function(e){ showErr(e); return null; });
-    var retP = prom;
-    retP.dispose = function(){ prom.then(function(a){ a && a.dispose && a.dispose(); }); };
-    return retP;
+    pending.dispose = function(){ canceled = true; pending.then(function(api){ if(api && api.dispose) api.dispose(); }); };
+    return pending;
   }
-
   function createSpring(init, opts){
     opts = opts || {}; var k = opts.k || 180, d = opts.d || 18, s = { value: init || 0, target: init || 0, v: 0 };
     s.step = function(dt){ s.v += ((s.target - s.value) * k - s.v * d) * dt; s.value += s.v * dt; return s.value; };
@@ -1279,13 +957,21 @@ body.zz-locked button[type="submit"], body.zz-locked button.primary, body.zz-loc
   window.addEventListener('error', function(e){ if (e && e.message) showErr(e.message); });
   window.addEventListener('unhandledrejection', function(e){ if (e && e.reason) showErr(e.reason); });
 
-  var _hRaf = 0;
+  var _hRaf = 0, placement = null;
+  function measureHeight(){
+    // Width-dependent option wrapping must settle before we report height.
+    var surface = placement ? placement() : '';
+    var h = Math.ceil(root.getBoundingClientRect().height) + 6;
+    // Inspect the actual composition, not an icon or a word in the model's source.
+    var stage = !!root.querySelector('canvas,video,.zz-stage,.zz-specimen,:scope > svg,.zz-layers > svg');
+    if (h > 6) parent.postMessage({ type: 'zz-widget-height', id: ID, height: Math.min(Math.max(h, 48), 1600),
+      stage: stage, surface: surface }, '*');
+  }
   function reportHeight(){
     if (_hRaf) return;
     _hRaf = requestAnimationFrame(function(){
       _hRaf = 0;
-      var h = Math.ceil(root.getBoundingClientRect().height) + 6;
-      if (h > 6) parent.postMessage({ type: 'zz-widget-height', id: ID, height: Math.min(Math.max(h, 48), 1600) }, '*');
+      measureHeight();
     });
   }
   window.ResizeObserver && new ResizeObserver(reportHeight).observe(root);
@@ -1297,20 +983,30 @@ body.zz-locked button[type="submit"], body.zz-locked button.primary, body.zz-loc
     if (cur.nodeType === 1) {
       for (var i = cur.attributes.length - 1; i >= 0; i--) { var n = cur.attributes[i].name; if (!next.hasAttribute(n)) cur.removeAttribute(n); }
       for (var j = 0; j < next.attributes.length; j++) { var a = next.attributes[j]; if (cur.getAttribute(a.name) !== a.value) cur.setAttribute(a.name, a.value); }
-      var max = Math.max(cur.childNodes.length, next.childNodes.length);
+      while (cur.childNodes.length > next.childNodes.length) cur.removeChild(cur.lastChild);
+      var max = next.childNodes.length;
       for (var k = 0; k < max; k++) {
         var c = cur.childNodes[k], nx = next.childNodes[k];
-        if (!nx) cur.removeChild(cur.lastChild);
-        else if (!c) cur.appendChild(nx.cloneNode(true));
+        if (!c) cur.appendChild(nx.cloneNode(true));
         else morphNode(c, nx);
       }
     }
   }
 
-  function runScriptsSequentially(list){
+  function runScriptsSequentially(list,title){
     var idx = 0;
     function next(){
-      if (idx >= list.length) { requestAnimationFrame(reportHeight); return; }
+      if (idx >= list.length) {
+        alignHiddenFaces(root,feedback,addCleanup);
+        prepareWidgetFields(root,title,feedback,addCleanup);
+        placement = ${props.state?.chat ? 'authoredSurface(root,addCleanup,title)' : 'null'};
+        watchPresetClocks(root,feedback,addCleanup);
+        discoverTabs();
+        // Offscreen cross-origin frames can have rAF suspended. Reserve
+        // their final space before the reader scrolls the next tool into view.
+        measureHeight();
+        return;
+      }
       var oldS = list[idx++], newS = document.createElement('script');
       for (var j = 0; j < oldS.attributes.length; j++) { var a = oldS.attributes[j]; newS.setAttribute(a.name, a.value); }
       if (oldS.src) {
@@ -1327,26 +1023,61 @@ body.zz-locked button[type="submit"], body.zz-locked button.primary, body.zz-loc
   }
 
   window.addEventListener('message', function(ev){
-    var d = ev.data; if (!d || d.id !== ID) return;
+    var d = ev.data; if (ev.source !== parent || !d || d.id !== ID) return;
+    if (d.type === 'zz-widget-size' && d.width > 0) {
+      var reflow = document.documentElement.style.getPropertyValue('--host-width') !== d.width + 'px';
+      document.documentElement.style.setProperty('--host-width', d.width + 'px');
+      if (d.height) document.documentElement.style.setProperty('--host-height', d.height + 'px');
+      if (d.stageHeight) document.documentElement.style.setProperty('--stage-height',d.stageHeight + 'px');
+      // The host preloads nearby frames. Even a "visible" sheet may have
+      // its next animation frame suspended when the outer frame goes away.
+      if (reflow && (!visible || placement) && root.childElementCount) measureHeight();
+      return;
+    }
     if (d.type === 'zz-widget-state' && d.state) {
       window.zzState = d.state; window.dispatchEvent(new CustomEvent('zz:state', { detail: d.state }));
     } else if (d.type === 'zz-widget-theme' && d.theme) {
       document.documentElement.setAttribute('data-dark', d.theme.dark ? '1' : '0');
+      window.dispatchEvent(new CustomEvent('zz:theme', { detail:{ dark: !!d.theme.dark } }));
       var vars = d.theme.vars || {}; for (var k in vars) document.documentElement.style.setProperty(k, vars[k]);
     } else if (d.type === 'zz-widget-visible') {
       visible = !!d.visible;
-      if (typeof d.expanded === 'boolean') isExpanded = d.expanded;
+      if (!visible) feedback.stop();
+      if (typeof d.expanded === 'boolean') {
+        isExpanded = d.expanded;
+        document.body.classList.toggle('zz-expanded', isExpanded);
+        // A details row may have changed height on the other surface even
+        // when both layouts share the same width and no resize is fired.
+        reportHeight();
+      }
+    } else if (d.type === 'zz-widget-scene' && installScene) {
+      installScene(d.code);
+      installScene = null;
     } else if (d.type === 'zz-widget-three-code') {
       localThreeCode = d.code || null;
       while (threeCodeWaiters.length) { try { threeCodeWaiters.pop()(localThreeCode); } catch (e) {} }
     } else if (d.type === 'zz-widget-lock') {
       locked = true; document.body.classList.add('zz-locked');
     } else if (d.type === 'zz-widget-patch') {
+      placement = null;
       if (d.runScripts) runCleanups();
       var tpl = document.createElement('template'); tpl.innerHTML = d.html || '';
       var nextRoot = document.createElement('div'); nextRoot.id = 'zz-root'; nextRoot.appendChild(tpl.content);
+      if (d.keepOpen) {
+        var pages=nextRoot.querySelectorAll('details'), before=root.querySelectorAll('details');
+        for (var j=0; j<pages.length && j<before.length; j++) pages[j].open=!pages[j].hidden && before[j].open;
+      }
       morphNode(root, nextRoot);
-      if (d.runScripts) runScriptsSequentially(Array.prototype.slice.call(root.querySelectorAll('script')));
+      if (d.runScripts) {
+        // A press-to-start widget has a real layout before its scripts run.
+        // Reserve it now, without starting the timer or waiting for a paint.
+        var started = false;
+        startWidget(root,Array.from(root.querySelectorAll('script')),function(list){
+          started = true;
+          runScriptsSequentially(list,d.title);
+        },addCleanup);
+        if (!started) measureHeight();
+      }
       requestAnimationFrame(reportHeight);
     }
   });
@@ -1367,16 +1098,17 @@ function syncHostContext() {
   syncVisibility();
 }
 
-function pushToIframe(forceRunScripts = false) {
+function pushToIframe(forceRunScripts = false, keepOpen = false) {
   const win = iframeEl.value?.contentWindow;
   if (!win || !iframeReady.value) return;
   const streaming = isStreaming.value;
-  const { html, hash } = prepareWidgetHtml(props.block.code || '', streaming);
+  const source = showOriginal.value ? props.block.code : focused.value?.code ?? props.block.code;
+  const { html, hash } = prepareWidgetHtml(source || '', streaming);
   const runScripts = !streaming && (!scriptsActivated || forceRunScripts);
   if (!forceRunScripts && !runScripts && hash === lastHash) return;
   lastHash = hash;
   if (runScripts) scriptsActivated = true;
-  win.postMessage({ type: 'zz-widget-patch', id: channelId, html, runScripts }, '*');
+  win.postMessage({ type: 'zz-widget-patch', id: channelId, html, runScripts, keepOpen, title:props.block.title }, '*');
 }
 
 function schedulePush() {
@@ -1387,6 +1119,7 @@ function schedulePush() {
   });
 }
 
+watch(showOriginal, () => { if (hasOriginal.value) pushToIframe(false,true); });
 watch(() => props.block.code, () => schedulePush());
 watch(() => props.block.streaming, (s) => { if (!s) pushToIframe(true); });
 watch(isHidden, () => syncVisibility());
@@ -1398,27 +1131,48 @@ function onKeyDown(ev: KeyboardEvent) {
 
 function onMessage(ev: MessageEvent) {
   const data = ev.data;
-  if (!data || typeof data !== 'object' || data.id !== channelId) return;
+  if (!data || typeof data !== 'object' || data.id !== channelId || !iframeEl.value || ev.source !== iframeEl.value.contentWindow) return;
   if (data.type === 'zz-widget-ready') {
     iframeReady.value = true;
+    measureFrame();
     syncHostContext();
     pushToIframe(!isStreaming.value);
-  } else if (data.type === 'zz-widget-height' && typeof data.height === 'number') {
-    frameHeight.value = Math.min(Math.max(Math.ceil(data.height) + 4, 48), 1600);
-  } else if (data.type === 'zz-widget-need-three') {
-    fetchLocalThreeCode().then((code) => {
-      iframeEl.value?.contentWindow?.postMessage({ type: 'zz-widget-three-code', id: channelId, code }, '*');
+  } else if (data.type === 'zz-widget-item' && Number.isInteger(data.ordinal) && data.ordinal>=0 && data.ordinal<256 && !isStreaming.value) {
+    pendingReveal = undefined;
+    const opened=openPages.value.filter(n=>n!==data.ordinal);
+    if (data.open===true) opened.unshift(data.ordinal);
+    openPages.value=opened;
+    if (data.open===true && data.pressed===true) revealPage(data.ordinal,data.top,data.bottom);
+  } else if (data.type === 'zz-widget-close') {
+    expanded.value = false;
+  } else if (data.type === 'zz-widget-height' && Number.isFinite(data.height)) {
+    const size=Math.min(Math.max(Math.ceil(data.height)+4,48),1600);
+    hasStage.value = data.stage === true;
+    if (!expanded.value) surface.value = data.surface==='dark' || data.surface==='light' || data.surface==='framed' ? data.surface : '';
+    if (expanded.value) fullFrameHeight.value=size;
+    else frameHeight.value=size;
+  } else if (data.type === 'zz-widget-need-scene' || data.type === 'zz-widget-need-three') {
+    if (!scriptsActivated) return;
+    const frame=iframeEl.value;
+    const scene=data.type==='zz-widget-need-scene';
+    const loading=scene ? import('./widgetScene.js?raw').then(m=>m.default).catch(()=>null) : fetchLocalThreeCode();
+    loading.then(code => {
+      if (frame !== iframeEl.value || ev.source!==frame.contentWindow) return;
+      frame.contentWindow?.postMessage({ type:scene?'zz-widget-scene':'zz-widget-three-code',id:channelId,code }, '*');
     });
   } else if (data.type === 'zz-widget-error' && typeof data.message === 'string') {
+    widgetError.value = true;
     emit('error', data.message);
+  } else if (data.type === 'zz-widget-edit') {
+    pendingAction.value = '';
+  } else if (data.type === 'zz-widget-focus' && !isStreaming.value) {
+    revealField(iframeEl.value,data.top,data.bottom);
   } else if (data.type === 'zz-widget-send' && typeof data.text === 'string') {
     const text = data.text.trim();
-    if (text && !submittedText.value) {
-      submittedText.value = text;
-      expanded.value = false;
-      collapsed.value = true;
-      iframeEl.value?.contentWindow?.postMessage({ type: 'zz-widget-lock', id: channelId }, '*');
-      emit('send', text);
+    // Generated code proposes an action. Only the host's visible submit control can commit it.
+    if (text && text.length <= 2000 && !props.historical && !submittedText.value && !isStreaming.value) {
+      pendingAction.value = text;
+      revealConfirmation(iframeEl.value, data.bottom);
     }
   }
 }
@@ -1434,21 +1188,65 @@ onMounted(() => {
         iframeEl.value?.contentWindow?.postMessage({ type: 'zz-widget-theme', id: channelId, theme: readHostTheme() }, '*');
       }
     });
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-scheme'] });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-skin', 'data-theme', 'data-color-scheme'] });
   }
 
-  if (typeof IntersectionObserver !== 'undefined' && iframeEl.value) {
-    visObserver = new IntersectionObserver((entries) => {
+});
+
+watch(iframeEl, frame => {
+  visObserver?.disconnect();
+  sizeObserver?.disconnect();
+  if (!frame) {
+    iframeReady.value = false;
+    scriptsActivated = false;
+    lastHash = -1;
+    return;
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    sizeObserver = new ResizeObserver(() => {
+      measureFrame();
+      // The committed height may still be animating when Vue finishes its patch.
+      pendingReveal?.();
+    });
+    sizeObserver.observe(frame);
+  }
+  if (typeof IntersectionObserver !== 'undefined') {
+    visObserver = new IntersectionObserver(entries => {
       inViewport = entries.some(e => e.isIntersecting);
       syncVisibility();
     }, { rootMargin: '120px' });
-    visObserver.observe(iframeEl.value);
+    visObserver.observe(frame);
   }
-});
+}, { flush: 'post' });
+
+// Popovers enter the top layer without moving or reloading a sandboxed document.
+watch(expanded, active => {
+  const root = stage.value;
+  measureFrame();
+  if (!root?.showPopover) {
+    if (!active) inlineHeight.value=0;
+    return;
+  }
+  if (active && root.isConnected) {
+    root.popover = 'manual';
+    root.showPopover();
+    toggleButton.value?.focus({preventScroll:true});
+    measureFrame();
+  } else {
+    if (root.matches(':popover-open')) root.hidePopover();
+    root.removeAttribute('popover');
+    // Keep the wrapper at its original height until the popover is back
+    // in flow. Dropping it a render earlier clamps scrollTop by one object.
+    inlineHeight.value=0;
+    toggleButton.value?.focus({preventScroll:true});
+  }
+}, { flush:'post' });
 
 onBeforeUnmount(() => {
+  popSpecimen();
   window.removeEventListener('message', onMessage);
   window.removeEventListener('keydown', onKeyDown);
+  sizeObserver?.disconnect();
   themeObserver?.disconnect();
   visObserver?.disconnect();
   if (rafId != null) window.cancelAnimationFrame(rafId);
@@ -1457,65 +1255,144 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 已提交且折叠：克制的单行回执 -->
-  <div v-if="isHidden" class="zz-widget-pill">
-    <span class="zz-pill-check" aria-hidden="true">✓</span>
-    <span class="zz-pill-text">{{ submittedText }}</span>
-    <button type="button" class="zz-pill-toggle" @click="collapsed = false">回看</button>
-  </div>
-
-  <!-- 使用 v-show 保留舞台与 3D 状态，收起自动冻结 GPU，回看秒开 -->
-  <section v-show="!isHidden" class="zz-widget" :class="{ 'is-streaming': isStreaming, 'is-done': !!submittedText, 'is-expanded': expanded }">
+  <WidgetReceipt v-if="isHidden" :title="block.title || (historical ? '交互物件' : submittedText || '交互物件')" @open="collapsed=false" />
+  <div v-if="!isHidden" class="zz-widget-space" :style="inlineHeight>0 ? {height:inlineHeight+'px'} : undefined">
+  <div ref="stage" :class="{ 'zz-widget-layer': expanded }" @click.self="expanded = false">
+  <section :role="expanded?'dialog':undefined" :aria-modal="expanded || undefined"
+    :aria-label="block.title||'交互物件'" class="zz-widget"
+    :class="{ 'is-streaming': isStreaming, 'is-done': !!submittedText, 'is-expanded': expanded, 'is-stage': hasStage }"
+    :data-surface="fitted ? surface : undefined">
     <div class="zz-widget-float">
+      <Shapes class="zz-widget-glyph" aria-hidden="true"/>
+      <strong :title="block.title">{{ shownTitle || (state?.chat ? '组件' : '现场') }}</strong>
       <span v-if="isStreaming" class="zz-widget-dot" title="生成中" />
-      <button v-if="submittedText && !expanded" type="button" class="zz-widget-mini" @click="collapsed = true">收起</button>
-      <button type="button" class="zz-widget-mini" @click="expanded = !expanded">{{ expanded ? '退出全屏' : '全屏' }}</button>
+      <span v-else-if="historical && state?.chat" class="zz-replay" title="原始卡片预览，不会再次发送">原卡预览</span>
+      <button v-if="selectedLine" type="button" class="zz-widget-mini zz-widget-quote" :aria-label="'引用：'+selectedLine.summary" @click="quotePage">引用<span> · {{selectedLine.summary}}</span><i aria-hidden="true">↗</i></button>
+      <button v-if="hasOriginal" type="button" class="zz-widget-mini" :aria-pressed="showOriginal" @click="showOriginal = !showOriginal">{{ showOriginal ? '简读' : '原件' }}</button>
+      <button v-if="submittedText && !expanded" type="button" class="zz-widget-mini zz-widget-control"
+        aria-label="收起" title="收起" @click="collapsed = true; emit('collapse')"><ChevronUp aria-hidden="true"/></button>
+      <button ref="toggleButton" type="button" class="zz-widget-mini zz-widget-control"
+        :aria-label="expandLabel" :title="expandLabel" :aria-expanded="expanded" @click="expanded = !expanded">
+        <Minimize2 v-if="expanded" aria-hidden="true"/><Expand v-else aria-hidden="true"/>
+      </button>
     </div>
 
+    <div class="zz-sheet-content">
     <iframe
       ref="iframeEl"
       class="zz-widget-frame"
-      :style="{ height: expanded ? 'calc(100vh - 56px)' : frameHeight + 'px' }"
-      sandbox="allow-scripts allow-forms"
+      :class="{ 'has-pages': openPages.length > 0 }"
+      :style="{ height:(expanded?fullFrameHeight:frameHeight)+'px' }"
+      sandbox="allow-scripts" referrerpolicy="no-referrer"
       :srcdoc="shellSrcDoc"
       :title="block.title || '交互组件'"
     />
+    </div>
+    <span v-if="widgetError" role="status" class="zz-widget-note">{{state?.chat ? '组件部分内容未能显示。' : '这个物件有部分内容未能显示。仍可以直接说出行动。'}}</span>
+    <div v-if="pendingAction" ref="confirmation" class="zz-proposed">
+      <p>{{ pendingAction }}</p>
+      <button type="button" @click="pendingAction = ''">取消</button>
+      <button type="button" :disabled="!canSubmit" @click="confirmAction">{{ state?.chat ? (canSubmit ? '发送消息' : '等待回复完成') : (canSubmit ? '发送行动' : '等待本幕完成') }}</button>
+    </div>
   </section>
+  </div>
+  </div>
 </template>
 
 <style scoped>
-.zz-widget-pill {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
-  margin: 10px 0; padding: 5px 12px; border-radius: 999px;
-  background: var(--surface-2, #F0EDE6); color: var(--muted, #716B64);
-  font-size: 12.5px; line-height: 1.4;
-}
-.zz-pill-check { font-weight: 600; color: var(--ink, #1C1A17); }
-.zz-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink, #1C1A17); }
-.zz-pill-toggle { border: 0; background: transparent; color: var(--muted, #716B64); font-size: 12px; padding: 0 2px; margin-left: 4px; cursor: pointer; flex-shrink: 0; }
-.zz-pill-toggle:hover { color: var(--ink, #1C1A17); }
 
+
+.zz-replay {color:var(--chat-quiet,var(--muted));font:12px/1.4 var(--sans);white-space:nowrap;flex:none;padding-inline:4px}
+.zz-widget-space {display:flow-root;min-width:0;margin:18px auto}
 .zz-widget {
-  position: relative; margin: 16px 0; padding: 14px; border-radius: 14px;
-  background: var(--surface, #FFFEFB);
-  box-shadow: 0 0 0 1px var(--line, rgba(28, 26, 23, 0.08)), 0 1px 2px rgba(28, 26, 23, 0.04);
-  color: var(--ink, #1C1A17);
+  color:var(--ink); background:var(--canvas,var(--surface)); border:1px solid var(--line);
+  width:100%; max-width:100%; min-width:0; margin:0; border-radius:16px;
+  padding:4px 12px 10px; box-sizing:border-box; overflow:hidden;
 }
-@media (prefers-color-scheme: dark) {
-  .zz-widget { background: var(--surface, #1E1D1A); box-shadow: 0 0 0 1px var(--line, rgba(255, 250, 240, 0.08)); color: var(--ink, #EDE9E2); }
+.zz-widget:not(.is-expanded) {overflow:clip}
+.zz-widget:not(.is-expanded) .zz-widget-float {
+  position:sticky;top:0;z-index:1;background:var(--canvas,var(--surface))
+}
+.zz-widget-frame.has-pages {transition:none}
+/* A popover's native backdrop lets input pass through. The top layer itself
+   covers the viewport; its sheet is the only scrollable area. Never move the
+   iframe between DOM parents or it will reload and lose local interactions. */
+.zz-widget-layer {
+  position:fixed; inset:0; z-index:9999; margin:0; border:0; padding:0;
+  width:100%; height:100%; max-width:none; max-height:none;
+  overflow:hidden; overscroll-behavior:contain;
+  background:var(--chat-shade,#19171255);backdrop-filter:blur(4px);
 }
 .zz-widget.is-expanded {
-  position: fixed; inset: 14px; z-index: 9999; margin: 0; padding: 18px 20px; border-radius: 20px;
-  box-shadow: 0 0 0 1px var(--line, rgba(28, 26, 23, 0.08)), 0 12px 32px rgba(0, 0, 0, 0.14), 0 32px 64px rgba(0, 0, 0, 0.18);
+  display:flex; flex-direction:column; position:absolute; inset:0;
+  margin:auto; padding:12px 16px; width:min(94vw,720px); height:fit-content; max-height:92dvh;
+  border-radius:22px; overscroll-behavior:contain; background:var(--chat-lift,var(--surface));
+  box-shadow:var(--chat-float,0 12px 50px #18151025);
 }
-.zz-widget-float { position: absolute; top: 10px; right: 12px; z-index: 5; display: flex; align-items: center; gap: 4px; opacity: 0; transition: opacity 140ms ease; }
-.zz-widget:hover .zz-widget-float, .zz-widget.is-streaming .zz-widget-float, .zz-widget.is-expanded .zz-widget-float { opacity: 1; }
-@media (hover: none) { .zz-widget-float { opacity: 0.85; } }
+.zz-sheet-content {min-width:0}
+.zz-widget.is-expanded .zz-sheet-content {flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.zz-widget.is-expanded iframe {transition:none}
+/* Documents and controls grow with the open rows. A visual stage still needs
+   a definite viewport for its canvas and camera, independent of the rows. */
+.zz-widget.is-expanded.is-stage {width:min(94vw,880px);height:92dvh}
+.zz-widget.is-expanded.is-stage iframe {min-height:100%}
+@media(max-width:620px) {
+  .zz-widget.is-expanded:not(.is-stage) {
+    inset:auto 0 0; margin:0; width:100%; max-height:calc(100dvh - max(18px,var(--safe-top,0px)));
+    padding:10px 18px max(16px,var(--safe-bottom,0px));border:0;border-radius:24px 24px 0 0;
+  }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .zz-widget.is-expanded:not(.is-stage) {animation:zz-reveal .2s var(--chat-ease,ease-out)}
+  @keyframes zz-reveal {from{opacity:0;transform:translateY(12px)}}
+  .zz-proposed p {animation:zz-offer .15s cubic-bezier(0,0,.2,1)}
+  @keyframes zz-offer {from{opacity:.5;transform:translateY(4px)}}
+}
+.zz-widget-float {display:flex;gap:6px;align-items:center;min-height:44px;flex:none}
+.zz-widget-float strong {flex:1; font:550 13px/1.5 var(--sans);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zz-widget-note {color:var(--muted);font:13px/1.6 var(--sans)}
+.zz-proposed {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.zz-widget:not(.is-expanded) .zz-proposed {position:sticky;bottom:0;background:var(--canvas,var(--surface));z-index:2;padding-bottom:6px}
+.zz-proposed p {flex-basis:100%;margin:0;max-height:28dvh;overflow:auto;font:15px/1.7 var(--sans);overflow-wrap:anywhere}
+.zz-proposed button {min-height:42px;padding:0 17px;border:0;background:var(--chrome);border-radius:24px;color:var(--ink);font:14px var(--sans);cursor:pointer}
+.zz-proposed button:last-child {background:var(--ink);color:var(--canvas)}
 .zz-widget-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent, #9A4B27); animation: zz-widget-pulse 1.1s ease-in-out infinite; }
 @keyframes zz-widget-pulse { 0%, 100% { opacity: 0.25; transform: scale(0.85); } 50% { opacity: 0.95; transform: scale(1.1); } }
 .zz-widget-mini {
   border: 0; background: color-mix(in srgb, var(--surface, #FFFEFB) 78%, transparent); backdrop-filter: blur(8px);
-  color: var(--muted, #716B64); padding: 3px 8px; border-radius: 8px; font-size: 12px; cursor: pointer;
+  color: var(--muted, #716B64); min-height: 44px; padding: 3px 8px; border-radius: 8px; font-size: 13px; cursor: pointer;
+}
+.zz-widget-glyph {flex:none;width:17px;height:17px;stroke-width:1.75;margin-right:2px;color:var(--chat-leaf,var(--ink))}
+.zz-widget-mini.zz-widget-control {
+  width:39px;height:40px;padding:0;border-radius:50%;min-height:40px;display:grid;
+  flex:none;place-items:center;color:var(--chat-quiet,var(--muted));background:transparent
+}
+.zz-widget-control svg {width:18px;height:18px;stroke-width:1.75}
+.zz-widget-mini.zz-widget-control:hover {background:var(--chat-hover,var(--surface-2));color:var(--chat-ink,var(--ink))}
+.zz-widget-mini.zz-widget-control:active {background:var(--chat-pressed,var(--surface-2))}
+.zz-widget-mini.zz-widget-quote {display:flex;align-items:center;gap:3px;color:var(--accent);min-height:44px;white-space:nowrap}
+.zz-widget-mini.zz-widget-quote i{font-style:normal}
+.zz-widget-mini.zz-widget-quote span {overflow:hidden;text-overflow:ellipsis;max-width:6em}
+@media(max-width:520px){
+  .zz-widget-mini.zz-widget-quote span{display:none}
+  .zz-widget-mini { min-width:40px; padding-inline:4px; white-space:nowrap }
+  .zz-widget-float {gap:2px}
+}
+@media(max-width:360px){
+  .zz-widget-mini.zz-widget-quote i{display:none}
+  .zz-widget-mini.zz-widget-quote{justify-content:center}
+  .zz-widget-mini{min-width:36px;padding-inline:3px}
+  .zz-widget-float{gap:1px}
 }
 .zz-widget-mini:hover { color: var(--ink, #1C1A17); background: var(--surface-2, rgba(28, 26, 23, 0.06)); }
-.zz-widget-frame { display: block; width: 100%; border: 0; background: transparent; transition: height 140ms ease, opacity 140ms ease; }
+.zz-widget-frame { display: block; min-width:0; max-width:100%; width: 100%; border: 0; background: transparent; transition: height 140ms ease, opacity 140ms ease; }
+/* Keep following touch targets still during remeasurement. Leave feedback
+   inside the widget and the desktop transition intact. */
+@media (pointer:coarse), (hover:none) {
+  .zz-widget-frame {transition-property:opacity}
+}
+@media(prefers-reduced-motion:reduce) {
+  .zz-widget-frame {transition:none}
+  .zz-widget-dot {animation:none}
+}
 </style>

@@ -241,3 +241,91 @@ for(const fault of ['root','complete']){
  console.log('PASS R11 last-slot clear rollback '+fault);
 }
 state=await seed(10);assert.equal(await s.replaceWorldConfirmed(s.captureTurnHead(state),state,null,()=>true),'conflict');console.log('PASS R11 empty-last-slot operation rejects multi-slot deletion');
+
+// One live turn can change a legacy field without writing a V2 command. A
+// restart must compare against the published header, still inside the same
+// transaction as the history, receipts and final save CAS.
+if (!baseline) {
+  const {commitTimeline}=await load('core/timeline.ts')
+  const {submitSettledTurn}=await load('core/settlement.ts')
+  const {readActiveHeaderInTx}=await load('core/saveSnapshotRecords.ts')
+  const slotId='s:main'
+  async function loopFixture() {
+    setup()
+    const start=doc(0)
+    const st=start.slots[0].state
+    st.mechanism='time-loop'
+    st.messages=[{role:'user',content:'到馆'},{role:'assistant',content:'05:57，苏芮醒来。'}]
+    commitTimeline(st,st.messages[1].content,1,{opening:true})
+    db.kv.set('saves',JSON.stringify(start))
+    await s.bootSaves()
+    const initial=s.activeSlot().state
+    const live=structuredClone(initial)
+    live.messages.push({role:'user',content:'留张纸签'},{role:'assistant',content:'她把纸签塞进了口袋。'})
+    addEvent(live,{source:'ai',turn:3,at:145,summary:'有了纸签'})
+    live.chronicle.大事记='登记册有两条记录。'
+    live.dash.items.push({name:'纸签',qty:1,desc:'本轮才写'})
+    live.stats.health=37
+    assert.equal(await s.saveTurnCandidate(s.captureTurnHead(initial),initial,live),'saved')
+    assert.notEqual(db.slots.get(slotId).state.stats.health,37)
+    return live
+  }
+  async function prepareReturn(live, prior=live) {
+    const candidate=structuredClone(live)
+    const raw='午夜。\n[界] {"move":"restart","reason":"午夜","memory":["登记册有两条记录"]}'
+    candidate.messages.push({role:'user',content:'守到午夜'},{role:'assistant',content:raw})
+    const turn=candidate.messages.length-1
+    const working=structuredClone(candidate)
+    const batchId='test-return-01'
+    const {commands}=commitTimeline(working,raw,turn,{batchId,prior})
+    await submitSettledTurn({state:candidate,working,slotId,batchId,turn,raw,plan:null,
+      timelineCommands:commands,crisisCommands:[],atomicCandidate:true,submit:()=>assert.fail('must use preview')})
+    return candidate
+  }
+  {
+    const live=await loopFixture()
+    const head=s.captureTurnHead(live)
+    ops=[]
+    await dbmod.runV2Transaction(['kv'],'readonly',async tx=>{
+      const own=await readActiveHeaderInTx(tx,slotId)
+      assert.equal(own.state.stats.health,37)
+      assert.equal(await readActiveHeaderInTx(tx,'s:main:other'),null)
+    })
+    assert.ok(ops.every(o=>!o.key?.includes(':messages:')))
+    const other=JSON.stringify(JSON.parse(await logical()).slots[1])
+    const next=await prepareReturn(live)
+    assert.equal(await s.saveTurnCandidate(head,live,next),'saved')
+    s.resetSavesForTests()
+    await s.bootSaves()
+    const result=s.activeSlot().state
+    assert.equal(result.timeline.iteration,2)
+    assert.deepEqual(result.timeline.memory,['登记册有两条记录'])
+    assert.equal(result.dash.items.length,0)
+    assert.equal(result.stats.health,result.timeline.checkpoint.stats.health)
+    assert.equal(result.chronicle.大事记,undefined)
+    assert.equal(JSON.stringify(JSON.parse(await logical()).slots[1]),other)
+    console.log('PASS loop reset after legacy writes; memory, fields, isolated slots and reload')
+  }
+  {
+    const live=await loopFixture()
+    const wrong=structuredClone(live)
+    wrong.stats.health=9
+    const untouched=await logical()
+    await assert.rejects(prepareReturn(live,wrong),/CONFLICT.*reset.stats/)
+    assert.equal(await logical(),untouched)
+    const head=s.captureTurnHead(live)
+    const next=await prepareReturn(live)
+    const physical=structuredClone(db)
+    const root=db.kv.get('saves')
+    const hkey=[...db.kv.keys()].find(k=>k.includes('"s:main":header'))
+    const header=JSON.parse(db.kv.get(hkey))
+    header.state.timeline.iteration++
+    db.kv.set(hkey,JSON.stringify(header))
+    const competing=structuredClone(db)
+    assert.notEqual(await s.saveTurnCandidate(head,live,next),'saved')
+    assert.deepEqual(db,competing)
+    assert.deepEqual(db.kv.get('saves'),root)
+    assert.deepEqual(db.tx,physical.tx)
+    console.log('PASS loop reset rejects stale prior or concurrent checkpoint change without a partial receipt')
+  }
+}

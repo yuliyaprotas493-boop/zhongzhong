@@ -101,43 +101,6 @@ html, body {
   html, body {
     background-color: var(--chrome);
   }
-  .game-shell.active {
-    background: var(--chrome);
-    padding: 8px 8px 8px 0;
-    gap: 0;
-    transition: padding var(--d-2) var(--ease);
-  }
-  .game-shell.active[data-sidebar-collapsed="1"] {
-    padding-left: 8px;
-  }
-  .game-shell.active[data-sidebar-collapsed="1"] > nav,
-  .game-shell.active[data-sidebar-collapsed="1"] > .tabbar,
-  .game-shell.active[data-sidebar-collapsed="1"] > .dock {
-    display: none;
-  }
-  .game-shell.active .feed {
-    position: relative;
-    background: var(--canvas);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow-sm);
-  }
-}
-
-/* 画布顶边 2px 赭石阅读进度条（zz-shell-spec.md §7.3：全壳唯一赭石品牌时刻） */
-.zz-read-progress {
-  position: sticky;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  margin: -14px -16px 12px;
-  background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: left center;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 12;
-  transition: opacity var(--d-1) var(--ease);
 }
 
 /* 顶栏：毛玻璃静谧贴顶；未滚动无底线，滚动 >4px 后 150ms 浮现 1px 细线 */
@@ -199,7 +162,7 @@ html, body {
 }
 
 /* 底部悬浮 Composer（圆角 20，外层渐隐用 --canvas） */
-.composer-wrap, .input-bar-wrap {
+.input-bar-wrap {
   background: linear-gradient(to top, var(--canvas) 62%, transparent);
 }
 .composer {
@@ -283,7 +246,7 @@ html, body {
 }
 
 /* 侧栏/底栏通透静谧 */
-.tabbar, nav.dock {
+nav.dock {
   background: color-mix(in srgb, var(--canvas) 90%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);

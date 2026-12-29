@@ -1,7 +1,7 @@
 import { createLiquidGlass, supportsRefraction } from './liquid-glass';
 
 const selector = [
-  '.gate-actions > :is(.gate-start, .gate-resume)', '.tabbar',
+  '.gate-actions > :is(.gate-start, .gate-resume)', '.book-nav',
   '.home-btn', '.form-submit',
   '.saves-page :is(.action-btn, .mini-btn)',
   '.settings-group > :is(.settings-row, .settings-item):not(.settings-root-row)', '.more-search',

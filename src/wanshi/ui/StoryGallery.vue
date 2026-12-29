@@ -7,7 +7,7 @@ import { galleryPlan } from '../genui/art-policy/galleryLayout';
 import { avifSize } from '../genui/art-policy/avif-size';
 import { measureCopy } from '../genui/art-policy/measure';
 
-const p = defineProps<{ names: readonly string[]; registry?: TujianRegistry }>();
+const p = defineProps<{ names?: readonly string[]; registry?: TujianRegistry; images?: readonly string[] }>();
 // This presentation layer takes preexisting offline raster assets from the slot.
 const bitmap = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,/i;
 function readableBitmap(source: string | undefined) {
@@ -48,7 +48,12 @@ function sizeFor(src: string): {w:number;h:number} | undefined {
     }
   } catch { /* Unknown dimensions keep a fixed, uncropped fallback frame. */ }
 }
-const figures = computed(() => p.names.map(name => {
+// Attachments belong to the message, not the story registry. Never treat
+// arbitrary Markdown or a provider-supplied URL as permission to fetch it.
+const figures = computed(() => p.images ? p.images.map((image,i)=>{
+  const src = readableBitmap(image);
+  return {name:'配图 '+(i+1),src,caption:'',size:sizeFor(src)};
+}) : (p.names ?? []).map(name => {
   const found = p.registry?.entries[name]; const src = readableBitmap(found?.image);
   return { name, src, caption:found?.desc || '', size:sizeFor(src) };
 }));
@@ -72,7 +77,7 @@ const plan=computed(()=>galleryPlan(figures.value.map(item=>({
   available:!!item.src,
   ratio:item.size ? item.size.w/item.size.h : undefined,
   caption:item.caption,
-})), galleryWidth.value));
+})), galleryWidth.value, p.images ? 'reply' : 'story'));
 // Browser-native lazy loading may fetch far outside a scrolling reading pane.
  // Only the long-caption list needs this gate; the horizontal rail already
  // mounts only nearby slides. Preserve existing frames and titles throughout.
@@ -127,7 +132,19 @@ function containTab(e: KeyboardEvent) {
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();stepImage(e.key==='ArrowLeft'?-1:1);}
 }
 const page=ref(0), previewPage=ref(0);
-watch(()=>p.names.length,n=>{page.value=pageIndex(page.value,n);previewPage.value=pageIndex(previewPage.value,n);});
+const overview=ref(false);
+watch(()=>figures.value.length,n=>{page.value=pageIndex(page.value,n);previewPage.value=pageIndex(previewPage.value,n);});
+watch(()=>p.images,(images,previous)=>{
+  if (images && previous && images.length===previous.length && images.every((src,i)=>src===previous[i])) return;
+  overview.value=false;page.value=previewPage.value=0;errors.value.clear();dialog.value?.close();
+});
+function jumpTo(i:number) {
+  page.value=previewPage.value=i;
+  overview.value=false;
+  const rail=gallery.value?.querySelector<HTMLElement>('.g-page-rail');
+  rail?.focus({preventScroll:true});
+  rail?.scrollIntoView({block:'nearest'});
+}
 const captionIndex=computed(()=>pageIndex(previewPage.value,figures.value.length));
 const ratio=computed(()=>pageRatio(figures.value.map(item=>item.size ? item.size.w/item.size.h : undefined)));
 const slides=computed(()=>figures.value.map((item,i)=>item.src&&!errors.value.has(item.src)
@@ -137,17 +154,31 @@ const slides=computed(()=>figures.value.map((item,i)=>item.src&&!errors.value.ha
   : h('p',{class:'g-flow-missing'},item.name+'：图片暂不可用')));
 </script>
 <template>
-  <div v-if="figures.every(item => !item.src)" class="block"><p v-for="(item,i) in figures" :key="i" class="g-flow-missing"><strong>{{ item.name }}</strong><template v-if="item.caption">：{{ item.caption }}</template></p></div>
-  <div v-else ref="gallery" class="g-flow-gallery block" :data-gallery-layout="plan.kind">
+  <p v-if="images && figures.every(item=>!item.src)" class="g-flow-missing">配图暂不可用</p>
+  <div v-else-if="figures.every(item => !item.src)" class="block"><p v-for="(item,i) in figures" :key="i" class="g-flow-missing"><strong>{{ item.name }}</strong><template v-if="item.caption">：{{ item.caption }}</template></p></div>
+  <div v-else ref="gallery" class="g-flow-gallery block" :class="{'reply-images':images}" :data-gallery-layout="plan.kind">
     <template v-if="plan.kind === 'paged'">
       <Carousel :items="slides" :index="page" :ratio="ratio" media @preview="previewPage=$event" @settle="page=$event;previewPage=$event" />
       <!-- Captions share a single measured grid row; changing slides does not move the following prose. -->
-      <div class="g-page-caption-slot">
+      <div v-if="!images" class="g-page-caption-slot">
         <p v-for="(item, i) in figures" :key="item.name + ':' + i" class="g-page-caption"
            :class="{ 'is-unshown': i !== captionIndex }" :aria-hidden="i !== captionIndex ? 'true' : undefined">
           <strong>{{ item.name }}</strong><template v-if="item.caption"> · {{ item.caption }}</template>
         </p>
       </div>
+      <template v-else>
+        <button class="gallery-browse" type="button" :aria-expanded="overview" @click="overview=!overview">
+          {{ overview ? '收起缩略图' : '浏览全部 '+figures.length+' 张' }}
+        </button>
+        <div v-if="overview" class="gallery-index">
+          <button v-for="(item,i) in figures" :key="i" type="button" :disabled="!item.src || errors.has(item.src)"
+            :aria-label="'跳至第 '+(i+1)+' 张'" :aria-current="captionIndex===i?'true':undefined"
+            @click="jumpTo(i)">
+            <img v-if="item.src && !errors.has(item.src)" loading="lazy" decoding="async" :src="item.src" :alt="item.name" @error="errors.add(item.src)" />
+            <span v-else>不可用</span>
+          </button>
+        </div>
+      </template>
     </template>
     <ul v-else role="list">
       <li v-for="(item,i) in figures" :key="item.name + ':' + i"
@@ -164,9 +195,9 @@ const slides=computed(()=>figures.value.map((item,i)=>item.src&&!errors.value.ha
               loading="lazy" decoding="async" @error="errors.add(item.src)" />
             <span v-if="errors.has(item.src)" class="g-plate-error-note" aria-hidden="true">图片暂不可用</span>
           </button>
-          <figcaption><strong>{{ item.name }}</strong><template v-if="item.caption"> · {{ item.caption }}</template></figcaption>
+          <figcaption v-if="!images"><strong>{{ item.name }}</strong><template v-if="item.caption"> · {{ item.caption }}</template></figcaption>
         </figure>
-        <p v-else class="g-flow-missing">{{ item.name }}<template v-if="item.caption"> · {{ item.caption }}</template></p>
+        <p v-else class="g-flow-missing">{{ item.name }}<template v-if="images"> 暂不可用</template><template v-if="item.caption"> · {{ item.caption }}</template></p>
       </li>
     </ul>
     <dialog ref="dialog" :aria-label="current?.name || '查看原图'" @close="close" @keydown="containTab">
@@ -177,3 +208,24 @@ const slides=computed(()=>figures.value.map((item,i)=>item.src&&!errors.value.ha
     </dialog>
   </div>
 </template>
+
+<style scoped>
+.reply-images {margin:6px 0 16px;min-width:0}
+.reply-images .g-flow-plate img {object-position:center;border-radius:10px}
+.reply-images :deep(.g-page-rail) {border-radius:12px;background:var(--ed-wash)}
+.gallery-browse,.gallery-index button {
+  min-height:44px;min-width:44px;border:0;background:none;color:var(--chat-leaf);
+  padding:0;font:500 13px/1.4 var(--sans);cursor:pointer
+}
+.gallery-index {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(70px,100%),1fr));gap:7px}
+.gallery-index button {aspect-ratio:1;border-radius:8px;background:var(--ed-wash);overflow:hidden}
+.gallery-index button[aria-current] {outline:2px solid var(--chat-leaf);outline-offset:1px}
+.gallery-index img {display:block;width:100%;height:100%;object-fit:contain}
+@media(prefers-reduced-motion:no-preference){
+  .gallery-index button,.reply-images .g-flow-plate button {transition:scale .16s ease-out}
+  .gallery-index button:active,.reply-images .g-flow-plate button:active {scale:.975}
+}
+@media(prefers-reduced-motion:reduce){
+  .reply-images dialog,.reply-images dialog::backdrop {transition:none}
+}
+</style>

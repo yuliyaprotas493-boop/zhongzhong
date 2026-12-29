@@ -2504,7 +2504,6 @@ html:not([data-theme]), html[data-theme="light"] {
 .theme-night :where(.reader-page) .rd-leaf-kicker,
 .theme-night :where(.reader-page) .rd-leaf-quote,
 .theme-night :where(.reader-page) .rd-leaf-meta,
-.theme-night :where(.reader-page) .reader-progress span { color: color-mix(in srgb, var(--reader-muted) 82%, transparent); }
 .theme-night :where(.reader-page) .rd-spacing,
 .theme-night :where(.reader-page) .rd-step { background: var(--folio-field); border-color: var(--reader-line); color: var(--reader-muted); }
 .theme-night :where(.reader-page) .rd-spacing[aria-pressed="true"] { background: var(--folio-selected); border-color: var(--reader-accent); color: var(--reader-accent); }

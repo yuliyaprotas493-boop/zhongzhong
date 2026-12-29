@@ -61,6 +61,25 @@ function parseManifest(raw: unknown): Manifest {
   return raw as unknown as Manifest;
 }
 
+// A branch reset touches only the slot's saved fields, never the dialogue pages.
+// Verify its identity in the root before using the authoritative header.
+export async function readActiveHeaderInTx(tx: V2StoreTx, id: string): Promise<Obj | null> {
+  const raw = await tx.get(SNAPSHOT_STORE, SNAPSHOT_ROOT);
+  if (raw == null) return null;
+  const manifest = typeof raw === 'string' ? null : parseManifest(raw);
+  const doc: unknown = JSON.parse(manifest ? manifest.root : raw as string);
+  if (!object(doc) || doc.activeId !== id || !Array.isArray(doc.slots)) return null;
+  if (!manifest) {
+    const matches = doc.slots.filter(s => object(s) && s.id === id);
+    return matches.length === 1 ? matches[0] : null;
+  }
+  if (!manifest.slots.some(slot => slot.id === id && slot.messageCount !== null)) return null;
+  const value = await tx.get(SNAPSHOT_STORE, headerKey(id));
+  if (typeof value !== 'string') return bad('missing slot header');
+  const header: unknown = JSON.parse(value);
+  return object(header) && header.id === id ? header : bad('invalid slot header');
+}
+
 export async function readSnapshotInTx(tx: V2StoreTx): Promise<Snapshot> {
   const raw = await tx.get(SNAPSHOT_STORE, SNAPSHOT_ROOT);
   if (raw === undefined) return { json: null, root: null, records: new Map() };

@@ -46,7 +46,7 @@ export function mountMotion(){
    }
    const box=el.getBoundingClientRect()
    const center={value:Math.max(0,Math.min(100,100*(e.clientX-box.left)/Math.max(1,box.width)))}
-   const surface=el.matches('.tab-btn,.pb-category,.mp-row,.pr-plus')
+   const surface=el.matches('.book-tab,.pb-category,.mp-row,.pr-plus')
    const identity=el.closest<HTMLElement>('[data-group-id]')?.dataset.groupId??'shell'
    b=core.bind(identity+'.'+(++id),{press:{initial:0,min:0,max:1,paint:v=>{
     if(!v){

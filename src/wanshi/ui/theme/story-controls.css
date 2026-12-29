@@ -1,17 +1,4 @@
 @layer reading {
-/* Keep the full scrollport. Reserve room at the end, not a cut through every row. */
-.tab-pane .feed {
-  /* The dock moves by itself. A collapse must not move the scroll limit as well. */
-  --feed-clearance: calc(var(--nav-height) + var(--nav-edge) + var(--vp-keyboard-height) + var(--composer-measured-height, 100px) + 16px);
-  padding-bottom: var(--feed-clearance);
-  scroll-padding-bottom: var(--feed-clearance);
-}
-@media (min-width:1024px) {
-  .tab-pane .composer-wrap { position: absolute; inset: auto 0 0; }
-  .tab-pane .feed { --feed-clearance: calc(var(--composer-measured-height, 100px) + var(--sp-8)); }
-}
-
-.tab-pane { --story-measure: 46rem; }
 /* P1 inherits the reader's font and ink. Only the reading column owns the paper. */
 .feed {
   --p1-paper: var(--paper);
@@ -211,13 +198,9 @@
 }
 
 /* 同一个栏宽约束正文、每轮交互和落笔处。 */
-.tab-pane .feed .feed-inner { max-width: var(--story-measure); margin-inline: auto; }
 .feed .assistant-group, .feed .assistant-group > [data-block-id],
 .feed .story-composition .g-composition, .feed .assistant-group .prose {
   width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
-}
-@media (min-width:1024px) {
-  .tab-pane .composer-wrap > .composer { max-width: var(--story-measure); margin-inline: auto; }
 }
 .composer .send-btn:has(> span) {
   width: auto; padding-inline: 12px; white-space: nowrap; color: var(--ink);

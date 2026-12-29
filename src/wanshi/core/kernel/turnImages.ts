@@ -1,6 +1,9 @@
 import { toRaw } from 'vue';
 import type { GameState } from '../../types';
 
+// Both message projections read the same saved attachments, including v1.
+export const msgImgs = (m: { images?: string[]; image?: string }): string[] => Array.isArray(m.images) ? m.images : (m.image ? [m.image] : []);
+
 export const imageJobs = new WeakMap<GameState, Map<string, Promise<string | undefined>>>();
 export const protagonistImages = new WeakMap<GameState, Map<string, { image: string; prompt: string}>>();
 const imageSuccessors = new WeakMap<GameState, GameState>();

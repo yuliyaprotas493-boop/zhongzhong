@@ -127,8 +127,18 @@ export function backfillMessageIdentity(st: GameState): number {
 export function remapAfterMessageRemoval(st: GameState, removed: ReadonlySet<number>): void {
   if (!removed.size) return;
   const sorted = [...removed].sort((a, b) => a - b);
-  const shift = (index: number) => sorted.filter(r => r < index).length;
-  const shiftInclusive = (index: number) => sorted.filter(r => r <= index).length;
+  // A large interrupted import can have many gaps. Find the prefix count
+  // without rescanning (and allocating) the removed list for every reference.
+  const shift = (index: number) => {
+    let lo = 0, hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sorted[mid] < index) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const shiftInclusive = (index: number) => shift(index) + Number(removed.has(index));
   if (st.historySummaries) {
     const next: NonNullable<GameState['historySummaries']> = {};
     for (const [k, record] of Object.entries(st.historySummaries)) {
@@ -141,18 +151,23 @@ export function remapAfterMessageRemoval(st: GameState, removed: ReadonlySet<num
     st.historySummaries = next;
   }
   if (st.timeline && typeof st.timeline.boundary === 'number') {
-    st.timeline.boundary -= shiftInclusive(st.timeline.boundary);
+    const { boundary, checkpointTurn } = st.timeline;
+    // Boundary 0 is the opening sentinel. A missing checkpoint is not the
+    // previous message (it might even be a player's action).
+    if (boundary > 0) st.timeline.boundary = Math.max(0, boundary - shiftInclusive(boundary));
+    if (Number.isSafeInteger(checkpointTurn) && checkpointTurn >= 0)
+      st.timeline.checkpointTurn = removed.has(checkpointTurn) ? -1 : checkpointTurn - shift(checkpointTurn);
   }
   if (st.ledger && typeof st.ledger.checkedFromTurn === 'number') {
     st.ledger.checkedFromTurn -= shift(st.ledger.checkedFromTurn);
   }
-  for (const e of st.eventLog?.events ?? []) {
-    if (typeof e.turn !== 'number') continue;
+  for (const e of Array.isArray(st.eventLog?.events) ? st.eventLog.events : []) {
+    if (typeof e?.turn !== 'number') continue;
     if (removed.has(e.turn)) { e.interrupted = true; e.turn -= shiftInclusive(e.turn); }
     else e.turn -= shift(e.turn);
   }
-  for (const e of st.ledger?.entries ?? []) {
-    if (typeof e.turn === 'number') e.turn -= shiftInclusive(e.turn);
+  for (const e of Array.isArray(st.ledger?.entries) ? st.ledger.entries : []) {
+    if (typeof e?.turn === 'number') e.turn -= shiftInclusive(e.turn);
   }
   if (st.messageOrigin && typeof st.messageOrigin.index === 'number'
     && st.messageOrigin.index >= 0) {

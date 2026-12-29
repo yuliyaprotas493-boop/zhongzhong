@@ -74,7 +74,7 @@ test('提示只含技能名、不含正文：提醒有技能可用，不替模�
   const hint = renderSkillHint(found);
   expect(hint).toContain('写打斗');
   expect(hint).toContain('read_skill');
-  expect(hint).not.toContain('先交代六件事');
+  expect(hint).not.toContain('先在心里理清位置');
   expect(hint).not.toContain('发力点');
   expect(renderSkillHint([])).toBe('');
 });

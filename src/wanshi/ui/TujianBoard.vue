@@ -1,28 +1,59 @@
 <script setup lang="ts">
 // 图鉴主体 · 收纳版：分组手风琴默认收起；「人物」双栏目（名录 / 按等级陈列）；
 // 陈列页境界架照外面的路子收放，AI 立了哪几档就自动出几架；点卡放大左右换人；点条目推入详情页
+import { vHorizontalPan } from '../shell/horizontalPan'
 import AdaptiveList from './AdaptiveList.vue';
 import { computed, ref, watch, type Component } from 'vue';
 import {
   Activity, BookOpen, ClipboardList, Coins, Flag, Gem, Layers, MapPin, MountainSnow,
-  ChevronRight, Orbit, Package, PawPrint, Pill, ScrollText, Search, Shapes, Sword, User,
+  ChevronLeft, ChevronRight, Orbit, Package, PawPrint, Pill, ScrollText, Search, Shapes, Sword, User, X,
 } from './icons';
-import type { GameState } from '../types';
+import type { GameState, WidgetBlock } from '../types';
+import { isFormLabel } from '../core/storyDetails';
+import { completedWidgets } from '../protocol/widgetFence';
+import { narrativeLines } from '../core/loopRecall';
+import { readCharacter } from '../core/character';
+import { passageMatcher } from '../core/storyIndex'
+import { heroEntry, onlyHeroName, identityLine, profileFacts, personalPassages, matchesPublicEntry } from '../core/entryPresentation'
+import { storyCast, encounterText, encounters } from '../core/nameLinks'
+import type { SceneSource } from '../core/sceneSearch'
+import { documentGroups, objectRecords } from '../core/objectRecords'
+import EncounterTrail from './edition/EncounterTrail.vue'
+import SceneShelf, { type Mention } from './edition/SceneShelf.vue';
 import type { SidebarCategory } from '../genui/art-policy/sidebar';
 import { EV_KIND_LABELS, expandEntityTerm } from '../core/eventLog';
 import {
-  TUJIAN_CATEGORIES, findGrade, kindToCategory, knownCharacterCoreRows, matchesTujianEntry, type TujianRelation,
+  TUJIAN_CATEGORIES, findGrade, kindToCategory, knownCharacterCoreRows, type TujianRelation,
   type TujianRegistry, type TujianEntry, type TujianGrade,
 } from '../core/tujian';
 
+import { isXianxia } from '../text/genreMeta';
 import { chapterRangeLabel, readChapters } from '../core/chapters';
 
-const props = defineProps<{ state: GameState; focusCategory?: { category: SidebarCategory; revision: number } }>();
+const props = defineProps<{ state: GameState; focusCategory?: { category: SidebarCategory|'全部'; name?:string; revision: number } }>();
 const chapterTurns = computed(() => readChapters(props.state).turns);
 
 const query = ref('');
+const showGrade = (grade?: string) => !!grade && (isXianxia(props.state.genre) || grade !== '凡品');
 const q = computed(() => query.value.trim());
+const finder = ref<HTMLInputElement>();
+function clearSearch() {
+  query.value = ''
+  finder.value?.focus({preventScroll:true})
+}
+const protagonist = computed(() => readCharacter(props.state))
+const isHero = (item:TujianEntry) => heroEntry(item,props.state)
+const isNameOnly = (item:TujianEntry) => onlyHeroName(item,props.state)
+function cardDescription(item:TujianEntry) {
+  if (isNameOnly(item)) return identityLine(props.state)
+  if (item.kind==='人物') {
+    const current=props.state.dash?.people.find(p=>p.name===item.name)
+    if (current && automaticBio(item,current.role)) return current.note || current.role
+  }
+  return briefOf(item)
+}
 
+defineEmits<{locate:[source:SceneSource];quote:[index:number,line:string]}>();
 const reg = computed<TujianRegistry>(() => props.state.tujian || { ladders: {}, entries: {} });
 
 const kindIcons = new Map<string, Component>([
@@ -36,8 +67,9 @@ function iconOf(kind: string): Component {
   return kindIcons.get(kind) ?? Shapes;
 }
 
+const matchEntry = computed(()=>passageMatcher(q.value))
 function hitEntry(e: TujianEntry): boolean {
-  return matchesTujianEntry(e, q.value);
+  return !q.value || matchesPublicEntry(e,props.state,matchEntry.value)
 }
 
 // 归档区：退场下架的卡默认不进主货架；搜索或打开「归档」开关时可翻到（数据不删）
@@ -65,8 +97,42 @@ const shelves = computed<Shelf[]>(() => {
   }).filter(s => s.rows.some(r => r.entries.length) || (!q.value && s.hasLadder));
 });
 
-const isEmpty = computed(() => !Object.keys(reg.value.entries).length);
-const totalCount = computed(() => Object.values(reg.value.entries).filter(e => !e.archived).length);
+// An appearance isn't a canonical registration. Offer a searchable quotation
+// concordance, not fabricated NPC biographies or guessed relationship scores.
+const shelf = computed(() => {
+  const entities = new Set<string>();
+  const st = props.state;
+  for (const event of st.eventLog?.events || []) if (event.status !== 'void') {
+    for (const subject of event.entities ?? []) {
+      if (subject.length >= 2 && subject.length <= 18 && !isFormLabel(subject) && !reg.value.entries[subject]) entities.add(subject);
+    }
+  }
+  const named=storyCast(st,true)
+  const registered=new Set(Object.keys(reg.value.entries))
+  for (const e of Object.values(reg.value.entries)) for (const a of e.aliases??[]) registered.add(a)
+  const sources=Array.from(new Set([...named.keys(), ...entities]))
+    .filter(name=>name!==protagonist.value.姓名 && !registered.has(name)).slice(0,100)
+  const widgets: {block:WidgetBlock; index:number}[] = [];
+  const index = new Map<string,Mention>();
+  for (let i=st.messages.length-1; i>=0; i--) {
+    const m = st.messages[i];
+    if (m.role !== 'assistant' || m.turnKind === 'meta' || m.planning || m.silent) continue;
+    for (const item of completedWidgets(m.content)) {
+      widgets.push({ index:i, block:{ ...item, type:'widget', id:-1-widgets.length } });
+    }
+    const lines = narrativeLines(m);
+    for (const name of sources) {
+      const text = encounterText(lines,[name]);
+      if (!text) continue;
+      const person=named.get(name)
+      const record: Mention = index.get(name) || {name,role:person?.role,note:person?.note,person:!!person,passages:[]};
+      record.passages.push({text,index:i});
+      index.set(name,record);
+    }
+  }
+  return {widgets, mentions:[...index.values()]};
+});
+const isEmpty = computed(() => !Object.keys(reg.value.entries).length && !shelf.value.widgets.length && !shelf.value.mentions.length);
 const archivedCount = computed(() => Object.values(reg.value.entries).filter(e => e.archived).length);
 
 /* ---------- 分类筛选 · 卡片网格 ---------- */
@@ -75,25 +141,46 @@ const catOrder = TUJIAN_CATEGORIES as readonly string[];
 
 // One filtered collection drives categories, counts, search and pagination.
 const matches = computed(() => Object.values(reg.value.entries).filter(onShelf))
+// Named appearances link to prose, never create or mutate a registry entry.
+// Include them in the same filter and count that drives the visible results.
+const sceneCategory = (entry: Mention) => entry.person ? '人物' : '见闻'
+const searchShelf = computed(() => {
+  if (showArchived.value) return {widgets:[],mentions:[]}
+  if (!q.value) return {widgets:documentGroups(shelf.value.widgets),mentions:shelf.value.mentions}
+  const match=matchEntry.value
+  return {
+    widgets:documentGroups(shelf.value.widgets.filter(w=>match(w.block.title) ||
+      objectRecords(props.state.messages[w.index]).some(row=>row.title===w.block.title && match(row.text)))),
+    mentions:shelf.value.mentions.filter(m=>match(m.name) || (m.role && match(m.role)) || (m.note && match(m.note))),
+  }
+})
 const counts = computed(() => {
   const result = new Map<string,number>()
-  for (const entry of matches.value) {
-    const category = kindToCategory(entry.kind)
-    result.set(category, (result.get(category) ?? 0) + 1)
-  }
+  const add = (cat:string, n = 1) => result.set(cat, (result.get(cat) || 0) + n)
+  for (const entry of matches.value) add(kindToCategory(entry.kind))
+  for (const mention of searchShelf.value.mentions) add(sceneCategory(mention))
+  add('夹页', searchShelf.value.widgets.length)
   return result
 })
 function catCount(cat:string) {
-  return cat === '全部' ? matches.value.length : counts.value.get(cat) ?? 0
+  return cat === '全部' ? matches.value.length + searchShelf.value.mentions.length + searchShelf.value.widgets.length : counts.value.get(cat) ?? 0
 }
-const chips = computed(() => ['全部', ...catOrder.filter(cat => catCount(cat) > 0)])
+const chips = computed(() => ['全部', ...[...catOrder,'见闻','夹页'].filter(cat => catCount(cat) > 0)])
 const collator = new Intl.Collator('zh',{numeric:true})
+const accepts = (cat:string) => activeCat.value==='全部' || activeCat.value===cat
 const picked = computed(() => {
-  const list = matches.value.filter(e => activeCat.value === '全部' || kindToCategory(e.kind) === activeCat.value)
+  const list = matches.value.filter(e => accepts(kindToCategory(e.kind)))
   return list.sort((a,b) =>
+    Number(isHero(b))-Number(isHero(a)) ||
     catOrder.indexOf(kindToCategory(a.kind)) - catOrder.indexOf(kindToCategory(b.kind)) ||
     gradeOf(b).rank - gradeOf(a).rank || collator.compare(a.name,b.name))
 })
+const visibleShelf = computed(() => ({
+  groupLabels: activeCat.value==='全部' || picked.value.length>0,
+  widgets: accepts('夹页') ? searchShelf.value.widgets : [],
+  mentions: searchShelf.value.mentions.filter(m=>accepts(sceneCategory(m))),
+}))
+const sceneCount = computed(() => visibleShelf.value.widgets.length + visibleShelf.value.mentions.length);
 const pageSize = 24
 const visibleCount = ref(pageSize)
 const scrollArea = ref<HTMLElement>()
@@ -112,9 +199,13 @@ function openDetail(e: TujianEntry) { clearTimeout(detailTimer); detail.value = 
 const detailOpen = ref(false);
 let detailTimer: ReturnType<typeof setTimeout> | undefined;
 function closeDetail() {
+  // Restore search and filters synchronously with the list's hit targets.
+  // Waiting for the outgoing sheet to unmount used to move the next card
+  // under a finger already pressing the list (118px on a 390px viewport).
   detailOpen.value = false;
   clearTimeout(detailTimer);
-  detailTimer = setTimeout(() => { detail.value = null; }, 310);
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) detail.value = null
+  else detailTimer = setTimeout(() => { detail.value = null; }, 310);
 }
 const galleryMounted = ref(false);
 const galleryOpen = ref(false);
@@ -157,7 +248,7 @@ function panelPointerEnd(e: PointerEvent) {
   d.el.style.transform = '';
   if (e.type !== 'pointercancel' && (dx > 80 || (dx > 24 && d.vx > 0.5))) d.close();
 }
-const hasPeople = computed(() => catCount('人物') > 0);
+const hasPeople = computed(() => matches.value.some(e=>kindToCategory(e.kind)==='人物'));
 
 
 const openMap = ref<Record<string, boolean>>({});
@@ -189,6 +280,18 @@ function stepZoom(d: number) {
 
 /* ---------- 详情页（推入） ---------- */
 const detail = ref<TujianEntry | null>(null);
+// A contact auto-registered from [关系] used to print the same role three
+// times, and paint the first note as a permanent biography after it changed.
+function automaticBio(item:TujianEntry,role:string) {
+  const initial=item.stats?.find(([k])=>k==='身份')?.[1]
+  return [initial,role].some(r=>typeof r==='string' && r && (item.desc===r || item.desc?.startsWith(r+'；')))
+}
+const visibleStats = computed(() => (detail.value?.stats || []).filter(([k, v]) => {
+  if (detail.value && isHero(detail.value) && (k==='性别' && v===protagonist.value.性别 || k==='年龄及外貌年龄' && String(v)===String(protagonist.value.年龄))) return false
+  if (k==='身份' && personDetail.value?.relations.some(p=>p.role===v)) return false
+  const val = v && typeof v === 'object' ? (v as {value?:unknown;level?:unknown}).value ?? (v as {level?:unknown}).level : v;
+  return val != null && !/^(?:未记录|待记录|暂无|未填写)?$/.test(String(val).trim());
+}));
 const knownCore = computed(() => detail.value ? knownCharacterCoreRows(reg.value.entries[detail.value.name] ?? detail.value) : []);
 
 
@@ -213,11 +316,26 @@ const personDetail = computed(() => {
     !other.archived && !matches(other.name)
     && [other.name, ...(other.aliases || [])].some(name => relatedNames.has(name)));
   return {
+    names:[...names], passages: encounters(props.state,[...names]),
     grade: findGrade(reg.value, '人物', entry.grade),
     relations: (props.state.dash?.people || []).filter(person => matches(person.name)),
     events: events.reverse(), statuses, tasks, relatedEntries,
   };
 });
+const profile=computed(()=>detail.value && isHero(detail.value) ? {
+  facts:profileFacts(props.state), passages:personalPassages(props.state)
+} : null)
+const otherPassages=computed(()=>{
+  const all=personDetail.value?.passages ?? []
+  const memories=profile.value?.passages ?? []
+  return memories.length ? all.filter(p=>!memories.some(m=>m.index===p.index && m.text===p.text)) : all
+})
+const contact=computed(()=>personDetail.value?.relations[0])
+const description=computed(()=>{
+  const item=detail.value
+  if (!item || isNameOnly(item) || (contact.value && automaticBio(item,contact.value.role))) return ''
+  return item.desc
+})
 function briefOf(e: TujianEntry): string {
   const i = e.desc.indexOf('。');
   return i > 0 ? e.desc.slice(0, i + 1) : e.desc;
@@ -235,31 +353,53 @@ function unitOf(cat: string): string {
 watch(() => props.state, () => {
   galleryMounted.value = false; galleryOpen.value = false; detail.value = null; detailOpen.value = false; zoomIdx.value = -1;
 });
+// A person may be known from the conversation without having a formal
+// registry entry. Open their passages, not another search for the same name.
+const requestedName = ref('')
+const requestedContact = computed(() => requestedName.value
+  ? shelf.value.mentions.find(person => person.name === requestedName.value)
+  : undefined)
 // Explicit sidebar navigation: reuse the existing filter and clear stale search/gallery state.
 watch(() => props.focusCategory, target => {
-  if (!target || !catOrder.includes(target.category)) return;
+  if (!target || (target.category!=='全部' && !catOrder.includes(target.category))) return;
+  requestedName.value = ''
   query.value = ''; showArchived.value = false; activeCat.value = target.category;
   galleryMounted.value = false; galleryOpen.value = false; detail.value = null; detailOpen.value = false; zoomIdx.value = -1;
+  if (target.name && reg.value.entries[target.name]) openDetail(reg.value.entries[target.name])
+  else if (target.name) {
+    requestedName.value = target.name
+    if (!requestedContact.value) query.value = target.name
+  }
 }, { immediate: true });
 </script>
 
 <template>
-  <div class="tj-board">
-    <header class="tj-head">
+  <article v-if="requestedContact" :key="requestedContact.name" class="linked-contact">
+    <header>
+      <h2>{{requestedContact.name}}</h2>
+      <span v-if="requestedContact.role">{{requestedContact.role}}</span>
+      <button type="button" @click="requestedName=''">全部图鉴<ChevronRight/></button>
+    </header>
+    <p v-if="requestedContact.note">{{requestedContact.note}}</p>
+    <EncounterTrail compact :state="state" :names="[requestedContact.name]" :passages="requestedContact.passages"
+      @locate="$emit('locate',$event)" @quote="(index,text)=>$emit('quote',index,text)"/>
+  </article>
+  <div v-else class="tj-board">
+    <header v-if="!detailOpen && !showGallery && (archivedCount || (hasPeople && isXianxia(state.genre)))" class="tj-head">
       <div class="tj-head-main">
-        <h2 class="tj-title">图鉴</h2>
+        <h2 class="tj-title">相识与发现</h2>
       </div>
       <div v-if="!isEmpty" class="tj-head-actions">
         <button v-if="archivedCount" type="button" class="tj-ghost" :class="{ on: showArchived }" :aria-pressed="showArchived" @click="showArchived = !showArchived">
           归档 {{ archivedCount }}
         </button>
-        <button v-if="hasPeople" type="button" class="tj-ghost" @click="openGallery()">
+        <button v-if="hasPeople && isXianxia(state.genre)" type="button" class="tj-ghost" @click="openGallery()">
           <Layers aria-hidden="true" />按等级陈列
         </button>
       </div>
     </header>
     <template v-if="!isEmpty">
-      <nav v-if="chips.length > 2 || activeCat !== '全部'" class="tj-chips" :inert="!!detail || showGallery" aria-label="图鉴分类">
+      <nav v-if="!detailOpen && !showGallery && (chips.length > 2 || activeCat !== '全部')" v-horizontal-pan class="tj-chips" aria-label="图鉴分类">
         <button v-for="cat in chips" :key="cat" type="button" class="tj-chip" :class="{ on: activeCat === cat }" :aria-pressed="activeCat === cat" @click="activeCat = cat">
           <span class="tj-chip-name">{{ cat }}</span>
           <span class="tj-chip-num">{{ catCount(cat) }}</span>
@@ -267,7 +407,7 @@ watch(() => props.focusCategory, target => {
       </nav>
 
       <div class="tj-body" @keydown.esc="detail ? closeDetail() : closeGallery()">
-        <div ref="scrollArea" class="tj-scroll" :inert="!!detail || showGallery">
+        <div ref="scrollArea" class="tj-scroll" :inert="detailOpen || showGallery">
           <div v-if="picked.length" class="tj-grid" :class="{dense: picked.length > 8}">
             <article v-for="e in picked.slice(0,visibleCount)" :key="e.name" class="tj-card pb-tj-card" :class="{ archived: e.archived, 'pb-no-art': true,wide:e.name.length>7 || briefOf(e).length>42 }" role="button" tabindex="0" @click="openDetail(e)" @keydown.enter="openDetail(e)" @keydown.space.prevent="openDetail(e)">
               <div class="tj-copy">
@@ -275,8 +415,8 @@ watch(() => props.focusCategory, target => {
                   <span class="tj-seal" aria-hidden="true"><i>{{ sealChar(e) }}</i></span>
                   <h3 class="tj-name">{{ e.name }}</h3>
                 </div>
-                <p class="tj-meta"><span>{{ kindToCategory(e.kind) }}</span><template v-if="e.grade"><span class="tj-dot">·</span><span>{{ e.grade }}</span></template></p>
-                <p class="tj-desc">{{ briefOf(e) }}</p>
+                <p class="tj-meta"><span>{{ isHero(e) ? '主角' : kindToCategory(e.kind) }}</span><template v-if="showGrade(e.grade)"><span class="tj-dot">·</span><span>{{ e.grade }}</span></template></p>
+                <p v-if="cardDescription(e)" class="tj-desc">{{ cardDescription(e) }}</p>
                 <div class="tj-foot">
                   <span class="tj-more">查看详情</span>
                   <ChevronRight class="tj-arrow" aria-hidden="true" />
@@ -284,18 +424,19 @@ watch(() => props.focusCategory, target => {
               </div>
             </article>
           </div>
-          <div v-else class="tj-none">
+          <div v-else-if="!sceneCount" class="tj-none">
             <p class="tj-none-title">暂无匹配记录</p>
             <p class="tj-none-hint">{{ q ? '试试其他名称或别名。' : '有新内容时会自动显示。' }}</p>
           </div>
 
+          <SceneShelf @locate="$emit('locate',$event)" v-if="sceneCount" v-bind="visibleShelf" :state="state" @quote="(i,line) => $emit('quote',i,line)"/>
           <button v-if="picked.length > visibleCount" class="catalog-more" type="button" @click="visibleCount += pageSize">查看更多（剩余 {{ picked.length - visibleCount }}）</button>
         </div>
 
         <!-- 人物 · 按等级陈列（推入） -->
         <div v-if="galleryMounted" class="tj-gallery" :class="{ open: galleryOpen }" @pointerdown="panelPointerDown($event, closeGallery)" @pointermove="panelPointerMove" @pointerup="panelPointerEnd" @pointercancel="panelPointerEnd">
           <div class="tj-panel-head">
-            <button type="button" class="backbtn" aria-label="返回名录" @click="closeGallery">‹</button>
+            <button type="button" class="backbtn" aria-label="返回名录" @click="closeGallery"><ChevronLeft aria-hidden="true"/></button>
             <div class="tj-panel-title">人物 · 按等级</div>
             <div class="tj-panel-spacer"></div>
           </div>
@@ -345,19 +486,22 @@ watch(() => props.focusCategory, target => {
         </div>
 
         <!-- 详情页（推入） -->
-        <div v-if="detail" class="tj-detail" :class="{ open: detailOpen }" @pointerdown="panelPointerDown($event, closeDetail)" @pointermove="panelPointerMove" @pointerup="panelPointerEnd" @pointercancel="panelPointerEnd">
+        <div v-if="detail" :key="detail.name" :inert="!detailOpen" class="tj-detail" :class="{ open: detailOpen }" @pointerdown="panelPointerDown($event, closeDetail)" @pointermove="panelPointerMove" @pointerup="panelPointerEnd" @pointercancel="panelPointerEnd">
           <template v-if="detail">
             <div class="tj-panel-head">
-              <button type="button" class="backbtn" aria-label="返回图鉴" @click="closeDetail">‹</button>
+              <button type="button" class="backbtn" aria-label="返回图鉴" @click="closeDetail"><ChevronLeft aria-hidden="true"/></button>
               <div class="tj-panel-title">{{ detail.name }}</div>
               <div class="tj-panel-spacer"></div>
             </div>
             <div class="tj-detail-scroll">
-              <p v-if="detail.grade && !personDetail" class="entry-grade">{{ detail.grade }}</p>
-              <p class="entry-description">{{ detail.desc }}</p>
-              <div class="dcat">{{ detail.kind }}<template v-if="detail.aliases?.length"> · 别名 {{ detail.aliases.join(' · ') }}</template></div>
-              <div v-if="detail.stats?.length" class="dstats">
-                <div v-for="[k, v] in detail.stats" :key="k" class="dstat-row">
+              <p v-if="showGrade(detail.grade) && !personDetail" class="entry-grade">{{ detail.grade }}</p>
+              <p v-if="description" class="entry-description">{{ description }}</p>
+              <div class="dcat">{{ isHero(detail) ? ['主角',identityLine(state)].filter(Boolean).join(' · ') : contact?.role || detail.kind }}<template v-if="detail.aliases?.length"> · 别名 {{ detail.aliases.join(' · ') }}</template></div>
+              <div v-if="profile?.facts.length" class="profile-facts">
+                <p v-for="fact in profile.facts" :key="fact.label"><small>{{fact.label}}</small>{{fact.text}}</p>
+              </div>
+              <div v-if="visibleStats.length" class="dstats">
+                <div v-for="[k, v] in visibleStats" :key="k" class="dstat-row">
                   <span class="dk">{{ k }}</span>
                   <span class="dv">{{ typeof v === 'object' ? (v as any).value ?? (v as any).level : v }}</span>
                 </div>
@@ -365,24 +509,34 @@ watch(() => props.focusCategory, target => {
               <p v-if="detail.quote" class="dquote">{{ detail.quote }}</p>
               <p v-if="detail.note" class="dnote">{{ detail.note }}</p>
               <div v-if="personDetail" class="tj-person-record">
-                <section v-if="detail.grade || detail.tags?.length">
+                <section v-if="showGrade(detail.grade) || detail.tags?.length">
                   <h3>品阶</h3>
-                  <p>{{ detail.grade }}</p>
-                  <p v-if="personDetail.grade?.desc" class="record-meta">{{ personDetail.grade.desc }}</p>
+                  <p v-if="showGrade(detail.grade)">{{ detail.grade }}</p>
+                  <p v-if="showGrade(detail.grade) && personDetail.grade?.desc" class="record-meta">{{ personDetail.grade.desc }}</p>
                   <p v-if="detail.tags?.length" class="record-meta">{{ detail.tags.join(' · ') }}</p>
                 </section>
                 <section v-if="knownCore.length">
-                  <h3>内核</h3>
+                  <h3>性情与动机</h3>
                   <p v-for="[label, value] in knownCore" :key="label + value">{{ label }}：{{ value }}</p>
                 </section>
-                <section v-if="personDetail.relations.length">
-                  <h3>关系</h3>
+                <section v-if="personDetail.relations.some(p=>p.note||p.val!==undefined)||personDetail.relations.length>1">
+                  <h3>{{ state.mechanism==='time-loop' ? '这一轮' : '最近的往来' }}</h3>
                   <ul>
                     <li v-for="person in personDetail.relations" :key="person.name">
-                      <p>{{ person.role || person.name }} <span class="record-meta">{{ person.val }} / 100</span></p>
-                      <p v-if="person.note" class="record-meta">{{ person.note }}</p>
+                      <p v-if="personDetail.relations.length>1 || person.val!==undefined">{{ personDetail.relations.length>1 ? person.role || person.name : '关系' }} <span v-if="person.val!==undefined" class="record-meta">{{ person.val }} / 100</span></p>
+                      <p v-if="person.note" class="recent-impression">{{ person.note }}</p>
                     </li>
                   </ul>
+                </section>
+                <section v-if="profile?.passages.length" class="person-encounters">
+                  <h3>提过的往事</h3>
+                  <EncounterTrail compact :state="state" :passages="profile.passages" @locate="source=>{closeDetail(); $emit('locate',source)}" @quote="(i,line)=>{closeDetail(); $emit('quote',i,line)}"/>
+                </section>
+                <section v-if="otherPassages.length" class="person-encounters">
+                  <h3>{{profile?.passages.length?'其他原文':'故事原文'}} · {{otherPassages.length}} 处</h3>
+                  <EncounterTrail :key="detail.name" :names="personDetail.names" :state="state" :passages="otherPassages"
+                    @locate="source=>{closeDetail(); $emit('locate',source)}"
+                    @quote="(i,line)=>{closeDetail(); $emit('quote',i,line)}"/>
                 </section>
                 <section v-if="personDetail.events.length">
                   <h3>剧情事件 · {{ personDetail.events.length }}</h3>
@@ -431,12 +585,13 @@ watch(() => props.focusCategory, target => {
           </template>
         </div>
       </div>
-      <div v-if="!detail && !showGallery" class="tujian-search pb-bottom-search">
+      <div v-if="!detailOpen && !showGallery" class="tujian-search ed-finder">
         <label class="more-search tj-search">
           <Search class="more-search-icon" aria-hidden="true" />
-          <input v-model="query" type="search" placeholder="搜索名称或别名" aria-label="搜索图鉴" />
+          <input ref="finder" v-model="query" type="search" placeholder="搜索名字、身份或物件" aria-label="搜索图鉴" />
         </label>
-        <span class="tj-search-hint" aria-hidden="true">{{ picked.length }} 项</span>
+        <span v-if="q || chips.length<=2" class="tj-search-hint" role="status">{{ picked.length + sceneCount }} 项</span>
+        <button v-if="query" type="button" class="tj-reset" aria-label="清空图鉴搜索" @click="clearSearch"><X aria-hidden="true"/></button>
       </div>
 
     </template>
@@ -448,6 +603,19 @@ watch(() => props.focusCategory, target => {
 </template>
 
 <style scoped>
+.linked-contact {
+  min-height:0;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;
+  width:min(100%,680px);margin-inline:auto;padding:14px var(--chat-gutter) 32px;color:var(--chat-ink)
+}
+.linked-contact header {display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.linked-contact h2 {margin:0;overflow-wrap:anywhere;font:600 26px/1.45 var(--sans)}
+.linked-contact header span {color:var(--chat-quiet);font:14px/1.45 var(--sans)}
+.linked-contact p {font:15px/1.75 var(--sans)}
+.linked-contact header button {
+  display:flex;align-items:center;flex:none;gap:4px;min-height:44px;padding:0 3px 0 10px;margin-left:auto;
+  background:none;border:0;font:14px/1.45 var(--sans);color:var(--chat-leaf);cursor:pointer
+}
+.linked-contact header svg {width:15px;height:15px}
 @layer components {
 
 .tj-board { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -588,6 +756,7 @@ watch(() => props.focusCategory, target => {
 .tj-gallery.open, .tj-detail.open { transform: translateX(0); visibility: visible; transition: transform 300ms var(--ease-out), visibility 0s; }
 @starting-style { .tj-gallery.open, .tj-detail.open { transform: translateX(100%); } }
 .tj-gallery, .tj-detail { touch-action: pan-y; }
+.tj-detail:not(.open) {pointer-events:none}
 .tj-panel-head {
   flex: none; display: flex; align-items: center; justify-content: space-between;
   padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--grey-1);
@@ -672,12 +841,15 @@ watch(() => props.focusCategory, target => {
 .dstat-row .dv { color: var(--grey-9); font-variant-numeric: tabular-nums; text-align: right; }
 .dquote { margin: 12px 0 0; font: 13px/1.7 "Noto Serif SC", serif; color: var(--text-2); letter-spacing: .08em; text-align: center; }
 .dnote { margin: 8px 0 0; font-size: var(--t-mini); color: var(--muted); text-align: center; }
+.profile-facts p {color:var(--ink);font:15px/1.8 var(--ed-prose);margin:8px 0;overflow-wrap:anywhere}
+.profile-facts small {font:13px var(--sans);color:var(--ed-dim);margin-right:12px}
 .tj-person-record { margin: var(--sp-4) auto 0; max-width: 36rem; color: var(--grey-9); overflow-wrap: anywhere; }
 .tj-person-record section { border-top: 1px solid var(--grey-1); padding: var(--sp-3) var(--sp-1); }
 .tj-person-record h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-14); font-weight: 600; }
 .tj-person-record ul { display: grid; gap: var(--sp-2); list-style: none; margin: 0; padding: 0; }
 .tj-person-record p { margin: 0; font-size: var(--fs-14); line-height: 1.65; }
 .record-kind { display: inline-block; margin-inline-end: 6px; vertical-align: -2px; }
+.tj-person-record .recent-impression {font:15px/1.8 var(--ed-prose);color:var(--ink)}
 .tj-person-record .record-meta { color: var(--grey-7); font-size: var(--fs-12); }
 
 .tujian-none { margin: var(--sp-2) var(--sp-1); font-size: var(--fs-12); color: var(--grey-7); }

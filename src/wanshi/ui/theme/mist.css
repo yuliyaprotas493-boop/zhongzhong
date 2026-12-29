@@ -57,8 +57,6 @@
   background: var(--hk-sky);
   background-size: 100% 100%;
 }
-[data-skin=mist] #app .game-shell,
-[data-skin=mist] #app .tab-pane,
 [data-skin=mist] #app .page-pane,
 [data-skin=mist] #app .feed,
 [data-skin=mist] #app .xiuxian-pane,
@@ -147,20 +145,9 @@
 [data-skin=mist] #app .reading-fade {
   display: none;
 }
-[data-skin=mist] #app .tab-pane .feed {
-  -webkit-mask-image: linear-gradient(#0000 0,#000 44px);
-  mask-image: linear-gradient(#0000 0,#000 44px);
-}
 
 /* 叙事与选项 */
 [data-skin=mist] #app .app { --nav-height: 56px; --nav-edge: calc(6px + var(--safe-bottom)); }
-[data-skin=mist] #app .tab-pane .composer-wrap {
-  background: 0 0;
-  margin-bottom: 3px;
-}
-[data-skin=mist] #app .tab-pane .feed {
-  --feed-clearance: calc(var(--composer-bottom) + var(--composer-measured-height,100px) + 19px);
-}
 [data-skin=mist] #app .story-bar {
   z-index: 3;
   position: relative;
@@ -361,9 +348,6 @@
 [data-skin=mist] #app .choice-list.done .choice:not(.on) {
   opacity: .45;
 }
-[data-skin=mist] #app .composer-wrap {
-  background: 0 0;
-}
 
 /* 输入与导航 */
 [data-skin=mist] #app .composer {
@@ -390,45 +374,6 @@
 [data-skin=mist] #app .send-btn.is-idle {
   color: #1d1d1f59;
   background: 0 0;
-}
-[data-skin=mist] #app .tabbar {
-  -webkit-backdrop-filter: var(--hk-blur);
-  backdrop-filter: var(--hk-blur);
-  border: 1px solid var(--hk-glass-line);
-  box-shadow: var(--hk-inset),var(--hk-float);
-  border-radius: var(--hk-pill);
-  background: #fffc;
-  width: auto;
-  margin: 0 16px 6px;
-  padding: 5px;
-}
-[data-skin=mist] #app .tabbar:before {
-  background: var(--hk-ink);
-  box-shadow: none;
-  border-radius: var(--hk-pill);
-}
-[data-skin=mist] #app .tabbar .tab-btn {
-  color: #1d1d1f80;
-}
-[data-skin=mist] #app .tabbar .tab-btn.on {
-  color: #fff;
-  box-shadow: none;
-  background: 0 0;
-}
-[data-skin=mist] #app .tabbar .tab-btn.on svg:not(.tab-book,.tab-reader)>path:not(:first-child),
-[data-skin=mist] #app .tabbar .tab-btn.on .tab-reader>:not(:nth-child(4)) {
-  stroke: var(--hk-ink);
-}
-[data-skin=mist] #app .tabbar .tab-btn svg {
-  color: inherit;
-}
-[data-skin=mist] #app .tabbar .tab-label {
-  font-size: var(--hk-t-xs);
-  color: inherit;
-  letter-spacing: .02em;
-}
-[data-skin=mist] #app .tabbar .tab-btn.on .tab-label {
-  font-weight: 600;
 }
 
 /* 修行、图鉴与更多 */
@@ -709,45 +654,19 @@
 [data-skin=mist] #app .choice-list .choice-go {
   border: 0;
 }
-[data-skin=mist] #app .reader-chrome,
-[data-skin=mist] #app .reader-progress {
+[data-skin=mist] #app .reader-chrome {
   -webkit-backdrop-filter: var(--hk-blur);
   backdrop-filter: var(--hk-blur);
   background: #ffffff61;
 }
-/* 进度条带及其下延的底栏托底区必须不透字：悬浮底栏下不再透出正文行 */
-[data-skin=mist] #app .reader-progress { background: #fffffff0; }
 [data-skin=mist] #app .reader-chrome {
   border-bottom: 1px solid #ffffff59;
 }
 [data-skin=mist] #app .rd-leaf-line {
   background: var(--hk-divider);
 }
-[data-skin=mist] body:not(.dock-collapsed) #app .app:not(.dock-collapsed) .tabbar .tab-btn svg {
-  width: 20px;
-  height: 20px;
-}
-[data-skin=mist] #app .tabbar .tab-btn {
-  align-content: center;
-  row-gap: 1px;
-}
-[data-skin=mist] #app .tabbar .tab-label {
-  font-size: var(--t-mini);
-  line-height: 12px;
-}
 
 /* 交互卡与滚动留白 */
-[data-skin=mist] body:not(.dock-collapsed) #app .app:not(.dock-collapsed) .tabbar {
-  height: 56px;
-}
-[data-skin=mist] #app .tabbar .tab-btn {
-  height: 100%;
-  min-height: 0;
-}
-[data-skin=mist] #app .app.dock-collapsed .tabbar,
-[data-skin=mist] body.dock-collapsed #app .tabbar {
-  height: 50px;
-}
 /* The composition surface is an invisible reading lane; authored Container
    boundaries alone receive skin material. No additional message-wide glass. */
 [data-skin=mist] #app .g-composition {
@@ -1179,8 +1098,17 @@
     animation: none!important;
   }
 }
-[data-skin=mist] #app .settings-view .settings-viewport {
-  clip-path: inset(0 16px);
+/* The sheet already clips its own corners. Cropping it a second time
+   hides the first and last controls on narrow devices. */
+[data-skin=mist] #app .settings-view.ed-settings .settings-viewport {
+  clip-path: none;
+  background: var(--canvas);
+}
+[data-skin=mist] #app .ed-settings .settings-page .settings-nav .icon-btn {
+  width: 44px;
+  height: 44px;
+  background: none;
+  color: var(--ink);
 }
 [data-skin=mist] #app .settings-view .sd-row>.sd-name:first-child+.sd-arrow {
   margin-left: auto;
@@ -1415,26 +1343,8 @@
 html.skin-switching *, html.skin-switching *::before, html.skin-switching *::after {
   transition: none !important;
 }
-@media (max-width: 1023px) {
-  #app .tab-pane .composer-wrap { max-width: 100vw; box-sizing: border-box; }
-  #app .tab-pane .composer { max-width: 100%; box-sizing: border-box; }
-}
-#app .tab-pane .composer textarea:focus,
-#app .tab-pane .composer textarea:focus-visible {
-  outline: none !important; box-shadow: none !important; border: 0 !important; background: transparent !important;
-}
 
 /* 雾面收纳/桌面几何：mist 无层会压过 dock/layout 分层规则，此处显式对齐 */
-@media (max-width: 1023px) {
-  [data-skin=mist] :is(body.dock-collapsed, .app.dock-collapsed) #app .tabbar,
-  [data-skin=mist] #app .app.dock-collapsed .tabbar {
-    width: 100%; margin: 0; padding: 0 8px var(--safe-bottom); border-radius: 0;
-    border-left: 0; border-right: 0; border-bottom: 0;
-  }
-}
-@media (min-width: 1024px) {
-  [data-skin=mist] #app .tabbar { width: auto; margin: 0; }
-}
 /* 手机端雾面正文卡行宽与原版对齐：卡片近出血+内边距14，390px 内容宽 348（原版356，差8） */
 @media (max-width: 600px) {
   [data-skin=mist] #app .assistant-group .prose { margin-inline: -10px; padding: 16px 14px; }
@@ -1444,7 +1354,6 @@ html.skin-switching *, html.skin-switching *::before, html.skin-switching *::aft
    底色补到近实色防透空；噪点层同摘。动画结束 class 摘除即恢复。 */
 [data-skin=mist] body.dock-morphing::after,
 [data-skin=mist] body.shell-dragging::after { opacity: 0; }
-[data-skin=mist] body.dock-morphing #app :is(.tabbar, .composer),
 [data-skin=mist] body.shell-dragging #app .story-drawer {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

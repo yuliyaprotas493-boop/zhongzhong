@@ -167,7 +167,7 @@ export function readStoryMilestones(state: GameState, turns: ChapterTurns = read
 }
 
 /** 点叙事页里程碑后，跳到同一幕里写突破的那段正文，定位后聚焦。 */
-export function jumpToMilestone(button: HTMLElement, milestone: StoryMilestone): void {
+export function jumpToMilestone(button: HTMLElement, milestone: StoryMilestone, center?: (node: HTMLElement) => void): void {
   const group = button.closest('.assistant-group');
   if (!group) return;
   const paragraphs = [...group.querySelectorAll('.prose-para')] as HTMLElement[];
@@ -177,6 +177,7 @@ export function jumpToMilestone(button: HTMLElement, milestone: StoryMilestone):
     target.setAttribute('tabindex', '-1');
     target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
   }
+  if (center) { center(target); return; }
   target.focus({ preventScroll: true });
   target.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
 }

@@ -1,17 +1,27 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import './theme/pages/preferences.css'
+import './theme/pages/settings-mobile.css'
+import { useSettingsMotion } from './useSettingsMotion'
+import { vSegment } from './settingsSegment'
+import Waterline from './edition/Waterline.vue'
+import SettingSkins from './edition/SettingSkins.vue'
+import { readingSize, readingLeading } from './readingPreferences'
+import ReadingDesk from './edition/ReadingDesk.vue'
+import ThreadMark from './edition/ThreadMark.vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import './theme/pages/settings.css';
 import './theme/pages/more.css';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, FlaskConical, Gem, ImagePlus, Info, Type, Palette, Plug, Plus, RotateCcw, Search, X, Keyboard, Volume2 } from './icons';
-import { downloadSlotExport } from '../core/saveIo';
-import { DEFAULT_CFG, DEFAULT_CFG_GEMINI } from '../text/defaultCfg';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, FlaskConical, Gem, Info, Palette, Plug, Plus, Search, X, Keyboard, Volume2, Archive, Globe, Bookmark, Layers, Activity } from './icons';
+import { chatProbeIssue } from '../core/kernel/chatProbe';
+import { groupedChoices, hasStorySettings, modelChoices, type ModelChoice,
+  profileDraft, modelDraft, hasProfileEdits, hasModelEdits } from './settingsCatalog'
+import { useSettingsHeight } from './useSettingsHeight'
 import { APP_VERSION } from '../text/appVersion';
 import DirectorLogPage from './pages/DirectorLogPage.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { createOverlayFocus, trapTabKey } from './focusTrap';
-import { readModelPreferences, writeModelPreferences, registerBackupDialog, type ModelRef } from './backupModel';
+import { registerBackupDialog } from './backupModel';
 import SavesPage from './pages/SavesPage.vue';
-import WidgetPlaygroundPage from './pages/WidgetPlaygroundPage.vue';
 import { soundEnabled, toggleSound } from '../core/sound';
 import { getCompactionThreshold, setCompactionThreshold, type CompactionThreshold } from '../core/compactionSettings';
 import { providersForCapability, externalProviderLabel, getExternalProviders, setExternalProvider, type ExternalCapability, type ExternalProviderId } from '../core/externalProviders';
@@ -31,10 +41,10 @@ import { readEnterPreference, saveEnterPreference, type EnterBehavior } from '..
 import type { GameState } from '../types';
 import {
   getApis, activeApi, isApiConfigured, isHostProfile, saveApiProfile, applyThinkingStrength, deleteApiProfile, switchApi, toggleApi, canDisableApi, enabledModel, restoreImagePreset, IMAGE_SIZES,
-  THINKING_STRENGTH_LABELS, activeSlot, flushSaves, saveState, modelDisplayName, displayNameOf, isChatModelId, getBudgetMode, setBudgetMode,
-  isPresetApiProfile, presetOwnModel, presetOwnModelId,
+  THINKING_STRENGTH_LABELS, flushSaves, saveState, modelDisplayName, displayNameOf, isChatModelId, getBudgetMode, setBudgetMode,
+  presetOwnModel, presetOwnModelId,
   KNOWN_MODEL_CONTEXT_WINDOWS,
-  getWorlds, addWorld, removeWorld, toggleWorld, type ApiProfile, type ApiModel, type ThinkingStrength,
+  getWorlds, addWorld, removeWorld, toggleWorld, type ApiProfile, type ApiModel,
   isSavesCorrupt, getSavesCorruptBackup, getSavesCorruptInfo, abandonCorruptSaves, getLastEnvelopeMigration, getPreMigrationBackup,
   getSnapshotSalvageInfo, getSnapshotSalvageBundle, restoreSnapshotSalvage,
 } from '../core/storage';
@@ -44,7 +54,10 @@ import { readMeasuredCapabilities, clearMeasuredCapabilities, clearMeasuredField
 import { customMist, mistPalette, mistTones, readAppearance, saveAppearance, validMistColor } from './theme/appearance'
 import { prepareModel } from '../core/modelPort';
 
-const props = defineProps<{ open: boolean; startPage?: 'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'about' | 'external' | 'composer' | 'adjudication' | 'playground'; streaming: boolean; state: GameState }>();
+// Keep the developer sandbox out of normal settings and the release bundle.
+const WidgetPlaygroundPage = import.meta.env.DEV && new URLSearchParams(location.search).has('widget-lab')
+  ? defineAsyncComponent(() => import('./pages/WidgetPlaygroundPage.vue')) : null;
+const props = defineProps<{ open: boolean; startPage?: 'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'about' | 'external' | 'composer' | 'adjudication'; streaming: boolean; state: GameState }>();
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'notice', text: string): void;
@@ -57,12 +70,21 @@ const emit = defineEmits<{
   (e: 'transition-leave'): void; // 设置页离开动画完成
 }>();
 
-type Page = 'skin' | 'adjudication' | 'compaction-focus' | 'compaction-threshold' | 'composer' | 'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'image' | 'about' | 'version' | 'director-audit' | 'director-log' | 'egi' | 'labs' | 'playground' | 'api-detail' | 'api-sync' | 'model-detail' | 'world-detail' | 'world-add' | 'external';
+type Page = 'adjudication' | 'compaction-focus' | 'composer' | 'root' | 'api' | 'model' | 'world' | 'save' | 'reading' | 'image' | 'about' | 'version' | 'director-audit' | 'director-log' | 'egi' | 'labs' | 'playground' | 'api-detail' | 'api-sync' | 'model-detail' | 'world-detail' | 'world-add' | 'external';
 const stack = ref<Page[]>(['root']);
 const leavingStack = shallowRef<Page[] | null>(null);
 const slideTrack = ref(false);
 const viewport = ref<HTMLElement | null>(null);
 const track = ref<HTMLElement | null>(null);
+const currentPage = computed(() => stack.value.at(-1) ?? 'root')
+const desktop = matchMedia('(min-width:1024px)')
+const wide = ref(desktop.matches)
+// 只从设置目录进入双栏。标题栏的模型选择、存档快捷入口仍是独立的小面板。
+const split = computed(() => wide.value && stack.value[0] === 'root')
+const atSection = computed(() => stack.value.length <= (split.value ? 2 : 1))
+const activeSection = (page: Page) => split.value && stack.value[1] === page ? 'page' : undefined
+const isActive = (depth:number) => depth === stack.value.length - 1 || (depth === 0 && split.value)
+useSettingsHeight(viewport, () => props.open && wide.value && !split.value ? currentPage.value : undefined)
 // P0-1 保险：非当前页过渡结束后隐藏
 const pageVisibility = ref<Record<number, boolean>>({ 0: true });
 let navToken = 0;
@@ -71,9 +93,7 @@ const imageApis = shallowRef(getApis(true));
 /** P1-5：存档损坏保护态——启动时读档失败即为真，整个会话不再变；备份在 CORRUPT_SAVES_KEY 下。 */
 const savesCorrupt = ref(isSavesCorrupt());
 const corruptInfo = ref(getSavesCorruptInfo());
-const abandonArmed = ref(false);
 const salvageInfo = ref(getSnapshotSalvageInfo());
-const salvageArmed = ref(false);
 const salvageBusy = ref(false);
 const migrationReport = ref(getLastEnvelopeMigration());
 function downloadRaw(raw: string | null, name: string) {
@@ -88,44 +108,46 @@ function downloadRaw(raw: string | null, name: string) {
 function downloadCorruptBackup() { downloadRaw(getSavesCorruptBackup(), 'wanshi-saves-corrupt-backup.json'); }
 function downloadSalvageBundle() { downloadRaw(getSnapshotSalvageBundle(), 'wanshi-snapshot-salvage.json'); }
 async function restoreSalvage() {
-  if (!salvageArmed.value) { salvageArmed.value = true; return; }
   if (salvageBusy.value) return;
   salvageBusy.value = true;
   try {
     const out = await restoreSnapshotSalvage();
     if (out.ok) location.reload();
-    else { salvageArmed.value = false; emit('notice', out.error || '抢救恢复失败，未覆盖盘上现场。'); }
+    else { emit('notice', out.error || '抢救恢复失败，未覆盖盘上现场。'); }
   } finally { salvageBusy.value = false; }
 }
 function downloadPreMigrationBackup() { downloadRaw(getPreMigrationBackup(), 'wanshi-saves-pre-migration-backup.json'); }
 async function abandonCorrupt() {
-  if (!abandonArmed.value) { abandonArmed.value = true; return; }
-  if (await abandonCorruptSaves()) location.reload();
-  else { abandonArmed.value = false; emit('notice', '没能放弃：存档可能已被另一标签页推进，请刷新后再看。'); }
+  if (salvageBusy.value) return;
+  salvageBusy.value = true;
+  try {
+    if (await abandonCorruptSaves()) location.reload();
+    else emit('notice', '没能放弃：存档可能已被另一标签页推进，请刷新后再看。');
+  } finally { salvageBusy.value = false; }
 }
 const worlds = shallowRef({ ...getWorlds() });
 const compactionThreshold = ref(getCompactionThreshold());
 const compactionFocusDraft = ref('');
-function openCompactionFocus() {
-  compactionFocusDraft.value = props.state.compactionFocus ?? '';
-  push('compaction-focus');
-}
+const savingFocus = ref(false)
 async function saveCompactionFocus() {
-  if (props.streaming) return;
+  if (props.streaming || savingFocus.value) return;
+  savingFocus.value = true;
   const previous = props.state.compactionFocus;
   const value = compactionFocusDraft.value.trim();
   if (value) props.state.compactionFocus = value;
   else delete props.state.compactionFocus;
   // saveState 只排队（IDB 后端）：等 flush 落袋才算存上，失败回滚草稿。
   const scheduled = saveState(props.state);
-  if (!scheduled || !(await flushSaves())) {
+  const saved = scheduled && await flushSaves().catch(() => false)
+  savingFocus.value = false
+  if (!saved) {
     if (previous === undefined) delete props.state.compactionFocus;
     else props.state.compactionFocus = previous;
     emit('notice', '无法保存重点保留。');
     return;
   }
   emit('notice', '重点保留已保存。');
-  void back();
+  if (!split.value) void back();
 }
 function chooseCompactionThreshold(value: CompactionThreshold) {
   if (!setCompactionThreshold(value)) { emit('notice', '无法保存整理时机设置。'); return; }
@@ -135,15 +157,15 @@ function chooseCompactionThreshold(value: CompactionThreshold) {
 const externalProviders = ref(getExternalProviders());
 const externalValue = computed(() => {
   const provider=externalProviders.value.tts
-  return provider==='none'?'关闭':externalProviderLabel(provider)
-
+  if (provider === 'none') return '关闭'
+  if (!ttsProviderReady(provider)) return provider === 'deepseek' ? '待配置' : '不可用'
+  return externalProviderLabel(provider)
 });
 function chooseExternalProvider(capability: ExternalCapability, provider: ExternalProviderId) {
   externalProviders.value = setExternalProvider(capability, provider);
   if (capability === 'tts') refreshTtsReady();
 }
 const auditMode = ref(readDirectorAuditMode());
-const auditSummary = computed(() => auditMode.value === 'observe' ? '观察中' : '已关闭');
 
 // v1.3.96：挂起轮次自动恢复开关（功能试用页），改了立即写盘。
 const suspendResumeEnabled = ref(isSuspendResumeEnabled());
@@ -233,12 +255,12 @@ async function adjudicateRow(row: AdjudicationViewRow, action: 'approve' | 'reje
 
 // 输入框 Enter 偏好（2026-12-11 Frontend 01）：Enter 发送 / Enter 换行，立即写盘。
 const enterPref = ref<EnterBehavior>(readEnterPreference());
-const enterPrefLabel = computed(() => enterPref.value === 'send' ? 'Enter 发送' : 'Enter 换行');
 function chooseEnterPref(value: EnterBehavior) {
-  saveEnterPreference(value);
+  if (value === enterPref.value) return;
+  const saved = saveEnterPreference(value);
   enterPref.value = value;
   emit('enter-pref-change', value);
-  emit('notice', '输入偏好已保存。');
+  if (!saved) emit('notice', '本次已生效，但浏览器未能保存输入偏好。');
 }
 
 function toggleAuditMode() {
@@ -256,7 +278,8 @@ const editingWorld = computed(() => {
   const item = worlds.value.items.find(item => item.id === editingWorldId.value);
   return item && { ...item };
 });
-const form = reactive({ name: '', url: '', key: '', models: [] as ApiModel[], model: '', model2: '', size: '1024x1024', thinking: 'low' as ThinkingStrength });
+const form = reactive(profileDraft())
+const apiEdited = computed(() => hasProfileEdits(form, editingApi.value))
 const usableModels = computed(() => form.models.filter(model => model.enabled && model.id.trim()));
 const status = ref<{ text: string; kind: 'ok' | 'bad' | '' }>({ text: '', kind: '' });
 
@@ -264,15 +287,14 @@ const worldPaste = ref('');
 const worldFileInput = ref<HTMLInputElement | null>(null);
 const testing = ref(false);
 let connection: AbortController | null = null;
-// 世界设定功能暂时关闭：隐藏「世界设定」入口（恢复时把 world 行加回 roots）
-import { readingSize,readingLeading } from './readingPreferences'
-const readingLabel = computed(() => readingSize.value + ' px');
+let probeRevision = 0;
 const skinOptions = [
-  { id: 'original', name: '原版', description: '默认界面' },
-  { id: 'mist', name: '雾面', description: '磨砂卡片 · 可选底色' },
+  { id: 'original', name: '素纸' },
+  { id: 'night', name: '夜读' },
+  { id: 'mist', name: '雾面' },
 ] as const
 const appearance = reactive(readAppearance())
-const appearanceLabel = computed(() => appearance.skin === 'mist' ? '雾面 · ' + mistPalette(appearance).name : '原版')
+const appearanceLabel = computed(() => appearance.skin === 'mist' ? '雾面 · ' + mistPalette(appearance).name : appearance.skin === 'night' ? '夜读' : '素纸')
 const customTone = computed(() => customMist(appearance.custom))
 const toneStyle = (palette: { stops: readonly string[]; glow: string }) => ({
   '--a': palette.stops[0], '--b': palette.stops[2], '--c': palette.glow,
@@ -284,15 +306,34 @@ function pickCustomTone(event: Event) {
   appearance.tone = 'custom'
 }
 watch(appearance, saveAppearance)
-const rootRows = [
-  { page: 'api', title: '接口', icon: Plug },
-  { page: 'model', title: '模型', icon: Gem },
-  { page: 'skin', title: '外观', icon: Palette },
-  { page: 'reading', title: '正文排版', icon: Type },
-  { page: 'external', title: '朗读', icon: Volume2 },
-  { page: 'composer', title: '输入偏好', icon: Keyboard },
-] as const;
-// 站点提供的接口不在本地配置列表内，不能拿它当作可编辑或可保存的浏览器档案。
+const storySettings = computed(() => hasStorySettings(props.state))
+const enabledWorlds = computed(() => worlds.value.items.filter(w => w.enabled).length)
+const appearanceTint = computed(() => appearance.skin === 'mist' ? mistPalette(appearance).stops[1] : undefined)
+const showAdjudication = computed(() => storySettings.value && adjudicationBadge.value.visible)
+// Sheet gestures originate only in the title/handle, never a range or a
+// text field. The left-edge navigation gesture remains independent.
+let pull:{ pointer:number; y:number; from:number }|undefined
+const sheetOffset=ref(0)
+function holdSheet(e:PointerEvent) {
+  if(!e.isPrimary || e.button!==0 || (e.target as Element).closest('button,input') ||
+    wide.value || dragging.value) return
+  const header=e.currentTarget as HTMLElement
+  header.setPointerCapture(e.pointerId)
+  pull={pointer:e.pointerId,y:e.clientY,from:e.timeStamp}
+}
+function pullSheet(e:PointerEvent) {
+  if(pull?.pointer!==e.pointerId) return
+  const dy=Math.max(0,e.clientY-pull.y)
+  sheetOffset.value=dy/(1+dy/1000)
+}
+function releaseSheet(e:PointerEvent) {
+  if(pull?.pointer!==e.pointerId) return
+  const dismiss=e.type==='pointerup'&&(sheetOffset.value>102||
+    sheetOffset.value>36&&sheetOffset.value/Math.max(1,e.timeStamp-pull.from)>.62)
+  pull=undefined
+  sheetOffset.value=0
+  if(dismiss)closeAll()
+}
 const currentApi = computed(() => {
   void apis.value;
   const profile = activeApi();
@@ -301,17 +342,6 @@ const currentApi = computed(() => {
 const hosted = computed(() => isHostProfile(currentApi.value));
 // 每个接口只核对一次模型列表，避免在每行反复扫描整组。
 const configuredApis = computed(() => new Set(apis.value.items.filter(isApiConfigured)));
-const apiValue = computed(() => currentApi.value?.name || '未配置');
-const imageValue = computed(() => {
-  const current = imageApis.value.items.find(item => item.id === imageApis.value.activeId);
-  return current ? current.name : '未配置';
-});
-// 模型页：模型是接口的下属条目（storage.ts 的 ApiModel 挂在 ApiProfile.models 上），
-// 此处只增删「当前接口」组内的模型；地址与密钥仍走接口表单。
-const modelProfile = computed<ApiProfile | undefined>(() =>
-  apis.value.items.find(item => item.enabled && item.id === apis.value.activeId)
-  ?? apis.value.items.find(item => item.enabled)
-  ?? apis.value.items[0]);
 const modelValue = computed(() => currentApi.value ? profileModelName(currentApi.value) : '未配置');
 
 // 每轮上限（v1.3.28 三档 5 万 / 8 万 / 10 万；v1.3.29 绽令在 5 万下再加一档 3.5 万，默认仍 5 万）。
@@ -320,127 +350,36 @@ function setBudgetModeUi(mode: BudgetMode) {
   setBudgetMode(mode);
   budgetMode.value = mode;
 }
-const budgetHint = computed(() => {
-  const limit = requestTextLimit(budgetMode.value);
-  return `当前上限 ${limit.toLocaleString()} 字；超了先丢次要资料、截断次要设定并明说未列，再砍旧轮原文；必需规则与当前输入不动，必需段本身超限会报错让你调高档位。`;
-});
-const newModel = ref('');
-const modelStatus = ref<{ text: string; kind: 'ok' | 'bad' | '' }>({ text: '', kind: '' });
+const budgetHint = '限制模型每轮参考的文字量，不限制回复长度。超出时会先精简资料和较早的对话。'
+const modelStatus = ref('')
+const modelQuery = ref('')
+const choices = computed(() => modelChoices(apis.value.items))
+const modelSection = computed(() => currentApi.value || choices.value.length ? 'model' : 'api')
+const multipleModelSources = computed(() => choices.value.some(c => c.profile.id !== choices.value[0]?.profile.id))
+const modelGroups = computed(() => groupedChoices(choices.value, choices.value.length > 6 ? modelQuery.value : ''))
+const isCurrentModel = ({profile,model}: ModelChoice) =>
+  profile.id === currentApi.value?.id && model.id === currentApi.value.model
 
-// 写回走 storage 的 saveApiProfile，与接口表单同一条路径：models 归一后重算当前模型，
-// 并顺带把该接口置为启用，避免改完模型却还停在停用接口上。
-function commitModels(profile: ApiProfile, models: ApiModel[], model: string) {
-  const kept = models.filter(entry => entry.id.trim()).map(entry => ({ ...entry, id: entry.id.trim() }));
-  const next = enabledModel(kept, model) || kept.find(entry => entry.enabled)?.id || '';
-  saveApiProfile({ ...profile, models: kept, model: next }, profile.id);
-  refreshApis();
-  return next;
-}
-
-// 模型选择器：一次列出所有已启用接口里的模型；点一个，后台把活动接口一起切到它所属的接口（密钥跟着模型变）。
-// 预置接口只显示它自己的模型（v1.3.45）：别的模型就算写进了档里，这里也不列出来。
-const allModels = computed(() => apis.value.items.filter(item => item.enabled)
-  .flatMap(profile => profile.models
-    .filter(model => { const own = presetOwnModel(profile); return !own || model.id === own; })
-    .map(model => ({ profile, model }))));
-const modelPreferences = ref(readModelPreferences());
-const availableChoices = computed(() => allModels.value.filter(entry => entry.model.enabled && configuredApis.value.has(entry.profile)));
-function refValue(value: ModelRef | null): string { return value ? JSON.stringify(value) : ''; }
-function setModelPreference(role: 'backup' | 'summary', value: string) {
-  let selected: ModelRef | null = null;
-  if (value) {
-    try { selected = JSON.parse(value) as ModelRef; } catch { return; }
-    if (!availableChoices.value.some(entry => entry.profile.id === selected?.profileId && entry.model.id === selected?.modelId)) return;
+function setActiveModel(entry: ModelChoice) {
+  if (hosted.value || props.streaming) return
+  // 重新核对本地档。选择模型只写一次，不先切接口再切模型。
+  const profile = getApis().items.find(item => item.id === entry.profile.id)
+  const id = entry.model.id
+  const own = presetOwnModel(profile)
+  if (!isApiConfigured(profile) || (own && own !== id) || !profile.models.some(m => m.enabled && m.id === id)) {
+    refreshApis()
+    modelStatus.value = '模型已不可用，请重新选择。'
+    return
   }
-  if (role === 'backup' && !selected) return;
-  const next = role === 'backup' ? { ...modelPreferences.value, backup: selected! } : { ...modelPreferences.value, summary: selected };
-  if (!writeModelPreferences(next)) { emit('notice', '无法保存模型设置。'); return; }
-  modelPreferences.value = next;
-}
-function toggleBackupPreference() {
-  const next = { ...modelPreferences.value, backupEnabled: !modelPreferences.value.backupEnabled };
-  if (!writeModelPreferences(next)) { emit('notice', '无法保存模型设置。'); return; }
-  modelPreferences.value = next;
-}
-const isCurrentModel = (entry: { profile: ApiProfile; model: ApiModel }) =>
-  entry.profile.id === currentApi.value?.id && entry.model.id === currentApi.value.model;
-
-function setActiveModel(entry: { profile: ApiProfile; model: ApiModel }) {
-  const profile = entry.profile;
-  const id = entry.model.id;
-  if (!profile || !id || hosted.value || !isApiConfigured(profile)) return;
-  // 预置接口锁死（v1.3.45）：只能切到它自己的模型，别的点不动。
-  if (isPresetApiProfile(profile)) {
-    const own = presetOwnModel(profile);
-    if (own && id !== own) { modelStatus.value = { text: `预置接口只能用「${modelDisplayName(own)}」。`, kind: 'bad' }; return; }
+  if (!isCurrentModel(entry)) {
+    const result = saveApiProfile({ ...profile, model: id }, profile.id)
+    refreshApis()
+    if (!result.persisted || !isCurrentModel(entry)) {
+      modelStatus.value = !result.persisted ? '浏览器未能保存这次选择。' : '接口有变化，请重新选择。'
+      return
+    }
   }
-  if (!entry.model.enabled) { modelStatus.value = { text: `「${displayNameOf(entry.model)}」已停用，先启用再设为当前。`, kind: 'bad' }; return; }
-  if (isCurrentModel(entry)) { modelStatus.value = { text: `「${displayNameOf(entry.model)}」已是当前模型。`, kind: '' }; return; }
-  if (profile.id !== apis.value.activeId) switchApi(profile.id);
-  commitModels(profile, profile.models, id);
-  modelStatus.value = { text: `当前模型已设为「${displayNameOf(entry.model)}」。`, kind: 'ok' };
-}
-
-function toggleModel(entry: { profile: ApiProfile; model: ApiModel }) {
-  const profile = entry.profile;
-  if (!profile) return;
-  if (entry.model.enabled && profile.models.filter(item => item.enabled && item.id.trim()).length <= 1) {
-    modelStatus.value = { text: '至少要保留一个启用的模型。', kind: 'bad' };
-    return;
-  }
-  const prevActive = apis.value.activeId;
-  const models = profile.models.map(item => ({ ...item, enabled: item.id === entry.model.id ? !item.enabled : item.enabled }));
-  commitModels(profile, models, profile.model);
-  if (apis.value.activeId !== prevActive) { switchApi(prevActive); refreshApis(); }
-  modelStatus.value = { text: entry.model.enabled ? `已停用「${displayNameOf(entry.model)}」。` : `已启用「${displayNameOf(entry.model)}」。`, kind: 'ok' };
-}
-
-function addModel() {
-  const profile = modelProfile.value;
-  if (!profile) { modelStatus.value = { text: '先在「接口」里存一组接口，模型才有归处。', kind: 'bad' }; return; }
-  const id = newModel.value.trim();
-  if (!id) { modelStatus.value = { text: '请先填模型名称。', kind: 'bad' }; return; }
-  // 预置接口锁死（v1.3.45）：手动也加不进别的模型。
-  if (isPresetApiProfile(profile)) {
-    const own = presetOwnModel(profile);
-    if (own && id !== own) { modelStatus.value = { text: `预置接口只能用「${modelDisplayName(own)}」，加不进别的模型。`, kind: 'bad' }; return; }
-  }
-  if (profile.models.some(entry => entry.id === id)) { modelStatus.value = { text: `「${id}」已在此接口里。`, kind: 'bad' }; return; }
-  const hadModel = !!profile.model;
-  commitModels(profile, [...profile.models, { id, enabled: true }], hadModel ? profile.model : id);
-  newModel.value = '';
-  modelStatus.value = { text: hadModel ? `已添加「${id}」，当前模型未变。` : `已添加「${id}」，并设为当前模型。`, kind: 'ok' };
-}
-
-// 模型页按接口分组（v1.3.9，G3）：组头是接口名 · N 个，默认全展开，点组头折叠／展开；
-// 搜索有文字时全部分组强制展开。搜索框只在模型总数＞6 时出现（v1.3.9，G12）。
-const modelQuery = ref('');
-const collapsedGroups = ref(new Set<string>());
-const filteredAllModels = computed(() => {
-  const q = modelQuery.value.trim().toLowerCase();
-  if (!q) return allModels.value;
-  return allModels.value.filter(entry =>
-    displayNameOf(entry.model).toLowerCase().includes(q)
-    || entry.model.id.toLowerCase().includes(q)
-    || entry.profile.name.toLowerCase().includes(q));
-});
-const modelGroups = computed(() => {
-  const groups: { profile: ApiProfile; entries: { profile: ApiProfile; model: ApiModel }[] }[] = [];
-  for (const entry of filteredAllModels.value) {
-    const group = groups.find(item => item.profile.id === entry.profile.id)
-      ?? groups[groups.push({ profile: entry.profile, entries: [] }) - 1];
-    group.entries.push(entry);
-  }
-  return groups;
-});
-function isGroupCollapsed(profileId: string) {
-  return !modelQuery.value.trim() && collapsedGroups.value.has(profileId);
-}
-function toggleGroup(profileId: string) {
-  const next = new Set(collapsedGroups.value);
-  if (next.has(profileId)) next.delete(profileId);
-  else next.add(profileId);
-  collapsedGroups.value = next;
+  if (!split.value) goBack()
 }
 
 // 某接口档当前模型在列表里显示的名字：填了显示名就用它（v1.3.9，G5）。
@@ -474,7 +413,8 @@ let syncCtl: AbortController | null = null;
 
 // 模型参数详情页（v1.3.9，G5）：改的是接口详情页草稿里的模型，点保存才写回草稿，接口保存才落盘。
 const detailModelId = ref<string | null>(null);
-const detailForm = reactive({ displayName: '', contextWindow: '', vision: null as boolean | null, toolUse: null as boolean | null, reasoning: null as boolean | null, group: '' });
+const detailForm = reactive(modelDraft())
+const detailEdited = computed(() => hasModelEdits(detailForm, form.models.find(model => model.id === detailModelId.value)))
 // 能力三态：未声明（null，照常探针）→ 有 → 没有（不再发对应字段）→ 未声明。
 function cycleCapability(key: 'vision' | 'toolUse' | 'reasoning') { detailForm[key] = detailForm[key] === null ? true : detailForm[key] ? false : null; }
 function capabilityLabel(value: boolean | null): string { return value === null ? '未声明' : value ? '有' : '没有'; }
@@ -552,51 +492,71 @@ function onConfirmDialog() {
   act?.();
 }
 
-const rowValue = (page: 'api' | 'model' | 'reading' | 'image' | 'external' | 'composer' | 'skin') => page === 'skin' ? appearanceLabel.value : page === 'api' ? apiValue.value : page === 'model' ? modelValue.value : page === 'image' ? imageValue.value : page === 'external' ? externalValue.value : page === 'composer' ? enterPrefLabel.value : readingLabel.value;
-
-async function exportCurrent() {
-  const slot = activeSlot();
-  if (!slot) { emit('notice', '空存档无可导出'); return; }
-  const r = await downloadSlotExport(slot);
-  if (!r.ok) { emit('notice', r.error ?? '导出失败，请稍后重试'); return; }
-  emit('notice', `已导出「${slot.name}」`);
+function resizeSettings() {
+  wide.value = desktop.matches
+  if (!props.open) return
+  // 跨断点时不重建表单，不重置当前子页或草稿。
+  if (split.value && currentPage.value === 'root') push('reading')
+  slideTrack.value = false
+  sheetOffset.value = 0
+  pull = undefined
 }
-function clearCurrent() {
-  emit('clear');
-}
-const worldSummary = computed(() => worlds.value.items.length
-  ? `已启用 ${worlds.value.items.filter(item => item.enabled).length} 个、共 ${worlds.value.items.length} 个` : '未添加');
-const apiSummary = computed(() => {
-  const current = currentApi.value;
-  return current ? [current.name, profileModelName(current), `思考 ${THINKING_STRENGTH_LABELS[current.thinking ?? 'low']}`].filter(Boolean).join(' · ') : '';
-});
-const imgSummary = computed(() => {
-  const current = imageApis.value.items.find(item => item.id === imageApis.value.activeId);
-  return current ? [current.name, current.model].filter(Boolean).join(' · ') : '未配置';
-});
-const aboutSummary = computed(() => `版本 ${APP_VERSION}`);
-const summaries = { api: apiSummary, world: worldSummary, reading: readingLabel, image: imgSummary, 'director-audit': auditSummary, about: aboutSummary };
-
 onMounted(() => {
-
+  desktop.addEventListener('change', resizeSettings)
   refreshApis();
   refreshWorlds();
 });
 
+const { dragging } = useSettingsMotion(viewport,
+  () => props.open && !wide.value ? currentPage.value : undefined,
+  () => !atSection.value && !leavingStack.value && !confirmDlg.open && !backupDialog.open && !savingFocus.value && !pull,
+  goBack)
 const settingsFocus = createOverlayFocus(() => viewport.value);
 watch(() => stack.value.at(-1), value => { if (value === 'model' || value === 'api') void prepareModel() }, { immediate: true });
+// 系统返回与 Esc 走同一套层级，不向浏览器历史塞占位记录。
+const Watcher = (window as Window & {
+  CloseWatcher?: new () => EventTarget & { destroy(): void }
+}).CloseWatcher
+let systemBack: { destroy(): void } | undefined
+function listenForBack() {
+  if (!Watcher || !props.open || systemBack) return
+  const watcher = new Watcher()
+  systemBack = watcher
+  watcher.addEventListener('close', () => {
+    if (!props.open || watcher !== systemBack) return
+    systemBack = undefined
+    if (confirmDlg.open) cancelConfirm()
+    else if (backupDialog.open) finishBackupDialog(false)
+    else if (!document.querySelector('.overlay.open')) goBack()
+    // 一次 close 就会销毁 watcher。等 Vue 处理关闭事件后再看是否仍在子页。
+    void nextTick(listenForBack)
+  }, { once: true })
+}
 function onSettingsKey(e: KeyboardEvent) {
-  if (!props.open) return;
+  if (!props.open || e.isComposing) return;
   // 设置内再弹确认框时，键盘归确认框（它自己的陷阱/Esc），设置不抢。
   // ConfirmDialog Teleport 到 body，不在 viewport 内；查 document 才拦得住。
-  if (document.querySelector('.overlay.open')) return;
-  if (e.key === 'Escape') { e.preventDefault(); emit('close'); }
+  if (document.querySelector('.overlay.open')) {
+    if (e.key === 'Escape') e.preventDefault()
+    return
+  }
+  if (e.key==='Escape') {
+    if ((e.target as Element | null)?.closest?.('.slot-rename')) return
+    e.preventDefault()
+    if (e.repeat) return
+    goBack()
+  }
   else trapTabKey(e, viewport.value);
 }
 watch(() => props.open, open => {
   if (open) {
-    refreshApis();
-    modelPreferences.value = readModelPreferences();
+    modelQuery.value=''
+    modelStatus.value=''
+    Object.assign(appearance,readAppearance())
+    refreshApis()
+    refreshWorlds()
+    budgetMode.value = getBudgetMode()
+    enterPref.value = readEnterPreference()
     auditMode.value = readDirectorAuditMode();
     compactionThreshold.value = getCompactionThreshold();
     externalProviders.value = getExternalProviders();
@@ -604,21 +564,28 @@ watch(() => props.open, open => {
     leavingStack.value = null;
     mindHostEnabled.value = isMindHostEnabled();
     // 直达子页时它自己就是栈底：返回键隐藏，× 直接关闭，不再掉进「设置」根页。
-    stack.value = props.startPage && props.startPage !== 'root' ? [props.startPage] : ['root'];
+    stack.value = props.startPage && props.startPage !== 'root' ? [props.startPage] :
+      wide.value ? ['root', 'reading'] : ['root'];
     // 重开必须重置可见性：子页直接关闭后 pageVisibility[0] 可能是 false，根页整页空白。
     pageVisibility.value = Object.fromEntries(stack.value.map((_, depth) => [depth, depth === stack.value.length - 1]));
     navToken++;
     savesCorrupt.value = isSavesCorrupt();
     corruptInfo.value = getSavesCorruptInfo();
     salvageInfo.value = getSnapshotSalvageInfo();
-    salvageArmed.value = false;
-    abandonArmed.value = false;
     migrationReport.value = getLastEnvelopeMigration();
     if (stack.value.at(-1) === 'adjudication') void refreshAdjudication();
     settingsFocus.activate();
     focusHeading();
+    nextTick(() => { viewport.value?.querySelectorAll('.settings-body').forEach(body => { body.scrollTop = 0 }) })
     document.addEventListener('keydown', onSettingsKey, true);
+    listenForBack()
   } else {
+    systemBack?.destroy()
+    systemBack = undefined
+    cancelConfirm()
+    pull=undefined
+    sheetOffset.value=0
+    stopSync()
     document.removeEventListener('keydown', onSettingsKey, true);
     settingsFocus.deactivate();
     stopTest();
@@ -626,7 +593,14 @@ watch(() => props.open, open => {
 }, { immediate:true });
 
 watch(() => props.streaming, busy => { if (!busy && props.open) refreshApis(); });
-onBeforeUnmount(() => { document.removeEventListener('keydown', onSettingsKey, true); settingsFocus.deactivate(); stopTest(); });
+onBeforeUnmount(() => {
+  desktop.removeEventListener('change', resizeSettings)
+  systemBack?.destroy()
+  document.removeEventListener('keydown', onSettingsKey, true)
+  settingsFocus.deactivate()
+  stopSync()
+  stopTest()
+})
 function refreshApis() {
   apis.value = { ...getApis() };
   imageApis.value = getApis(true);
@@ -640,9 +614,14 @@ function title(page: Page) {
     case 'root': return '设置';
     case 'playground': return '组件测试场';
     case 'egi': return '表达';
-    case 'compaction-threshold': return '整理时机';
-    case 'compaction-focus': return '重点保留';
-    case 'save': return '存档';
+    case 'api': return currentApi.value ? '管理接口' : '连接模型';
+    case 'model': return '对话模型';
+    case 'reading': return '外观与排版';
+    case 'external': return '朗读';
+    case 'composer': return '输入与反馈';
+    case 'image': return '图像服务';
+    case 'compaction-focus': return '记忆整理';
+    case 'save': return '存档与备份';
     case 'adjudication': return '待裁决';
     case 'version': return '版本';
     case 'director-log': return '导演审计日志';
@@ -655,20 +634,36 @@ function title(page: Page) {
     case 'world-detail': return editingWorld.value?.name || '世界设定';
     case 'world-add': return '添加设定';
     case 'world': return '世界设定';
-    case "about": return "关于种种";
-    default: return rootRows.find(item => item.page === page)?.title ?? "设置";
+    case 'about': return '关于与隐私';
+    default: return '设置';
   }
 }
 
 function focusHeading() {
-  nextTick(() => viewport.value?.querySelector<HTMLElement>('.settings-page:not([inert]) h2')?.focus({ preventScroll: true }));
+  nextTick(() => viewport.value?.querySelector<HTMLElement>('[data-setting="'+currentPage.value+'"] h2')?.focus({ preventScroll: true }));
+}
+
+function selectSection(page: Page) {
+  if (currentPage.value === page) return
+  leaveEditor(true, () => {
+    if (split.value) {
+      // 左侧目录更换的是同一级内容，不累积历史，也不让旧的同步任务改写新表单。
+      stopSync()
+      stopTest()
+      form.key = ''
+      stack.value = ['root']
+    }
+    if (page === 'compaction-focus') compactionFocusDraft.value = props.state.compactionFocus ?? ''
+    push(page)
+  })
 }
 
 function push(page: Page) {
   if (stack.value.at(-1) === page) return;
   const token = ++navToken;
   if (page === 'adjudication') void refreshAdjudication();
-  slideTrack.value = true;
+  if (page === 'model') { modelQuery.value=''; modelStatus.value='' }
+  slideTrack.value = !split.value;
   leavingStack.value = null;
   // 显示即将进入的页面
   pageVisibility.value[stack.value.length] = true;
@@ -687,26 +682,29 @@ function push(page: Page) {
   });
 }
 
-async function back() {
+async function back(levels = 1) {
+  if (stack.value.length <= 1) return
+  levels = Math.min(levels,stack.value.length - 1)
   const token = ++navToken;
   // 检测结果只在接口详情页当次有效，离开即清；同步拉取离开同步页即中断。
   const leaving = stack.value.at(-1);
   if (leaving === 'api-detail') { checkResults.value = {}; firstFailure.value = ''; testFailChecklist.value = false; }
-  if (leaving === 'api-sync') { syncCtl?.abort(); syncCtl = null; sync.loading = false; }
+  if (leaving === 'api-sync') stopSync()
   stopTest();
   // 显示即将返回的页面
-  const targetDepth = stack.value.length - 2;
+  const targetDepth = stack.value.length - 1 - levels;
   pageVisibility.value[targetDepth] = true;
-  slideTrack.value = true;
+  slideTrack.value = !split.value;
   const outgoing = [...(leavingStack.value ?? stack.value)];
   leavingStack.value = outgoing;
-  stack.value.pop();
+  stack.value.splice(targetDepth + 1);
   focusHeading();
   await nextTick();
   if (leavingStack.value !== outgoing) return;
   await Promise.race([Promise.allSettled(track.value?.getAnimations().map(animation => animation.finished) ?? []), new Promise(r=>setTimeout(r,600))]);
   if (token === navToken && leavingStack.value === outgoing) {
     leavingStack.value = null;
+    if (!stack.value.includes('api-detail')) form.key = ''
     // 过渡结束后隐藏非当前页
     Object.keys(pageVisibility.value).forEach(k => {
       const depth = Number(k);
@@ -715,82 +713,107 @@ async function back() {
   }
 }
 
-// 整页的返回：子页退回上一级，根页关闭设置（回正文 / 山门）。
+function cancelConfirm() {
+  confirmDlg.open = false
+  confirmDlg.action = null
+}
+
+// 参数先改接口草稿，接口再写入本机。返回只检查离开的那一级，关闭才检查整条路径。
+function leaveEditor(all: boolean, leave: () => void) {
+  if (savingFocus.value || confirmDlg.open || backupDialog.open) return
+  const page = currentPage.value
+  const fields: string[] = []
+  if (page === 'model-detail' && detailEdited.value) fields.push('模型参数')
+  if ((page === 'api-detail' || (all && stack.value.includes('api-detail'))) && apiEdited.value) fields.push('接口信息')
+  if (page === 'world-add' && worldPaste.value.trim()) fields.push('设定文字')
+  if (page === 'compaction-focus' && compactionFocusDraft.value.trim() !== (props.state.compactionFocus ?? '')) fields.push('记忆重点')
+  if (!fields.length) { leave(); return }
+  askConfirm('放弃未保存的修改？', fields.join('和')+'还没有保存。', () => {
+    if (page === 'world-add') worldPaste.value = ''
+    leave()
+  }, '放弃修改', true)
+}
+
 function goBack() {
-  if (stack.value.length > 1) void back();
-  else emit('close');
+  if (atSection.value) closeAll()
+  else leaveEditor(false, () => void back())
 }
 
 function closeAll() {
-  emit('close');
+  leaveEditor(true, () => emit('close'))
 }
 
-// 边缘右滑返回跟手：左缘 28px 起手，track 1:1 跟随，松手按位移/速度决定回退或弹回；
-// 过渡从当前拖动位置出发（可打断），不阈值硬切。纵向滚动靠 touch-action:pan-y 分工。
-const dragOffset = ref(0);
-const dragging = ref(false);
-let dragStartX = 0, dragStartY = 0, dragLastX = 0, dragLastT = 0, dragVelocity = 0, dragPointer = -1;
-function edgePointerDown(e: PointerEvent) {
-  if (stack.value.length < 2 || e.pointerType === 'mouse' && e.button !== 0) return;
-  const rect = viewport.value?.getBoundingClientRect();
-  if (!rect || e.clientX - rect.left > 28) return;
-  dragPointer = e.pointerId; dragStartX = dragLastX = e.clientX; dragStartY = e.clientY;
-  dragLastT = performance.now(); dragVelocity = 0; dragging.value = false;
-}
-function edgePointerMove(e: PointerEvent) {
-  if (e.pointerId !== dragPointer) return;
-  const dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
-  if (!dragging.value) {
-    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { dragPointer = -1; return; }
-    if (dx < 8) return;
-    dragging.value = true;
-    pageVisibility.value[stack.value.length - 2] = true;
-    viewport.value?.setPointerCapture?.(e.pointerId);
-  }
-  const now = performance.now();
-  if (now > dragLastT) dragVelocity = (e.clientX - dragLastX) / (now - dragLastT);
-  dragLastX = e.clientX; dragLastT = now;
-  dragOffset.value = Math.max(0, dx);
-}
-function edgePointerEnd(e: PointerEvent) {
-  if (e.pointerId !== dragPointer) return;
-  dragPointer = -1;
-  if (!dragging.value) return;
-  const commit = dragOffset.value > 80 || (dragOffset.value > 24 && dragVelocity > 0.5);
-  dragging.value = false;
-  dragOffset.value = 0;
-  slideTrack.value = true;
-  if (commit) void back();
+function afterSettingsLeave() {
+  if (props.open) return
+  // Direct-entry panels stay mounted for the transition only. Reopening saves
+  // or connections must not reuse an old search, an expanded row or a draft key.
+  navToken++
+  slideTrack.value = false
+  leavingStack.value = null
+  stack.value = ['root']
+  pageVisibility.value = {0:true}
+  form.key = ''
+  worldPaste.value = ''
+  compactionFocusDraft.value = ''
+  emit('transition-leave')
 }
 
 function editApi(image: boolean, profile?: ApiProfile) {
   editingImage.value = image;
   editingApiId.value = profile?.id ?? null;
-  Object.assign(form, { name: profile?.name || '', url: profile?.url || '', key: profile?.key || '',
-    models: profile?.models.map(model => ({ ...model })) ?? [{ id: '', enabled: true }],
-    model: profile?.model || '', model2: profile?.model2 || '', size: profile?.size || '1024x1024', thinking: profile?.thinking ?? 'low' });
+  Object.assign(form, profileDraft(profile))
   status.value = { text: '', kind: '' };
   checkResults.value = {};
   firstFailure.value = '';
   testFailChecklist.value = false;
   push('api-detail');
-  if (profile) emit('notice', `正在编辑「${profile.name}」，改完点「保存到该接口」`);
+}
+
+// The footer is separate from the form. Focus the relevant field inside the
+// scroller instead of rendering a warning below several screens of settings.
+function missingApiData(model: string, needModel = true): boolean {
+  const missing = !form.url.trim() ? '地址' : !form.key.trim() ? '密钥' : needModel && !model ? '模型' : ''
+  if (!missing) return false
+  const fields = { 地址: 'input[type=url]', 密钥: 'input[type=password]', 模型: 'input[data-model-id]' }
+  const text = { 地址: '请填写接口地址。', 密钥: '请填写 API Key。', 模型: '请填写并启用一个模型。' }
+  status.value = { text: text[missing], kind: 'bad' }
+  const field = viewport.value?.querySelector<HTMLInputElement>('[data-setting="api-detail"]:not([inert]) ' + fields[missing])
+  field?.focus({ preventScroll: true })
+  field?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  return true
+}
+function clearApiMessage() {
+  if (testing.value || checkingAll.value) stopTest()
+  status.value = { text: '', kind: '' }
+  testFailChecklist.value = false
+  firstFailure.value = ''
+  checkResults.value = {}
 }
 
 function save() {
+  if (props.streaming || testing.value || checkingAll.value) return;
   const models = form.models.map(model => ({ ...model, id: model.id.trim() })).filter(model => model.id);
   const model = enabledModel(models, form.model);
-  if (!form.url.trim() || !form.key.trim() || !model) { status.value = { text: '请先填写接口地址、API Key 与模型名称。', kind: 'bad' }; return; }
+  if (missingApiData(model)) return;
   if (new Set(models.map(model => model.id)).size !== models.length) { status.value = { text: '模型名称不能重复。', kind: 'bad' }; return; }
   const isNew = editingApiId.value === null;
   const p = saveApiProfile({ name: form.name.trim() || '未命名接口', url: form.url.trim(), key: form.key.trim(), models, model,
     ...(editingImage.value ? { model2: form.model2, size: form.size } : { thinking: form.thinking }) }, editingApiId.value, editingImage.value);
+  if (!p.persisted) {
+    status.value = { text: '浏览器未能保存接口，请检查可用空间与存储权限。', kind: 'bad' };
+    return;
+  }
   editingApiId.value = p.id;
-  form.model = p.model;
-  form.model2 = p.model2 || '';
+  Object.assign(form, profileDraft(p))
   refreshApis();
   status.value = { text: !editingImage.value && hosted.value ? '接口已保存在本机。当前模型仍由站点提供。' : p.enabled ? (isNew ? `已存为新接口「${p.name}」并设为当前。` : `接口「${p.name}」已保存并设为当前。`) : `接口「${p.name}」已保存，仍为停用。`, kind: 'ok' };
-  if (!isNew) emit('notice', '接口设置已保存');
+  if (isApiConfigured(p) && !editingImage.value && !hosted.value) {
+    // 连接完成后回到选择器或主对话，不把用户留在密钥表单。
+    if (split.value && stack.value[1] === 'api') selectSection('model')
+    else if (stack.value[0] === 'root') void back(2)
+    else emit('close')
+    emit('notice', '已使用「' + profileModelName(p) + '」。')
+  }
 }
 
 // 思考强度「应用」按钮（v1.3.84）：芯片只改草稿 form.thinking，不点「保存到该接口」就不落盘，
@@ -799,12 +822,22 @@ function save() {
 function applyThinking() {
   const profile = editingApi.value;
   if (!profile || editingImage.value) return;
+  if (props.streaming || testing.value || checkingAll.value) return
   const p = applyThinkingStrength(profile.id, form.thinking);
-  if (!p) return;
   refreshApis();
-  status.value = { text: `思考强度已应用：${THINKING_STRENGTH_LABELS[p.thinking ?? form.thinking]}。`, kind: 'ok' };
+  if (!p?.persisted) {
+    status.value = { text: '未能保存思考强度。', kind: 'bad' }
+    return
+  }
+  status.value = { text: `思考强度已应用：${THINKING_STRENGTH_LABELS[p.thinking ?? form.thinking]}。` +
+    (apiEdited.value ? '其他修改尚未保存。' : ''), kind: 'ok' };
 }
 
+function confirmDeleteApi() {
+  const profile = editingApi.value
+  if (!profile) return
+  askConfirm('删除这个接口？', '将移除「' + profile.name + '」的本机配置与密钥，不会删除故事。', del, '删除', true)
+}
 function del() {
   if (!editingApiId.value || !deleteApiProfile(editingApiId.value, editingImage.value)) return;
   back();
@@ -833,9 +866,20 @@ function resetImagePreset() {
 
 function openWorld(id: string) { editingWorldId.value = id; push('world-detail'); }
 function changeWorld(id: string) { toggleWorld(id); refreshWorlds(); }
-function deleteWorld(id: string) { back(); removeWorld(id); refreshWorlds(); emit('notice', '设定已删除'); }
+function deleteWorld(id: string) {
+  const rule = worlds.value.items.find(item => item.id === id)
+  if (!rule || props.streaming) return
+  askConfirm('删除「' + rule.name + '」？', '所有故事都将失去这条附加设定。已有对话不会被删除。', () => {
+    if (props.streaming) return
+    removeWorld(id)
+    refreshWorlds()
+    void back()
+    emit('notice', '设定已删除')
+  }, '删除', true)
+}
 
 function stopTest() {
+  probeRevision++;
   connection?.abort();
   connection = null;
   testing.value = false;
@@ -843,38 +887,22 @@ function stopTest() {
 }
 
 async function testConnection() {
-  if (editingImage.value || editingApi.value?.enabled === false || testing.value) return;
+  if (editingImage.value || editingApi.value?.enabled === false || testing.value || checkingAll.value) return;
   // 预置接口锁死（v1.3.45）：测连接也只测它自己的模型。
   const own = presetOwnModelId(editingApiId.value);
   const model = own ?? enabledModel(form.models.map(entry => ({ ...entry, id: entry.id.trim() })).filter(entry => entry.id), form.model);
-  if (!form.url.trim() || !form.key.trim() || !model) { status.value = { text: '请先填写接口地址、API Key 与模型名称。', kind: 'bad' }; return; }
+  if (missingApiData(model)) return;
+  const revision = ++probeRevision;
   testing.value = true;
   testFailChecklist.value = false;
   status.value = { text: '正在测试连接……', kind: '' };
-  const t0 = Date.now();
-  const ctl = new AbortController();
-  connection = ctl;
-  const timer = setTimeout(() => ctl.abort(), 15000);
-  try {
-    const res = await fetch(endpoint(form.url), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + form.key.trim() },
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }),
-      signal: ctl.signal,
-    });
-    if (connection !== ctl) return;
-    const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
-    if (res.ok) status.value = { text: `连接成功，接口可用（耗时 ${elapsed} 秒）。`, kind: 'ok' };
-    else { status.value = { text: `连接失败：HTTP ${res.status}`, kind: 'bad' }; testFailChecklist.value = true; }
-  } catch (e: any) {
-    if (connection !== ctl) return;
-    if (e?.name === 'AbortError') status.value = { text: '连接超时（15 秒无响应），请检查接口地址或稍后再试。', kind: 'bad' };
-    else status.value = { text: '连接失败：网络错误或地址不可达。', kind: 'bad' };
-    testFailChecklist.value = true;
-  } finally {
-    clearTimeout(timer);
-    if (connection === ctl) stopTest();
-  }
+  const result = await pingModel(model);
+  if (revision !== probeRevision) return;
+  testing.value = false;
+  testFailChecklist.value = !result.ok;
+  status.value = result.ok
+    ? { text: '已收到模型回复，耗时 ' + result.secs + ' 秒。', kind: 'ok' }
+    : { text: '连接失败：' + result.reason, kind: 'bad' };
 }
 
 async function pingModel(modelId: string): Promise<{ ok: boolean; secs: string; reason: string }> {
@@ -889,9 +917,10 @@ async function pingModel(modelId: string): Promise<{ ok: boolean; secs: string; 
       body: JSON.stringify({ model: modelId, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }),
       signal: ctl.signal,
     });
+    const reason = await chatProbeIssue(res);
     if (connection !== ctl) return { ok: false, secs: '', reason: '已中断' };
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
-    return res.ok ? { ok: true, secs, reason: '' } : { ok: false, secs, reason: `HTTP ${res.status}` };
+    return { ok: !reason, secs, reason };
   } catch (e: any) {
     if (connection !== ctl) return { ok: false, secs: '', reason: '已中断' };
     return { ok: false, secs: '', reason: e?.name === 'AbortError' ? '连接超时（15 秒无响应）' : '网络错误或地址不可达' };
@@ -907,7 +936,9 @@ async function testAllModels() {
   // 预置接口锁死（v1.3.45）：逐个检测也只检测它自己的模型。
   const own = presetOwnModelId(editingApiId.value);
   const ids = form.models.map(entry => entry.id.trim()).filter(id => id && (!own || id === own) && form.models.find(entry => entry.id.trim() === id)?.enabled);
-  if (!form.url.trim() || !form.key.trim() || !ids.length) { status.value = { text: '请先填写接口地址、API Key 与模型名称。', kind: 'bad' }; return; }
+  if (missingApiData(ids[0] || '')) return;
+  const revision = ++probeRevision;
+  testFailChecklist.value = false;
   checkingAll.value = true;
   firstFailure.value = '';
   checkResults.value = {};
@@ -919,7 +950,7 @@ async function testAllModels() {
     checkResults.value[id] = { state: 'checking' };
     status.value = { text: `正在检测第 ${i + 1}/${ids.length} 个……`, kind: '' };
     const result = await pingModel(id);
-    if (!checkingAll.value) return;
+    if (!checkingAll.value || revision !== probeRevision) return;
     if (result.ok) { checkResults.value[id] = { state: 'ok', secs: result.secs }; passed++; }
     else {
       checkResults.value[id] = { state: 'fail', reason: result.reason };
@@ -970,8 +1001,14 @@ const syncVisibleStale = computed(() => {
   return syncStaleIds.value.filter(id => syncRowName(id).toLowerCase().includes(q) || id.toLowerCase().includes(q));
 });
 
+function stopSync() {
+  syncCtl?.abort()
+  syncCtl = null
+  sync.loading = false
+}
+
 function openSync() {
-  if (!form.url.trim() || !form.key.trim()) { status.value = { text: '请先填写接口地址、API Key 与模型名称。', kind: 'bad' }; return; }
+  if (missingApiData('', false)) return;
   sync.loading = false;
   sync.fetched = false;
   sync.remote = [];
@@ -1071,10 +1108,7 @@ function cleanupStale() {
 // 模型参数详情页（v1.3.9，G5）。
 function openModelDetail(entry: ApiModel) {
   detailModelId.value = entry.id;
-  Object.assign(detailForm, {
-    displayName: entry.displayName ?? '', contextWindow: entry.contextWindow ? String(entry.contextWindow) : '',
-    vision: entry.vision ?? null, toolUse: entry.toolUse ?? null, reasoning: entry.reasoning ?? null, group: entry.group ?? '',
-  });
+  Object.assign(detailForm, modelDraft(entry))
   detailStatus.value = { text: '', kind: '' };
   push('model-detail');
 }
@@ -1084,7 +1118,7 @@ function saveModelDetail() {
   if (!entry) return;
   const context = detailForm.contextWindow.trim();
   if (context && (!/^\d+$/.test(context) || Number(context) <= 0 || Number(context) > 10000000)) {
-    detailStatus.value = { text: '上下文窗口须填正整数；留空时已知预置模型用已知表，未知模型不按窗口拦截。', kind: 'bad' };
+    detailStatus.value = { text: '请输入 1 至 1000 万之间的整数，或留空。', kind: 'bad' };
     return;
   }
   const name = detailForm.displayName.trim();
@@ -1101,7 +1135,8 @@ function saveModelDetail() {
   }
   const group = detailForm.group.trim();
   if (group) entry.group = group; else delete entry.group;
-  detailStatus.value = { text: `已保存「${displayNameOf(entry)}」的参数。`, kind: 'ok' };
+  status.value = { text: '参数已更新，保存接口后生效。', kind: '' };
+  void back();
 }
 
 function addPaste() {
@@ -1127,24 +1162,31 @@ async function addFiles(input: HTMLInputElement) {
 </script>
 
 <template>
-  <Transition name="settings-view" appear @after-enter="emit('transition-enter')" @after-leave="emit('transition-leave')">
-    <section v-show="props.open" class="settings-view" role="region" aria-label="设置">
-      <div ref="viewport" class="settings-viewport" :class="{ 'is-wide': stack.at(-1) === 'playground' }" @pointerdown="edgePointerDown" @pointermove="edgePointerMove" @pointerup="edgePointerEnd" @pointercancel="edgePointerEnd">
+  <Transition name="settings-view" appear @after-enter="emit('transition-enter')" @after-leave="afterSettingsLeave">
+    <section v-show="props.open" class="settings-view ed-settings" :class="{'is-split':split}" role="dialog" aria-modal="true" aria-label="设置"
+      @click.self="!split && currentPage !== 'save' && closeAll()">
+      <div ref="viewport" class="settings-viewport" :style="{translate:sheetOffset?'0 '+sheetOffset+'px':undefined}" :class="{ 'is-wide': stack.at(-1) === 'playground', 'is-pulling':!!sheetOffset }">
         <div ref="track" class="settings-track" :class="{ 'settings-track-sliding': slideTrack && !dragging }"
-          :style="{ transform: `translateX(calc(${-(stack.length - 1) * 100}% + ${dragOffset}px))` }">
-          <section v-for="(page, depth) in leavingStack ?? stack" :key="page" class="settings-page"
-            :inert="depth !== stack.length - 1"
-            :style="{ visibility: pageVisibility[depth] === false ? 'hidden' : 'visible' }">
-            <header class="settings-nav">
-              <button v-if="depth > 0" type="button" class="icon-btn settings-back" aria-label="返回" title="返回" @click="goBack">
-                <ChevronLeft aria-hidden="true" />
+          :style="{ transform: split ? undefined : `translateX(calc(${-(stack.length - 1) * 100}% + var(--pref-swipe, 0) * 100%))` }">
+          <section v-for="(page, depth) in leavingStack ?? stack" :key="page" class="settings-page" :class="{'is-behind': depth < stack.length - 1}" :data-setting="page"
+            :inert="!isActive(depth)" :aria-hidden="!isActive(depth) || undefined"
+            :style="{ visibility: (split ? !isActive(depth) : pageVisibility[depth] === false) ? 'hidden' : 'visible' }">
+            <div v-if="!wide" class="pref-feather pref-top" aria-hidden="true"><i/></div>
+            <header class="settings-nav" @pointerdown="holdSheet" @pointermove="pullSheet"
+              @pointerup="releaseSheet" @pointercancel="releaseSheet" @lostpointercapture="releaseSheet">
+              <div v-if="page==='root'" class="settings-water" aria-hidden="true">
+                <Waterline :active="props.open && (split || currentPage==='root')" :night="appearance.skin==='night'" :tint="appearanceTint"/>
+              </div>
+              <button v-if="depth > (split ? 1 : 0)" type="button" class="icon-btn settings-back" aria-label="返回" title="返回" @click="goBack">
+                <ChevronLeft aria-hidden="true"/>
               </button>
               <h2 tabindex="-1" :title="title(page)">{{ title(page) }}</h2>
-              <button type="button" class="icon-btn settings-close" aria-label="关闭设置" title="关闭设置" @click="closeAll">
-                <X aria-hidden="true" />
-              </button>
+              <span v-if="!wide && page==='root'" class="pref-imprint" aria-hidden="true">种种</span>
+              <button v-if="!split || depth > 0" type="button" class="icon-btn settings-close" aria-label="关闭设置" title="关闭设置" @click="closeAll"><X aria-hidden="true"/></button>
             </header>
-            <div class="settings-body" :class="{ 'is-playground': page === 'playground' }">
+            <div class="settings-body" :class="{ 'is-playground': page === 'playground' }"
+              @input="page === 'api-detail' && clearApiMessage()">
+              <div class="settings-content">
               <template v-if="page === 'root'">
                 <div v-if="savesCorrupt" class="sd-corrupt-notice" role="alert">
                   <template v-if="corruptInfo?.reason === 'newer'">这份存档是更新版本写的，当前版本读不了，已停止写入以免覆盖。先升级应用再打开；不要放弃它，升级后还能继续玩。</template>
@@ -1152,240 +1194,222 @@ async function addFiles(input: HTMLInputElement) {
                   <template v-if="salvageInfo">
                     <span>已逐槽抢救：{{ salvageInfo.completeSlots }} 段完整、{{ salvageInfo.recoverableSlots - salvageInfo.completeSlots }} 段不完整（消息只到完整处）、{{ salvageInfo.slots.length - salvageInfo.recoverableSlots }} 段只剩残存记录。</span>
                     <span v-for="slot in salvageInfo.slots" :key="slot.id">「{{ slot.name }}」{{ slot.complete ? '完整' : '不完整' }}，抢救消息 {{ slot.salvagedMessages }}{{ slot.expectedMessages !== null ? '/' + slot.expectedMessages : '' }} 条{{ slot.problems.length ? '（' + slot.problems.join('；') + '）' : '' }}。</span>
-                    <button v-if="salvageInfo.recoverableSlots" type="button" :disabled="salvageBusy" @click="restoreSalvage">{{ salvageArmed ? '再点一次确认恢复抢救存档' : '恢复抢救出的存档' }}</button>
+                    <button v-if="salvageInfo.recoverableSlots" type="button" :disabled="salvageBusy" @click="askConfirm('恢复抢救出的存档？','将使用可恢复的记录重新建立存档。建议先下载残存记录导出包。',restoreSalvage,'恢复存档')">恢复抢救出的存档</button>
                     <button type="button" @click="downloadSalvageBundle">下载残存记录导出包</button>
                   </template>
                   <button type="button" @click="downloadCorruptBackup">下载原始存档备份</button>
-                  <button type="button" @click="abandonCorrupt">{{ abandonArmed ? '再点一次确认放弃，重新开始（备份保留）' : '放弃这份存档，重新开始' }}</button>
+                  <button type="button" :disabled="salvageBusy" @click="askConfirm('放弃这份存档？','将重新开始，不再读取这份存档。请先下载原始存档备份。',abandonCorrupt,'放弃并重新开始',true)">放弃这份存档，重新开始</button>
                 </div>
                 <div v-else-if="migrationReport && migrationReport.quarantined.length" class="sd-corrupt-notice" role="alert">
                   读档时隔离了 {{ migrationReport.quarantined.length }} 条损坏记录，其余内容照常。{{ migrationReport.backupPersisted ? '修复前原文已另存。' : '修复前原文没能另存（存储空间不足）。' }}
                   <button type="button" @click="downloadPreMigrationBackup">下载修复前原文</button>
                 </div>
-                <div class="sd-group">
-                  <div class="sd-group-title">接口与界面</div>
-                  <button v-for="row in rootRows" :key="row.page" type="button" class="sd-row" @click="push(row.page)">
-                    <component :is="row.icon" class="settings-symbol" aria-hidden="true"/><span class="sd-name">{{ row.title }}</span>
-                    <span class="sd-value">{{ rowValue(row.page) }}</span>
-                    <ChevronRight class="sd-arrow" aria-hidden="true" />
-                  </button>
-                </div>
-                <div v-if="adjudicationBadge.visible" class="sd-group">
-                  <button type="button" class="sd-row" @click="push('adjudication')">
-                    <span class="sd-name">待裁决</span><span class="sd-value">{{ adjudicationBadge.badgeCount }}</span><ChevronRight class="sd-arrow" aria-hidden="true" />
-                  </button>
-                </div>
-                <div class="sd-group">
-                  <div class="sd-group-title">长篇记忆</div>
-                  <button type="button" class="sd-row" @click="push('compaction-threshold')">
-                    <span class="sd-name">整理时机</span><span class="sd-value">{{ Math.round(compactionThreshold * 100) }}%</span><ChevronRight class="sd-arrow" aria-hidden="true" />
-                  </button>
-                  <button type="button" class="sd-row" @click="openCompactionFocus">
-                    <span class="sd-name">重点保留</span><span class="sd-value">{{ props.state.compactionFocus || '未设置' }}</span><ChevronRight class="sd-arrow" aria-hidden="true" />
-                  </button>
-                </div>
-                <div class="sd-group">
-                  <div class="sd-group-title">体验与提示</div>
-                  <button type="button" class="sd-row" role="switch" :aria-checked="soundEnabled" @click="toggleSound">
-                    <span class="sd-name">音效</span>
-                    <span class="sd-desc">操作反馈</span>
-                    <span class="sd-switch world-switch" :aria-checked="soundEnabled" aria-hidden="true"></span>
-                  </button>
-                  <button type="button" class="sd-row" role="switch" :aria-checked="registrationNoticesEnabled" @click="toggleRegistrationNotices">
-                    <span class="sd-name">登记提示</span>
-                    <span class="sd-desc">关键事件轻提示</span>
-                    <span class="sd-switch world-switch" :aria-checked="registrationNoticesEnabled" aria-hidden="true"></span>
-                  </button>
-                </div>
-                <div class="sd-group sd-group-tint">
-                  <div class="sd-group-title">隐私与数据</div>
-                  <p class="sd-note">剧情与存档默认留在本机。<br />接口请求仅用于你主动发起的对话。</p>
-                  <div class="sd-actions">
-                    <button type="button" class="sd-link" @click="exportCurrent">导出存档</button>
-                    <button type="button" class="sd-link sd-link-muted" @click="clearCurrent">清除数据</button>
-                  </div>
-                </div>
-                <div class="sd-group">
-                  <button type="button" class="sd-row" @click="push('playground')"><span class="sd-name">组件测试场</span><span class="sd-value">交互预览</span><ChevronRight class="sd-arrow" /></button>
-                  <button type="button" class="sd-row" @click="push('save')"><span class="sd-name">存档管理</span><ChevronRight class="sd-arrow" /></button>
-                  <button type="button" class="sd-row" @click="push('about')"><span class="sd-name">关于种种</span><ChevronRight class="sd-arrow" /></button>
-                </div>
-                <footer class="settings-footer">
-                  <p class="ver-line">种种 · v{{ APP_VERSION }}</p>
-
-                </footer>
+                <nav class="ed-directory" aria-label="设置分类">
+                  <section v-if="!wide" class="pref-card quick-reading" aria-label="阅读偏好">
+                    <button type="button" class="ed-setting" @click="selectSection('reading')">
+                      <Palette aria-hidden="true"/><b>外观与排版</b>
+                      <span>字号 {{readingSize}} · 行距 {{(readingLeading / 10).toFixed(1)}}</span><ChevronRight aria-hidden="true"/>
+                    </button>
+                    <SettingSkins v-model="appearance.skin" :style="toneStyle(mistPalette(appearance))"/>
+                  </section>
+                  <section class="pref-card" aria-label="常用设置">
+                    <button type="button" class="ed-setting" :aria-current="activeSection('model') || activeSection('api')" @click="selectSection(modelSection)">
+                      <Gem aria-hidden="true"/><b>对话模型</b>
+                      <span :class="{ 'needs-setup': !currentApi }">{{ currentApi ? modelValue : choices.length ? '选择模型' : '去连接' }}</span>
+                      <ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button v-if="wide" type="button" class="ed-setting" :aria-current="activeSection('reading')" @click="selectSection('reading')">
+                      <Palette aria-hidden="true"/><b>外观与排版</b><span>{{appearanceLabel}}</span><ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button type="button" class="ed-setting" :aria-current="activeSection('composer')" @click="selectSection('composer')">
+                      <Keyboard aria-hidden="true"/><b>输入与反馈</b><span>{{enterPref==='send'?'回车发送':'回车换行'}}</span><ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button type="button" class="ed-setting" :aria-current="activeSection('external')" @click="selectSection('external')">
+                      <Volume2 aria-hidden="true"/><b>朗读</b><span>{{externalValue}}</span><ChevronRight aria-hidden="true"/>
+                    </button>
+                  </section>
+                  <h3 v-if="!wide && storySettings" class="pref-caption">互动故事</h3>
+                  <section v-if="storySettings" class="pref-card" aria-label="互动故事">
+                    <button type="button" class="ed-setting" :aria-current="activeSection('world')" @click="selectSection('world')">
+                      <Globe aria-hidden="true"/><b>世界设定</b><span>{{enabledWorlds ? enabledWorlds+' 项启用' : ''}}</span><ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button type="button" class="ed-setting" :aria-current="activeSection('compaction-focus')" @click="selectSection('compaction-focus')">
+                      <Bookmark aria-hidden="true"/><b>记忆整理</b><span>{{props.state.compactionFocus ? '已设重点' : '自动'}}</span><ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button type="button" role="switch" class="ed-setting" :aria-checked="registrationNoticesEnabled" @click="toggleRegistrationNotices">
+                      <ClipboardList aria-hidden="true"/><b>人物变化提示</b><span></span><i aria-hidden="true"/>
+                    </button>
+                    <button v-if="showAdjudication" type="button" class="ed-setting" :aria-current="activeSection('adjudication')" @click="selectSection('adjudication')">
+                      <Activity aria-hidden="true"/><b>待裁决</b><span>{{adjudicationBadge.badgeCount}}</span><ChevronRight aria-hidden="true"/>
+                    </button>
+                  </section>
+                  <h3 v-if="!wide" class="pref-caption">存档与应用</h3>
+                  <section class="pref-card" aria-label="存档与应用">
+                    <button type="button" class="ed-setting" :aria-current="activeSection('save')" @click="selectSection('save')">
+                      <Archive aria-hidden="true"/><b>存档与备份</b><span></span><ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button v-if="WidgetPlaygroundPage" type="button" class="ed-setting" :aria-current="activeSection('playground')" @click="selectSection('playground')">
+                      <FlaskConical aria-hidden="true"/><b>组件测试场</b><span></span><ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button type="button" class="ed-setting" :aria-current="activeSection('about')" @click="selectSection('about')">
+                      <Info aria-hidden="true"/><b>关于与隐私</b><span></span><ChevronRight aria-hidden="true"/>
+                    </button>
+                  </section>
+                  <p v-if="!wide" class="pref-footnote">存档只保存在当前浏览器，换设备前请先导出。</p>
+                </nav>
               </template>
 
               <template v-else-if="page === 'compaction-focus'">
-                <div class="sd-group">
-                  <label class="sd-field"><span>摘要重点留住什么</span><input v-model="compactionFocusDraft" type="text" maxlength="500" placeholder="如：和师父的约定、欠的灵石" /></label>
-                  <div class="sd-actions"><button type="button" class="sd-link" :disabled="props.streaming" @click="saveCompactionFocus">保存</button></div>
-                  <small v-if="props.streaming">正文生成中，请稍后保存。</small>
-                </div>
+                <section class="pref-card pref-inset">
+                  <div class="memory-heading">
+                    <ThreadMark :phase="compactionThreshold"/>
+                    <h3>重点保留</h3>
+                  </div>
+                  <label class="pref-note">
+                    <textarea v-model="compactionFocusDraft" :readonly="savingFocus" class="sd-textarea" rows="3" maxlength="500" aria-label="重点保留"
+                      placeholder="写下希望它记住的细节（可选）"></textarea>
+                  </label>
+                  <button class="pref-primary" type="button" :disabled="savingFocus || props.streaming || compactionFocusDraft.trim()===(props.state.compactionFocus||'')" @click="saveCompactionFocus">{{savingFocus?'保存中…':'保存重点'}}</button>
+                </section>
+                <p class="pref-footnote">{{props.streaming ? '生成中，请稍后保存。' : '只影响这个故事的记忆。'}}</p>
+                <section class="pref-card pref-inset pref-inline">
+                  <h3>整理时机</h3>
+                  <div v-segment class="pref-steps" role="group" aria-label="记忆整理时机">
+                    <button v-for="(value,i) in ([0.6,0.8,0.95] as const)" :key="value" type="button"
+                      :aria-pressed="compactionThreshold===value" @click="chooseCompactionThreshold(value)">{{['较早','适中','较晚'][i]}}</button>
+                  </div>
+                </section>
+                <p class="pref-footnote">所有故事共用。通常在参考内容达到上限的 {{Math.round(compactionThreshold*100)}}% 时自动整理。</p>
               </template>
 
-              <template v-else-if="page === 'compaction-threshold'">
-                <p class="sd-note-line">上下文达到每轮上限的所选比例时触发压缩。默认 80%。</p>
-                <div class="sd-group">
-                  <button v-for="value in ([0.6, 0.8, 0.95] as const)" :key="value" type="button" class="sd-row" :aria-pressed="compactionThreshold === value" @click="chooseCompactionThreshold(value)">
-                    <span class="sd-name">{{ Math.round(value * 100) }}%</span><Check v-if="compactionThreshold === value" class="sd-arrow" aria-hidden="true" />
+              <template v-else-if="page==='composer'">
+                <section class="pref-card pref-inset pref-inline">
+                  <h3>回车键</h3>
+                  <div v-segment class="pref-steps" role="group" aria-label="输入偏好">
+                    <button v-for="mode in (['send','newline'] as const)" :key="mode" type="button"
+                      :aria-pressed="enterPref===mode" @click="chooseEnterPref(mode)">{{mode==='send'?'发送':'换行'}}</button>
+                  </div>
+                </section>
+                <p class="pref-footnote">{{enterPref==='send'?'用 Shift + Enter 换行。':'点发送按钮或按 Ctrl + Enter 发送。'}}</p>
+                <section class="pref-card">
+                  <button type="button" role="switch" class="ed-setting" :aria-checked="soundEnabled" @click="toggleSound">
+                    <Volume2 aria-hidden="true"/><b>操作音效</b><span></span><i aria-hidden="true"/>
                   </button>
-                </div>
-              </template>
-
-              <template v-else-if="page === 'composer'">
-                <p class="sd-note-line">设置输入框的 Enter 键行为。改后立即生效。</p>
-                <div class="sd-group">
-                  <button type="button" class="sd-row" :aria-pressed="enterPref === 'send'" @click="chooseEnterPref('send')">
-                    <span class="sd-name">Enter 发送</span>
-                    <span class="sd-desc">Shift+Enter 换行</span>
-                    <Check v-if="enterPref === 'send'" class="sd-arrow" aria-hidden="true" />
-                  </button>
-                  <button type="button" class="sd-row" :aria-pressed="enterPref === 'newline'" @click="chooseEnterPref('newline')">
-                    <span class="sd-name">Enter 换行</span>
-                    <span class="sd-desc">Ctrl+Enter 发送</span>
-                    <Check v-if="enterPref === 'newline'" class="sd-arrow" aria-hidden="true" />
-                  </button>
-                </div>
+                </section>
               </template>
 
               <template v-else-if="page === 'external'">
-                <div class="sd-group">
-                  <div class="sd-group-title">朗读</div>
-                  <button v-for="provider in providersForCapability('tts')" :key="provider.id" type="button" class="sd-row" :aria-pressed="externalProviders.tts === provider.id" @click="chooseExternalProvider('tts', provider.id)">
-                    <span class="sd-name">{{ provider.label }}</span><span v-if="provider.id !== 'none' && !ttsProviderReady(provider.id)" class="sd-value">未配置</span><Check v-if="externalProviders.tts === provider.id" class="sd-arrow" aria-hidden="true" />
+                <div class="pref-card" role="group" aria-label="朗读方式">
+                  <button v-for="provider in providersForCapability('tts').filter(p=>p.id!=='own')" :key="provider.id" type="button"
+                    class="pref-choice" :aria-pressed="externalProviders.tts === provider.id"
+                    :disabled="provider.id==='browser' && !ttsProviderReady('browser')" @click="chooseExternalProvider('tts', provider.id)">
+                    <span>{{provider.id==='none'?'关闭':provider.label}}</span>
+                    <small v-if="provider.id==='browser' && !ttsProviderReady('browser')">设备不支持</small>
+                    <small v-if="provider.id==='deepseek' && !ttsProviderReady('deepseek')">需要密钥</small>
+                    <Check v-if="externalProviders.tts===provider.id" aria-hidden="true"/>
                   </button>
-                  <label v-if="externalProviders.tts === 'deepseek'" class="sd-row"><span class="sd-name">DeepSeek API Key</span><input type="password" autocomplete="off" :value="ttsKey" @input="setTtsKey(($event.target as HTMLInputElement).value)" /></label>
                 </div>
-                <div v-if="externalProviders.tts === 'deepseek' && ttsReady" class="sd-group">
-                  <div class="sd-group-title">朗读音色</div>
-                  <button v-for="voice in (['stella', 'tide'] as const)" :key="voice" type="button" class="sd-row" :aria-pressed="ttsVoice === voice" @click="setTtsVoice(voice)"><span class="sd-name">{{ voice }}（{{ voice === 'stella' ? '女声' : '男声' }}）</span><Check v-if="ttsVoice === voice" class="sd-arrow" aria-hidden="true" /></button>
-                </div>
+                <section v-if="externalProviders.tts==='deepseek'" class="pref-card pref-inset ed-api-fields">
+                  <label class="sd-field"><span>DeepSeek API Key</span>
+                    <input type="password" autocomplete="off" :value="ttsKey" @input="setTtsKey(($event.target as HTMLInputElement).value)"/>
+                    <small>朗读时会把所选文字发给 DeepSeek，可能消耗接口额度。</small>
+                  </label>
+                  <div v-if="ttsReady" v-segment class="pref-steps" role="group" aria-label="朗读音色">
+                    <button v-for="voice in (['stella','tide'] as const)" :key="voice" type="button"
+                      :aria-pressed="ttsVoice===voice" @click="setTtsVoice(voice)">{{voice==='stella'?'Stella · 女声':'Tide · 男声'}}</button>
+                  </div>
+                </section>
+                <p class="sd-note-line">开启后，在「阅读」中点段落旁的「朗读」。</p>
               </template>
 
               <template v-else-if="page === 'model'">
-                <p v-if="hosted" class="sd-note-line">当前模型由站点提供：{{ modelValue }}</p>
-                <p v-else class="sd-note-line">点一个模型就切过去，接口跟着一起换；地址与密钥仍在该接口里改。</p>
-                <div class="sd-group">
-                  <div class="sd-group-title">每轮上限</div>
-                  <div class="sd-row">
-                    <label class="sd-radio" aria-label="上限 3.5 万字">
-                      <input type="radio" name="budgetMode" :checked="budgetMode === '35k'" @change="setBudgetModeUi('35k')" />
-                    </label>
-                    <button type="button" class="sd-name sd-name-btn" @click="setBudgetModeUi('35k')">3.5 万字</button>
-                    <span class="sd-value">35,000 字</span>
-                  </div>
-                  <div class="sd-row">
-                    <label class="sd-radio" aria-label="上限 5 万字">
-                      <input type="radio" name="budgetMode" :checked="budgetMode === '50k'" @change="setBudgetModeUi('50k')" />
-                    </label>
-                    <button type="button" class="sd-name sd-name-btn" @click="setBudgetModeUi('50k')">5 万字</button>
-                    <span class="sd-value">50,000 字</span>
-                  </div>
-                  <div class="sd-row">
-                    <label class="sd-radio" aria-label="上限 8 万字">
-                      <input type="radio" name="budgetMode" :checked="budgetMode === '80k'" @change="setBudgetModeUi('80k')" />
-                    </label>
-                    <button type="button" class="sd-name sd-name-btn" @click="setBudgetModeUi('80k')">8 万字</button>
-                    <span class="sd-value">80,000 字</span>
-                  </div>
-                  <div class="sd-row">
-                    <label class="sd-radio" aria-label="上限 10 万字">
-                      <input type="radio" name="budgetMode" :checked="budgetMode === '100k'" @change="setBudgetModeUi('100k')" />
-                    </label>
-                    <button type="button" class="sd-name sd-name-btn" @click="setBudgetModeUi('100k')">10 万字</button>
-                    <span class="sd-value">100,000 字</span>
-                  </div>
-                  <p class="sd-note-line">{{ budgetHint }}</p>
+                <div v-if="hosted" class="pref-card pref-inset">
+                  <h3>{{modelValue}}</h3>
+                  <p>当前模型由站点提供。</p>
                 </div>
-                <template v-if="!hosted">
-                <label v-if="allModels.length > 6" class="more-search">
-                  <Search class="more-search-icon" aria-hidden="true" />
-                  <input v-model="modelQuery" type="search" placeholder="搜模型名、接口名或 id" autocomplete="off" />
-                </label>
-                <div v-if="allModels.length" class="sd-group">
-                  <div class="sd-group-title">模型 · {{ filteredAllModels.length }} 个</div>
-                  <template v-for="group in modelGroups" :key="group.profile.id">
-                    <button type="button" class="sd-group-title sd-group-fold" :class="{ collapsed: isGroupCollapsed(group.profile.id) }" @click="toggleGroup(group.profile.id)">
-                      <ChevronRight class="sd-fold-arrow" aria-hidden="true" />
-                      {{ group.profile.name }} · {{ group.entries.length }} 个
+                <template v-else>
+                  <label v-if="choices.length>6" class="ed-find"><Search aria-hidden="true"/>
+                    <input v-model="modelQuery" type="search" placeholder="搜索模型或接口" aria-label="搜索模型或接口" autocomplete="off"/>
+                    <button v-if="modelQuery" type="button" aria-label="清空搜索" @click="modelQuery=''"><X aria-hidden="true"/></button>
+                  </label>
+                  <p v-if="props.streaming" class="sd-note-line">当前回复完成后可以切换模型。</p>
+                  <section v-for="group in modelGroups" :key="group.profile.id" class="pref-card model-branch"
+                    :aria-label="group.profile.name">
+                    <h3 v-if="multipleModelSources">{{group.profile.name}}</h3>
+                    <button v-for="entry in group.entries" :key="entry.model.id" class="pref-choice" type="button"
+                      :aria-pressed="isCurrentModel(entry)" :disabled="props.streaming" @click="setActiveModel(entry)">
+                      <span>{{displayNameOf(entry.model)}}</span><Check v-if="isCurrentModel(entry)" aria-hidden="true"/>
                     </button>
-                    <template v-if="!isGroupCollapsed(group.profile.id)">
-                      <div v-for="entry in group.entries" :key="entry.profile.id + '/' + entry.model.id" class="sd-row">
-                        <label class="sd-radio" :aria-label="`切换到 ${displayNameOf(entry.model)}`">
-                          <input type="radio" name="modelActive" :disabled="!entry.model.enabled || !configuredApis.has(entry.profile)" :checked="isCurrentModel(entry)" @change="setActiveModel(entry)" />
-                        </label>
-                        <button type="button" class="sd-name sd-name-btn" :disabled="!configuredApis.has(entry.profile)" @click="setActiveModel(entry)">{{ displayNameOf(entry.model) }}</button>
-                        <span class="sd-value">{{ isCurrentModel(entry) ? '当前' : (!configuredApis.has(entry.profile) ? '未配置' : entry.model.enabled ? '备用' : '已停用') }}</span>
-                        <button type="button" class="sd-switch world-switch" role="switch" :disabled="entry.model.enabled && entry.profile.models.filter(item => item.enabled).length <= 1" :aria-checked="entry.model.enabled" :aria-label="(entry.model.enabled ? '停用 ' : '启用 ') + displayNameOf(entry.model)" @click="toggleModel(entry)"></button>
-                      </div>
-                    </template>
-                  </template>
-                  <p v-if="modelQuery.trim() && !filteredAllModels.length" class="sd-note-line">没有符合的模型。</p>
-                </div>
-                <p v-else class="sd-note-line">还没有模型。先在「接口」里存一组接口，模型才有归处。</p>
-                <div class="sd-group">
-                  <div class="sd-group-title">添加模型</div>
-                  <label class="sd-field"><span>模型名称</span><input v-model.trim="newModel" type="text" placeholder="如：gpt-6.1-terra" autocomplete="off" spellcheck="false" @keyup.enter="addModel" /><small>须与该接口服务商的模型标识一致；同一接口内不可重名。</small></label>
-                  <button type="button" class="sd-row" :disabled="!newModel.trim()" @click="addModel"><span class="sd-name">加入当前接口</span><span class="sd-value">＋</span></button>
-                </div>
+                  </section>
+                  <p v-if="!modelGroups.length" class="sd-note-line" role="status">{{choices.length?'没有符合的模型。':'还没有可用模型，请先连接接口。'}}</p>
                 </template>
-                <div class="sd-group">
-                  <button type="button" class="sd-row" @click="push('api')"><span class="sd-name">{{ hosted ? '管理本机接口' : '添加或更换接口' }}</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
-                </div>
-                <div v-if="modelStatus.text" class="sd-status" role="status" :class="modelStatus.kind || undefined">{{ modelStatus.text }}</div>
+                <p v-if="modelStatus" class="sd-status bad" role="alert">{{modelStatus}}</p>
+                <section class="pref-card">
+                  <button type="button" class="ed-setting" @click="push('api')">
+                    <Plug aria-hidden="true"/><b>{{hosted?'本机接口':currentApi?'管理接口':'连接模型'}}</b><span></span><ChevronRight aria-hidden="true"/>
+                  </button>
+                  <details class="pref-fold">
+                    <summary><Layers aria-hidden="true"/>每轮参考上限<small>{{requestTextLimit(budgetMode)/10000}} 万字</small><ChevronDown aria-hidden="true"/></summary>
+                    <div v-segment class="pref-steps" role="group" aria-label="每轮参考上限">
+                      <button v-for="mode in (['35k','50k','80k','100k'] as const)" :key="mode" type="button" :aria-pressed="budgetMode===mode" @click="setBudgetModeUi(mode)">
+                        {{ requestTextLimit(mode)/10000 }} 万
+                      </button>
+                    </div>
+                    <p class="sd-note-line">{{budgetHint}}</p>
+                  </details>
+                </section>
               </template>
 
               <template v-else-if="page === 'api' || page === 'image'">
-                <p v-if="page === 'api' && hosted" class="sd-note-line">当前由站点提供：{{ apiValue }} · {{ modelValue }}</p>
-                <div class="sd-group">
-                  <div class="sd-group-title">接口配置 · 可存多组</div>
-                  <div v-for="profile in profilesFor(page).items" :key="profile.id" class="sd-row">
-                    <label class="sd-radio" :aria-label="`切换到${profile.name}`">
-                      <input type="radio" :name="`${page}Active`" :disabled="page === 'image' ? !profile.enabled : hosted || !isApiConfigured(profile)" :checked="page === 'image' ? profile.id === imageApis.activeId : !hosted && profile.id === currentApi?.id" @change="use(profile, page === 'image')" />
+                <p v-if="page==='api' && hosted" class="sd-note-line">本站使用 {{modelValue}}，修改本机接口不会切换站点模型。</p>
+                <p v-else-if="page==='api' && !currentApi" class="sd-note-line">选择已有接口填入密钥，或添加自己的接口。</p>
+                <div v-if="profilesFor(page).items.length" class="pref-card ed-api-list">
+                  <div v-for="profile in profilesFor(page).items" :key="profile.id" class="ed-api-profile">
+                    <label v-if="page === 'image'" class="sd-radio" :aria-label="'切换到'+profile.name">
+                      <input type="radio" name="imageActive" :disabled="!profile.enabled"
+                        :checked="profile.id===imageApis.activeId" @change="use(profile,true)" />
                     </label>
-                    <button type="button" class="sd-name sd-name-btn" @click="editApi(page === 'image', profile)">{{ profile.name }}</button>
-                    <span class="sd-value">{{ profileModelName(profile) }}</span>
-                    <button type="button" class="sd-switch world-switch" role="switch" :disabled="!canDisableApi(profilesFor(page), profile)" :aria-checked="profile.enabled" :aria-label="(profile.enabled ? '停用 ' : '启用 ') + profile.name" @click="changeApi(profile.id, page === 'image')"></button>
-                    <button type="button" class="sd-row-edit" :aria-label="`编辑${profile.name}`" @click="editApi(page === 'image', profile)"><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
+                    <button type="button" class="ed-api-main" @click="editApi(page === 'image', profile)">
+                      <span>
+                        <b>{{profile.name}}</b>
+                        <small v-if="profile.model">{{profileModelName(profile)}}</small>
+                      </span>
+                      <small>{{!profile.enabled?'已停用':page==='api'&&!configuredApis.has(profile)?'待配置':currentApi?.id===profile.id?'当前使用':''}}</small>
+                      <ChevronRight aria-hidden="true"/>
+                    </button>
                   </div>
+                  <button type="button" class="ed-setting add-provider" @click="editApi(page === 'image')">
+                    <Plus aria-hidden="true"/><b>添加接口</b>
+                  </button>
                 </div>
-                <div class="sd-group">
-                  <button type="button" class="sd-row" @click="editApi(page === 'image')"><span class="sd-name">添加新接口</span><span class="sd-value">＋</span></button>
-                  <button v-if="page === 'image'" type="button" class="sd-row" @click="resetImagePreset"><span class="sd-name">恢复预置接口</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
-                </div>
+                <button v-else type="button" class="pref-primary" @click="editApi(page==='image')"><Plus aria-hidden="true"/>添加接口</button>
+                <button v-if="page === 'image'" type="button" class="sd-row" @click="resetImagePreset"><span class="sd-name">恢复预置接口</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
               </template>
 
               <template v-else-if="page === 'api-detail'">
-                <div class="sd-group">
-                  <div class="sd-group-title">接口</div>
-                  <label class="sd-field"><span>接口名称</span><input v-model="form.name" type="text" placeholder="如：主用接口" autocomplete="off" /></label>
-                  <label class="sd-field"><span>接口地址</span><input v-model="form.url" type="url" inputmode="url" placeholder="https://api.example.com/v1" autocomplete="url" /><small>{{ editingImage ? '填 images/generations 兼容的服务根地址。' : '填服务商的根地址；我们会在末尾补 /chat/completions，已经带了就不再补。' }}</small><small v-if="!editingImage && form.url.trim()">最终请求地址：{{ endpoint(form.url) }}</small></label>
-                  <label class="sd-field"><span>API Key</span><input v-model="form.key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" /><small>仅保存在当前浏览器 localStorage；共享设备请谨慎使用。</small></label>
+                <div class="sd-group ed-api-fields">
+                  <label class="sd-field"><span>接口地址</span><input v-model="form.url" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://api.example.com/v1" autocomplete="off" /><small>{{ editingImage ? '填 images/generations 兼容的服务根地址。' : '填服务商给的 API 地址即可。' }}</small></label>
+                  <label class="sd-field"><span>API Key</span><input v-model="form.key" type="password" placeholder="服务商提供的密钥" autocomplete="off" spellcheck="false"/><small>密钥仅保存在此浏览器，请勿在共享设备上保存。</small></label>
                 </div>
-                <div class="sd-group">
-                  <div class="sd-group-title">模型 · {{ form.models.filter(model => model.id.trim()).length }} 个</div>
-                  <div v-for="(entry, index) in form.models" :key="index">
-                    <label class="sd-field"><span>模型名称</span><input v-model.trim="entry.id" type="text" placeholder="模型名称" autocomplete="off" @change="updateModelChoices" /></label>
-                    <div class="sd-row">
+                <div class="sd-group ed-api-fields">
+                  <div v-for="(entry, index) in form.models" :key="index" class="ed-model-entry">
+                    <label class="sd-field"><span>模型名称 <small v-if="form.models.length > 1">{{ index + 1 }} / {{ form.models.length }}</small></span><input v-model.trim="entry.id" data-model-id type="text" placeholder="服务商提供的模型 ID" autocomplete="off" autocapitalize="none" spellcheck="false" @change="updateModelChoices" /></label>
+                    <div v-if="form.models.length > 1 || !entry.enabled || checkResults[entry.id.trim()]" class="sd-row">
                       <span class="sd-name">{{ entry.enabled ? '已启用' : '已停用' }}</span>
                       <button type="button" class="sd-switch world-switch" role="switch" :aria-checked="entry.enabled" :aria-label="(entry.enabled ? '停用 ' : '启用 ') + entry.id"
                         :disabled="entry.enabled && usableModels.length === 1 && !!entry.id.trim()" @click="entry.enabled = !entry.enabled; updateModelChoices()"></button>
                       <span v-if="!editingImage && checkResults[entry.id.trim()]" class="sd-value">{{ checkLabel(entry.id.trim()) }}</span>
                       <button type="button" class="sd-link sd-link-muted" :aria-label="`移除模型 ${entry.id}`" @click="form.models.splice(index, 1); updateModelChoices()">移除</button>
                     </div>
-                    <button v-if="!editingImage && entry.id.trim()" type="button" class="sd-row" @click="openModelDetail(entry)"><span class="sd-name">参数</span><span class="sd-value">{{ paramSummary(entry) }}</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
+                    <button v-if="!editingImage && entry.id.trim()" type="button" class="sd-row" @click="openModelDetail(entry)"><span class="sd-name">模型参数</span><span class="sd-value">{{ paramSummary(entry) }}</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
                   </div>
-                  <button type="button" class="sd-row" @click="form.models.push({ id: '', enabled: true })"><span class="sd-name">添加模型</span><span class="sd-value">＋</span></button>
-                  <template v-if="!editingImage">
-                    <p class="sd-note-line">检测全部模型会向每个模型各发一次真实请求，短时间内可能产生一些费用，请确认后再开始。</p>
-                    <button type="button" class="sd-row" :disabled="sync.loading" @click="openSync"><span class="sd-name">同步模型列表</span><span class="sd-value">从接口拉取</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
-                    <button type="button" class="sd-row" :disabled="testing || checkingAll" @click="testAllModels"><span class="sd-name">检测全部模型</span><span class="sd-value">逐个测，含延迟</span></button>
-                    <button v-if="failedCheckCount" type="button" class="sd-row danger" @click="removeFailedModels"><span class="sd-name">移除失败的模型（{{ failedCheckCount }}）</span></button>
-                  </template>
+                  <button type="button" class="sd-row" @click="form.models.push({ id: '', enabled: true })"><span class="sd-name">添加模型</span><Plus class="sd-arrow"/></button>
+                  <button v-if="!editingImage" type="button" class="sd-row" :disabled="sync.loading || testing || checkingAll" @click="openSync"><span class="sd-name">同步模型列表</span><span class="sd-value">从接口拉取</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
                 </div>
-                <div class="sd-group">
-                  <div class="sd-group-title">选用</div>
+                <details class="pref-fold">
+                  <summary><Gem/>模型与思考偏好<ChevronDown/></summary>
+                  <div class="sd-group ed-api-fields">
+                    <label class="sd-field"><span>接口名称 <small>可选</small></span><input v-model="form.name" type="text" placeholder="如：主用接口" autocomplete="off"/></label>
                   <label class="sd-field"><span>{{ editingImage ? '主要模型' : '当前模型' }}</span>
                     <select v-model="form.model" :disabled="!usableModels.length">
                       <option value="" disabled>请选择模型</option>
@@ -1393,8 +1417,8 @@ async function addFiles(input: HTMLInputElement) {
                     </select>
                   </label>
                   <div v-if="!editingImage" class="sd-field"><span>思考强度</span>
-                    <div class="sd-chips">
-                      <button v-for="level in (['low', 'medium', 'high'] as const)" :key="level" type="button" class="chip-opt" :class="{ on: form.thinking === level }" @click="form.thinking = level">{{ THINKING_STRENGTH_LABELS[level] }}</button>
+                    <div v-segment :class="wide ? 'sd-chips' : 'pref-steps'" role="group" aria-label="思考强度">
+                      <button v-for="level in (['low', 'medium', 'high'] as const)" :key="level" type="button" :aria-pressed="form.thinking === level" :class="{ 'chip-opt':wide, on: wide && form.thinking === level }" @click="form.thinking = level">{{ THINKING_STRENGTH_LABELS[level] }}</button>
                     </div>
                     <small>低想得少、回得快；高想得多、回得慢。默认低。</small>
                   </div>
@@ -1410,16 +1434,25 @@ async function addFiles(input: HTMLInputElement) {
                       <option v-for="size in IMAGE_SIZES" :key="size" :value="size">{{ size.replace('x', ' × ') }}</option>
                     </select>
                   </label>
-                </div>
-                <p v-if="!editingImage" class="sd-note-line">检测发一次真实请求，会消耗少量额度；只证明当前这一个模型通，不证明其他模型都通；检测不改任何开关。</p>
-                <div class="sd-status" role="status" :class="status.kind || undefined">{{ status.text }}</div>
-                <p v-if="firstFailure" class="sd-note-line">{{ firstFailure }}</p>
-                <p v-if="testFailChecklist" class="sd-note-line">没连上，先查这几样：<br />1. Key 是否完整、有没有多余空格、过期没有、余额够不够；<br />2. 地址是否按服务商文档填对了；<br />3. 模型名是否与服务商给的一致；<br />4. 稍后再试一次。</p>
-                <div class="sd-group sd-actions-sticky">
-                  <button type="button" class="sd-row" :disabled="testing" @click="save"><span class="sd-name">{{ editingApiId ? '保存到该接口' : '存为新接口' }}</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
-                  <button v-if="!editingImage" type="button" class="sd-row" :disabled="testing || editingApi?.enabled === false" @click="testConnection"><span class="sd-name">测试连接</span><span class="sd-value">按上方表单</span></button>
-                  <button v-if="editingApi" type="button" class="sd-row danger" :disabled="editingProfiles.items.length <= 1 || !canDisableApi(editingProfiles, editingApi)" @click="del"><span class="sd-name">删除该接口</span></button>
-                </div>
+                  </div>
+                </details>
+                <details v-if="!editingImage" class="pref-fold">
+                  <summary><Activity/>连接诊断<ChevronDown/></summary>
+                  <p v-if="form.url.trim()" class="sd-note-line">请求地址：{{endpoint(form.url)}}</p>
+                  <p class="sd-note-line">测试会发送真实请求，可能消耗额度。保存接口不需要测试。</p>
+                  <button type="button" class="sd-row" :disabled="testing || checkingAll || editingApi?.enabled === false" @click="testConnection"><span class="sd-name">测试连接</span><span class="sd-value">当前模型</span></button>
+                  <button v-if="usableModels.length > 1" type="button" class="sd-row" :disabled="testing || checkingAll || editingApi?.enabled === false" @click="testAllModels"><span class="sd-name">检测全部模型</span><span class="sd-value">已启用 {{ usableModels.length }} 个</span></button>
+                  <button v-if="failedCheckCount" type="button" class="sd-row danger" @click="removeFailedModels"><span class="sd-name">移除失败的模型（{{ failedCheckCount }}）</span></button>
+                  <p v-if="firstFailure" class="sd-note-line">{{ firstFailure }}</p>
+                  <p v-if="testFailChecklist" class="sd-note-line">检查接口地址、密钥和模型名称是否完整，或确认服务是否可用。</p>
+                </details>
+                <button v-if="editingApi && (!editingApi.enabled || editingImage || configuredApis.has(editingApi))"
+                  type="button" role="switch" class="ed-setting" :aria-checked="editingApi.enabled"
+                  :disabled="props.streaming || testing || checkingAll || !canDisableApi(editingProfiles, editingApi)"
+                  @click="changeApi(editingApi.id,editingImage)">
+                  <Plug aria-hidden="true"/><b>启用接口</b><span></span><i aria-hidden="true"/>
+                </button>
+                <button v-if="editingApi" type="button" class="ed-clear ed-remove-provider" :disabled="props.streaming || testing || checkingAll || editingProfiles.items.length <= 1 || !canDisableApi(editingProfiles, editingApi)" @click="confirmDeleteApi">删除该接口</button>
               </template>
 
               <template v-else-if="page === 'api-sync'">
@@ -1466,7 +1499,7 @@ async function addFiles(input: HTMLInputElement) {
                 </div>
                 <div class="sd-group">
                   <div class="sd-group-title">上下文</div>
-                  <label class="sd-field"><span>上下文窗口</span><input v-model="detailForm.contextWindow" type="text" inputmode="numeric" placeholder="留空：已知预置用已知表，未知不拦截" autocomplete="off" /><small>留空时已知预置模型用已知窗口，未知模型不按窗口拦截、只走字数档；窗口守卫按实测用量校准估算。清空再保存即恢复留空。</small></label>
+                  <label class="sd-field"><span>上下文窗口</span><input v-model="detailForm.contextWindow" type="text" inputmode="numeric" placeholder="自动" autocomplete="off" /><small>单位是 token。留空时优先采用已知的模型窗口，未知时按字数控制。</small></label>
                   <div class="sd-chips">
                     <button v-for="chip in CONTEXT_CHIPS" :key="chip.value" type="button" class="chip-opt" :class="{ on: detailForm.contextWindow === String(chip.value) }" @click="detailForm.contextWindow = String(chip.value)">{{ chip.label }}</button>
                   </div>
@@ -1478,92 +1511,78 @@ async function addFiles(input: HTMLInputElement) {
                   <div class="sd-row"><span class="sd-name">思考</span><button type="button" class="chip-opt" :class="{ on: detailForm.reasoning === true }" :aria-label="'思考：' + capabilityLabel(detailForm.reasoning) + '，点按切换'" @click="cycleCapability('reasoning')">{{ capabilityLabel(detailForm.reasoning) }}</button></div>
                   <div v-for="item in detailMeasured" :key="item.field" class="sd-row"><span class="sd-name">{{ item.label }}</span><span class="sd-value">实测不支持 · 至 {{ item.until }}</span></div>
                   <button v-if="detailMeasured.length" type="button" class="sd-row" @click="clearDetailMeasured"><span class="sd-name">清除实测记录</span></button>
-                  <p class="sd-note-line">未声明就照常试；标「没有」后不再发对应字段。接口明确拒绝某项、摘掉重发成功后会记 7 天不再发，过期自动再试，也可手动清除。记的是模型本身的本事，标了也不会让模型多出本事。</p>
+                  <p class="sd-note-line">选“没有”后不会请求该项能力。若接口拒绝、移除该字段后成功，应用会记住这次结果 7 天。</p>
                 </div>
                 <div class="sd-group">
                   <div class="sd-group-title">分组</div>
-                  <label class="sd-field"><span>分组（可选）</span><input v-model="detailForm.group" type="text" placeholder="如：主力" autocomplete="off" /><small>现在只存起来，模型页的子分组以后再用它显示。</small></label>
-                </div>
-                <div v-if="detailStatus.text" class="sd-status" role="status" :class="detailStatus.kind || undefined">{{ detailStatus.text }}</div>
-                <div class="sd-group sd-actions-sticky">
-                  <button type="button" class="sd-row" @click="saveModelDetail"><span class="sd-name">保存</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
+                  <label class="sd-field"><span>分组（可选）</span><input v-model="detailForm.group" type="text" placeholder="如：主力" autocomplete="off" /><small>分组仅作备注，不影响模型的使用。</small></label>
                 </div>
               </template>
 
               <template v-else-if="page === 'world'">
-                <p class="sd-note-line">上传或粘贴自定义世界设定，拨开即启用；主持会优先遵循启用的设定。</p>
-                <div v-if="worlds.items.length" class="sd-group">
-                  <div class="sd-group-title">世界设定</div>
-                  <div v-for="world in worlds.items" :key="world.id" class="sd-row">
+                <div class="pref-statement" v-if="!worlds.items.length">
+                  <Globe aria-hidden="true"/>
+                  <h3>还没有附加设定</h3>
+                  <p>可以写下世界规则，或导入已有设定。启用后会用于所有互动故事，不影响普通聊天。</p>
+                </div>
+                <div v-else class="sd-group">
+                  <div class="sd-group-title">启用的设定对所有互动故事生效</div>
+                  <div v-for="world in worlds.items" :key="world.id" class="sd-row world-rule">
+                    <button type="button" class="ed-api-main" @click="openWorld(world.id)"><b>{{world.name}}</b><small>{{world.content.length}} 字</small></button>
                     <button type="button" class="sd-switch world-switch" role="switch" :aria-checked="world.enabled" :aria-label="(world.enabled ? '停用 ' : '启用 ') + world.name" @click="changeWorld(world.id)"></button>
-                    <button type="button" class="sd-name sd-name-btn" @click="openWorld(world.id)">{{ world.name }}</button>
-                    <span class="sd-value">{{ world.content.length }} 字</span>
-                    <ChevronRight class="sd-arrow" aria-hidden="true" @click="openWorld(world.id)" />
+                    <button type="button" class="sd-row-edit" :aria-label="'查看'+world.name" @click="openWorld(world.id)"><ChevronRight/></button>
                   </div>
                 </div>
-                <p v-else class="sd-note-line">暂无设定。可上传 txt/md 文件，或直接粘贴。</p>
-                <div class="sd-group">
-                  <button type="button" class="sd-row" @click="push('world-add')"><span class="sd-name">添加设定</span><span class="sd-value">＋</span></button>
-                </div>
+                <button type="button" class="pref-primary" @click="push('world-add')"><Plus/>添加设定</button>
               </template>
 
               <template v-else-if="page === 'world-detail' && editingWorld">
                 <div class="sd-group">
                   <div class="sd-row">
                     <span class="sd-name">启用</span>
-                    <button type="button" class="sd-switch world-switch" role="switch" :aria-checked="editingWorld.enabled" @click="changeWorld(editingWorld.id)"></button>
+                    <button type="button" class="sd-switch world-switch" role="switch" aria-label="启用世界设定" :aria-checked="editingWorld.enabled" @click="changeWorld(editingWorld.id)"></button>
                   </div>
                 </div>
                 <div class="sd-block">{{ editingWorld.content }}</div>
                 <div class="sd-group">
-                  <button type="button" class="sd-row danger" @click="deleteWorld(editingWorld.id)"><span class="sd-name">删除该设定</span></button>
+                  <button type="button" class="sd-row danger" :disabled="props.streaming" @click="deleteWorld(editingWorld.id)"><span class="sd-name">删除该设定</span></button>
                 </div>
               </template>
 
               <template v-else-if="page === 'world-add'">
-                <textarea v-model="worldPaste" class="sd-textarea" rows="7" aria-label="设定文字" placeholder="也可直接粘贴设定文字……"></textarea>
+                <label class="pref-note"><span>设定文字</span><textarea v-model="worldPaste" class="sd-textarea" rows="7" aria-label="设定文字" placeholder="写下一条世界里的规则，或导入已有设定。"></textarea></label>
                 <div class="sd-group">
-                  <button type="button" class="sd-row" @click="addPaste"><span class="sd-name">添加粘贴设定</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
-                  <button type="button" class="sd-row" @click="worldFileInput?.click()"><span class="sd-name">上传设定文件</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
+                  <button type="button" class="pref-primary" :disabled="!worldPaste.trim()" @click="addPaste">添加设定</button>
+                  <button type="button" class="sd-row" @click="worldFileInput?.click()"><span class="sd-name">上传设定文件</span><span class="sd-value">TXT · MD</span><ChevronRight class="sd-arrow" aria-hidden="true"/></button>
                 </div>
                 <input :ref="el => worldFileInput = el as HTMLInputElement | null" class="file-hidden" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" multiple @change="addFiles($event.target as HTMLInputElement)" />
               </template>
 
 
-              <template v-else-if="page === 'skin'">
-                <div class="sd-group" role="radiogroup" aria-label="皮肤">
-                  <div class="sd-group-title">皮肤</div>
-                  <button v-for="option in skinOptions" :key="option.id" type="button" class="sd-row"
-                    role="radio" :aria-checked="appearance.skin === option.id" @click="appearance.skin = option.id">
-                    <span class="sd-name">{{ option.name }}</span>
-                    <span class="sd-desc">{{ option.description }}</span>
-                    <Check v-if="appearance.skin === option.id" aria-hidden="true" class="sd-arrow" />
-                  </button>
-                </div>
-                <div v-if="appearance.skin === 'mist'" class="sd-group">
-                  <div class="sd-group-title">底色</div>
-                  <div class="skin-tones" role="radiogroup" aria-label="雾面底色">
-                    <button v-for="tone in mistTones" :key="tone.id" type="button" class="skin-tone"
-                      role="radio" :aria-checked="appearance.tone === tone.id" :style="toneStyle(tone)"
-                      @click="appearance.tone = tone.id">
-                      <i aria-hidden="true"></i><span>{{ tone.name }}</span>
+              <template v-else-if="page === 'reading'">
+                <section class="pref-card skin-picker">
+                  <SettingSkins v-if="!wide" v-model="appearance.skin" :style="toneStyle(mistPalette(appearance))"/>
+                  <div v-else class="ed-skins" role="group" aria-label="外观">
+                    <button v-for="option in skinOptions" :key="option.id" type="button" class="ed-skin" :data-tone="option.id"
+                      :aria-pressed="appearance.skin === option.id" @click="appearance.skin = option.id">
+                      <span aria-hidden="true" class="ed-skin-sample"><i/><i/><i/></span>
+                      <b>{{option.name}}</b>
+                      <Check v-if="appearance.skin === option.id" aria-hidden="true"/>
                     </button>
-                    <label class="skin-tone" role="radio" :aria-checked="appearance.tone === 'custom'" :style="toneStyle(customTone)">
-                      <i><input type="color" aria-label="自定义底色" :value="appearance.custom"
-                        @input="pickCustomTone" @click="appearance.tone = 'custom'"></i>
+                  </div>
+                  <div v-if="appearance.skin === 'mist'" class="skin-tones" role="group" aria-label="雾面底色">
+                    <button v-for="tone in mistTones" :key="tone.id" type="button" class="skin-tone"
+                      :aria-pressed="appearance.tone === tone.id" :style="toneStyle(tone)" @click="appearance.tone = tone.id">
+                      <i aria-hidden="true"></i><span>{{tone.name}}</span>
+                    </button>
+                    <label class="skin-tone" :class="{ 'is-custom':appearance.tone === 'custom' }" :style="toneStyle(customTone)">
+                      <i><Plus aria-hidden="true"/><input type="color" aria-label="自定义底色" :value="appearance.custom"
+                        @input="pickCustomTone" @change="pickCustomTone"></i>
                       <span>自定义</span>
                     </label>
                   </div>
-                  <p class="sd-note">选任意颜色，渐变和亮雾自动配好；饱和度会压低，卡片上的字始终看得清。</p>
-                </div>
-              </template>
-              <template v-else-if="page === 'reading'">
-                <div class="sd-group">
-                  <label class="sd-row">字号 {{ readingSize }}<input type="range" min="14" max="24" v-model.number="readingSize"></label>
-                  <label class="sd-row">行距 {{ (readingLeading/10).toFixed(1) }}<input type="range" min="14" max="24" v-model.number="readingLeading"></label>
-                  <p class="sd-reading-preview">窗外的雨停了，街角的书店还亮着灯。你推开门，听见一声轻响。</p>
-                  <button class="sd-row" type="button" @click="readingSize = 16; readingLeading = 18">恢复默认</button>
-                </div>
+                </section>
+                <ReadingDesk :story="storySettings"/>
               </template>
               <template v-else-if="page === 'director-audit'">
                 <div class="settings-group">
@@ -1632,38 +1651,46 @@ async function addFiles(input: HTMLInputElement) {
 
               <DirectorLogPage v-else-if="page === 'director-log'" />
 
-              <WidgetPlaygroundPage v-else-if="page === 'playground'" />
+              <WidgetPlaygroundPage v-else-if="page === 'playground' && WidgetPlaygroundPage" />
 
               <template v-else-if="page === 'about'">
-                <div class="sd-group">
-                  <div class="sd-group-title">关于 · 种种</div>
-                  <div class="sd-row"><span class="sd-name">应用名称</span><span class="sd-value">种种</span></div>
-                  <div class="sd-row"><span class="sd-name">版本</span><span class="sd-value">{{ APP_VERSION }}</span></div>
-                  <div class="sd-row"><span class="sd-name">存档</span><span class="sd-value">保存在本机浏览器</span></div>
-                </div>
-                <p class="sd-note-line">你可以随时导出故事，在另一台设备上接着读。</p>
+                <section class="pref-card pref-inset pref-about">
+                  <h3>种种 <small>版本 {{APP_VERSION}}</small></h3>
+                  <p>每个存档有一条主对话。阅读、收藏和故事图鉴都跟着存档走。</p>
+                </section>
+                <section class="pref-card pref-inset">
+                  <h3>数据与隐私</h3>
+                  <p>存档保存在当前浏览器，不会自动同步。换设备或清理浏览器前，先在「存档与备份」里导出。</p>
+                  <p>发送消息时，相关对话和设定会交给所选模型处理。手动配置的密钥保存在本机，导出存档不包含密钥。</p>
+                </section>
               </template>
-
-
 
               <template v-else-if="page === 'save'">
-                <SavesPage :embedded="false" :streaming="props.streaming" :state="props.state" @back="goBack" @load="emit('load', $event)" @notice="emit('notice', $event)" />
-                <div class="sd-group">
-                  <button type="button" class="sd-row danger" @click="emit('clear')"><span class="sd-name">清空当前存档</span></button>
-                </div>
+                <SavesPage :embedded="false" :streaming="props.streaming" :state="props.state" @back="goBack"
+                  @load="emit('load', $event)" @notice="emit('notice', $event)" @clear="emit('clear')"/>
               </template>
+              </div>
             </div>
+            <div v-if="!wide" class="pref-feather pref-bottom" aria-hidden="true"><i/></div>
+            <footer v-if="page === 'api-detail'" class="ed-settings-foot">
+              <span role="status" :class="status.kind">{{ status.text || (testing || checkingAll ? '正在连接…' : props.streaming ? '生成结束后可保存' : apiEdited ? '修改尚未保存' : '保存在本机') }}</span>
+              <button type="button" :disabled="props.streaming || testing || checkingAll" @click="save">{{ hosted || editingApi?.enabled===false ? '保存接口' : '保存并使用' }}</button>
+            </footer>
+            <footer v-else-if="page === 'model-detail'" class="ed-settings-foot">
+              <span role="status" :class="detailStatus.kind">{{ detailStatus.text || '保存接口后生效' }}</span>
+              <button type="button" @click="saveModelDetail">完成</button>
+            </footer>
           </section>
         </div>
       </div>
       <Teleport to="body">
-        <ConfirmDialog :open="backupDialog.open" :title="backupDialog.title" :body="backupDialog.body"
+        <ConfirmDialog class="settings-confirm" :open="backupDialog.open" :title="backupDialog.title" :body="backupDialog.body"
           confirm-text="切换并重试" @confirm="finishBackupDialog(true)" @cancel="finishBackupDialog(false)" />
-        <ConfirmDialog
+        <ConfirmDialog class="settings-confirm"
           :open="confirmDlg.open" :title="confirmDlg.title" :body="confirmDlg.body"
           :confirm-text="confirmDlg.confirmText" :danger="confirmDlg.danger"
           @confirm="onConfirmDialog"
-          @cancel="confirmDlg.open = false"
+          @cancel="cancelConfirm"
         />
       </Teleport>
     </section>
@@ -1673,64 +1700,6 @@ async function addFiles(input: HTMLInputElement) {
 <style scoped>
 @layer components {
 
-.skin-tones {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px 8px;
-  padding: 8px 16px 12px;
-}
-.skin-tone {
-  all: unset;
-  box-sizing: border-box;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  color: var(--muted);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--t-cap);
-}
-.skin-tone i {
-  background: radial-gradient(60% 50% at 60% 55%, var(--c) 0%, transparent 75%), linear-gradient(180deg, var(--a), var(--b));
-  width: 48px;
-  height: 48px;
-  transition: transform var(--dur-press, .12s) var(--ease-out, ease), box-shadow .2s var(--ease-out, ease);
-  border-radius: 50%;
-  display: block;
-  position: relative;
-  box-shadow: 0 0 0 1px #0000000f;
-}
-.skin-tone:active i { transform: scale(.94); }
-.skin-tone[aria-checked=true] { color: var(--ink); }
-.skin-tone[aria-checked=true] i { box-shadow: 0 0 0 2px var(--paper,#fff), 0 0 0 3.5px var(--ink); }
-.skin-tone input {
-  opacity: 0;
-  cursor: pointer;
-  border: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  position: absolute;
-  inset: 0;
-}
-.skin-tone:focus-visible i,
-.skin-tone:has(input:focus-visible) i { outline: 2px solid var(--ink); outline-offset: 3px; }
-@media (prefers-reduced-motion: reduce) {
-  .skin-tone i { transition: none; }
-}
-
-/* 接口详情页的操作条钉在面板底部：填表时“存为新接口”一直看得见，不用翻到底才找得到。 */
-.settings-view .sd-group.sd-actions-sticky {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin-bottom: 0;
-  background: var(--surface);
-  border-top: 1px solid var(--grey-2);
-  box-shadow: var(--sh-1);
-}
-/* 模型页分组标题可点按折叠：展开时箭头朝下，折叠时朝右。 */
 .settings-view .sd-group-title.sd-group-fold {
   display: flex;
   align-items: center;

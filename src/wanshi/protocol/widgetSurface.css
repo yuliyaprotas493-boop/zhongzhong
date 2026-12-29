@@ -1,0 +1,255 @@
+/* Local to the generated sheet. Its own colors, order and artwork win. */
+/* Text is the working surface. Keep the native control, selection,
+   resize and focus behaviour; do not compress a label beside its value. */
+#zz-root [data-zz-writing] {min-width:0;row-gap:10px}
+#zz-root [data-zz-writing] :is(input:not([type=checkbox]),textarea,select) {
+  font-size:16px;line-height:1.45;max-width:100%;min-width:0
+}
+#zz-root [data-zz-writing] > label:not(:has(*)) {
+  background:transparent;padding:0;min-height:0;line-height:1.55;
+  font-size:13px;text-wrap:pretty
+}
+#zz-root [data-zz-writing] > textarea {
+  min-height:5em;height:auto;max-height:14em;field-sizing:content;
+  padding:9px 4px;background:transparent;color:inherit;resize:vertical;
+  border:0;border-radius:0;border-block:1px solid color-mix(in srgb,currentColor 20%,transparent)
+}
+#zz-root [data-zz-inline-fields] {grid-template-columns:repeat(auto-fit,minmax(min(100%,114px),1fr))}
+#zz-root [data-zz-inline-fields] > label,
+#zz-root [data-zz-writing] > label:has(> textarea) {
+  display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:4px;
+  min-width:0;font-size:13px;line-height:1.45
+}
+#zz-root [data-zz-inline-fields] > label > :is(input,select) {
+  width:100%;min-height:44px;border-radius:9px;padding-inline:7px
+}
+#zz-root [data-zz-writing] > label > textarea {display:block;min-height:55px;padding:8px;border-radius:9px}
+#zz-root [data-zz-writing] > output {
+  font-size:16px;line-height:1.65;overflow-wrap:anywhere;user-select:text;text-wrap:pretty
+}
+::highlight(zz-editable-value) {
+  text-decoration:underline dotted;color:inherit;background-color:color-mix(in srgb,currentColor 10%,transparent)
+}
+#zz-root [data-zz-toggles] {gap:4px;flex-wrap:wrap}
+#zz-root [data-zz-toggles] > label {
+  flex:1 1 20%;min-height:52px;flex-direction:column-reverse;justify-content:center;
+  padding:6px 1px;gap:6px;line-height:1.35;font-size:13px;background:none;
+  border-radius:9px;text-align:center;text-wrap:balance;touch-action:manipulation
+}
+#zz-root [data-zz-toggles] > label > input {
+  appearance:none;display:block;width:32px;height:5px;border-radius:6px;
+  background:color-mix(in srgb,currentColor 14%,transparent);color:inherit
+}
+#zz-root [data-zz-toggles] input:checked {background:currentColor}
+#zz-root [data-zz-toggles] input:focus-visible {outline-offset:3px}
+#zz-root [data-zz-toggles] > label:has(:checked) {font-weight:650}
+#zz-root [data-zz-live-lines] > div:has(> span:first-child + button:last-child) {
+  display:flex;align-items:center;min-width:0;gap:6px;flex-wrap:wrap;padding:6px 0;
+  background:transparent;border-block-start:1px solid color-mix(in srgb,currentColor 14%,transparent)
+}
+#zz-root [data-zz-live-lines] > div > span:first-child:has(+ button:last-child) {
+  user-select:all;min-width:0;overflow-wrap:anywhere;font-size:clamp(16px,6.7vw,23px);
+  letter-spacing:.01em;font-variant-numeric:tabular-nums
+}
+#zz-root [data-zz-live-lines] > div > span + button:last-child {margin-inline-start:auto;padding-inline:8px;box-shadow:none}
+@media(prefers-reduced-motion:no-preference) {
+  #zz-root [data-zz-toggles] > label > input {transition:scale .17s var(--zz-settle),background-color .15s}
+  #zz-root [data-zz-toggles] input:not(:checked) {scale:.55 1}
+}
+@media(forced-colors:active) {
+  #zz-root [data-zz-toggles] > label > input {appearance:auto;width:18px;height:18px;scale:none}
+}
+/* A transparent text editor can use the page itself. Leave the heading
+   visible, give the user's words room, and avoid a stack of nested cards. */
+#zz-root [data-zz-paper] {padding:16px 6px 6px}
+#zz-root [data-zz-paper] > :is(h1,h2,h3) {
+  max-width:calc(100% - 48px);font:650 clamp(22px,7.6vw,30px)/1.35 var(--font-serif);
+  text-wrap:balance;letter-spacing:.025em
+}
+#zz-root [data-zz-paper] > :is(h1,h2,h3) + p {padding-top:9px;text-wrap:balance;font-size:13px;line-height:1.6}
+#zz-root [data-zz-paper] > label {margin-block:16px 3px}
+#zz-root [data-zz-paper] > textarea {
+  display:block;background:transparent;color:inherit;border:0;border-radius:0;
+  border-bottom:1px solid currentColor;box-shadow:none;resize:vertical;
+  font:500 17px/1.65 var(--font-ui);padding:4px 0;min-height:62px
+}
+#zz-root [data-zz-paper] > textarea:focus-visible {box-shadow:inset 0 -1px currentColor}
+#zz-root [data-zz-verbs] {gap:4px;flex-wrap:wrap;margin-top:5px}
+#zz-root [data-zz-verbs] > button {
+  min-width:44px;flex:1 1 max-content;padding:0 5px;box-shadow:none;
+  font-size:14px;font-weight:550;word-break:keep-all;overflow-wrap:anywhere
+}
+#zz-root [data-zz-verbs] > button:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+#zz-root [data-zz-paper] > [data-zz-readout-block] {
+  padding:0 4px 0 13px;border:0;border-radius:0;margin:14px 0;
+  border-inline-start:2px solid currentColor;min-height:0;
+  font:400 16px/1.8 var(--font-serif);text-wrap:pretty;user-select:text
+}
+/* Separate the symbol from its legend instead of breaking the word
+   between glyphs when a three-column index loses width. */
+#zz-root [data-zz-symbols] > button {
+  flex-direction:column;gap:5px;min-width:0;padding:10px 2px;
+  line-height:1.3;word-break:keep-all;overflow-wrap:anywhere;
+  box-shadow:none;touch-action:manipulation;transition-property:transform,opacity
+}
+#zz-root [data-zz-symbols="glyph"] > button > :first-child,
+#zz-root [data-zz-symbols="legend"] > button {
+  display:block;margin:0;line-height:1.25;font-size:clamp(22px,7.2vw,28px)
+}
+#zz-root [data-zz-symbols="legend"] > button {display:flex}
+#zz-root [data-zz-symbols="legend"] > button > :first-child {
+  display:block;margin:0;font-size:13px;line-height:1.4
+}
+#zz-root [data-zz-symbols] > button:focus-visible,
+#zz-root [data-zz-picks] input:focus-visible + label {outline:2px solid currentColor;outline-offset:-4px}
+#zz-root [data-zz-symbols] + [data-zz-readout-block] {line-height:1.7;text-wrap:pretty}
+#zz-root [data-zz-symbols] + [data-zz-readout-block] > strong:first-child {
+  font-size:1.24em;letter-spacing:.05em
+}
+/* Fit short labelled choices to their own line lengths. Keep the real
+   checkbox and label hit area together; no reconstructed selection. */
+#zz-root [data-zz-picks] {gap:7px}
+#zz-root [data-zz-picks] > * {flex:1 0 auto;min-width:24%;max-width:100%}
+#zz-root [data-zz-picks] label {
+  width:100%;min-height:44px;justify-content:center;text-align:center;
+  touch-action:manipulation;padding-inline:9px
+}
+#zz-root [data-zz-sheet]:has([data-zz-picks]) > label + textarea {
+  margin-top:5px;font-size:16px;padding:9px 12px;line-height:1.48
+}
+#zz-root [data-zz-sheet]:has([data-zz-picks]) > [data-zz-readout-block] {
+  font-size:16px;line-height:1.65;text-wrap:pretty;user-select:text
+}
+/* Switch the ink and fill in one paint. A delayed background makes
+   inverse text disappear. Only the physical press settles afterwards. */
+:where([data-zz-options] > button) {
+  transition-property:box-shadow,opacity;
+  box-shadow:none;touch-action:manipulation
+}
+#zz-root [data-zz-options] > button:focus-visible {
+  outline:2px solid currentColor;outline-offset:-4px
+}
+#zz-root [data-zz-balance] > button {
+  min-height:44px;min-width:44px;padding-inline:6px;max-width:100%;
+  text-wrap:balance;overflow-wrap:anywhere
+}
+#zz-root [data-zz-balance="compact"] > button {flex:1 1 auto}
+#zz-root [data-zz-balance="paired"] > button {flex:1 1 40%}
+[data-zz-readout-block] {font-variant-numeric:tabular-nums;text-wrap:pretty}
+#zz-root [data-zz-options] > button[aria-pressed] {min-width:44px;min-height:44px;box-shadow:none}
+/* Native pickers don't report clipped text in scrollWidth. Reserve the
+   localized time, including AM/PM, before splitting the remaining space. */
+#zz-root [data-zz-equation] {column-gap:clamp(5px,2vw,10px)}
+#zz-root [data-zz-equation] > * {min-width:0}
+#zz-root [data-zz-equation] > [data-zz-operator] {flex:0 0 auto;padding-inline:0}
+#zz-root [data-zz-equation="time"] > [data-zz-operator] {font-size:17px}
+#zz-root [data-zz-equation] > :has(> input:is([type=date],[type=time])) {
+  /* An inline flex:1 on the label must not shrink a system picker. */
+  flex:0 0 auto;min-width:min(57%,148px);width:min(57%,148px)
+}
+#zz-root [data-zz-equation="date"] > :has(> input[type=date]) {
+  min-width:min(65%,166px);width:min(65%,166px)
+}
+#zz-root [data-zz-sheet] > :is(h1,h2,h3):has(+ [data-zz-equation]) {
+  max-inline-size:calc(100% - 42px);text-wrap:balance
+}
+#zz-root [data-zz-equation] :is(label,input) {min-width:0;max-width:100%;font-variant-numeric:tabular-nums}
+#zz-root [data-zz-equation] input {min-height:44px}
+#zz-root [data-zz-equation]:not([data-zz-equation="numeric"]) input {
+  font-size:16px;padding-inline:6px;line-height:1.4
+}
+#zz-root [data-zz-equation] input[type=number] {appearance:textfield}
+#zz-root [data-zz-equation] input[type=number]::-webkit-inner-spin-button {appearance:none;margin:0}
+#zz-root [data-zz-equation] input:focus-visible {outline:2px solid currentColor;outline-offset:-2px;box-shadow:none}
+#zz-root [data-zz-answer] {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#zz-root [data-zz-answer] + small {text-wrap:balance;line-height:1.55}
+/* Measure the available writing area, not the device. No reparenting or
+   reordering: a longer answer can always continue on the following line. */
+[data-zz-measure] {container:zz-measure / inline-size}
+@container zz-measure (max-width:265px) {
+  #zz-root [data-zz-measure] > [data-zz-long-title] {
+    font-size:clamp(20px,9cqi,24px);line-height:1.3
+  }
+}
+@container zz-measure (min-width:290px) {
+  #zz-root [data-zz-options="short"] {
+    display:inline-flex;vertical-align:middle;width:auto;max-width:100%;
+    margin:16px 16px 10px 0
+  }
+  #zz-root [data-zz-options="short"] + [data-zz-answer] {
+    display:inline-block;vertical-align:middle;width:auto;max-width:100%;
+    margin:16px 0 10px;letter-spacing:-.02em
+  }
+  #zz-root [data-zz-options="short"] + [data-zz-answer] + small {display:block}
+}
+#zz-root [data-zz-duration] {gap:6px}
+#zz-root [data-zz-duration] > button {
+  min-width:44px;min-height:44px;flex:1 1 0;padding:6px 3px;box-shadow:none;
+  border-radius:13px;line-height:1.35;font-size:13px;word-break:keep-all;
+  overflow-wrap:anywhere;text-wrap:balance
+}
+#zz-root [data-zz-duration] > button[aria-current=true] {
+  border-color:currentColor;background-color:color-mix(in srgb,currentColor 8%,white);font-weight:600
+}
+#zz-root [data-zz-duration] > button:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+#zz-root [data-zz-duration] + output {display:inline-block;width:auto;font-size:clamp(32px,11vw,42px);line-height:1.24;letter-spacing:-.035em}
+#zz-root [data-zz-duration] + output + small {display:inline-block;margin-inline-start:10px;font-size:13px}
+@media(prefers-reduced-motion:reduce) {
+  #zz-root :is([data-zz-options],[data-zz-duration],[data-zz-symbols],[data-zz-verbs]) > button {transition:none}
+}
+#zz-root [data-zz-kicker] {
+  font:600 11px/1.4 var(--font-ui) !important;
+  letter-spacing:.15em!important;text-wrap:balance
+}
+#zz-root [data-zz-headline] {line-height:1.28!important;text-wrap:balance}
+
+/* A short masthead: the small line balances the title, not another row. */
+@media(min-width:268px) {
+  #zz-root [data-zz-mast] > [data-zz-kicker] {
+    float:right;width:min(28%,76px);margin:5px 48px 0 0!important;
+    font:650 10px/1.4 var(--font-ui)!important;letter-spacing:.13em!important;text-align:right
+  }
+  #zz-root [data-zz-mast] > [data-zz-headline] {
+    margin:0!important;font:700 clamp(23px,8.2vw,32px)/1.4 var(--font-serif)!important;
+    letter-spacing:.03em
+  }
+  #zz-root [data-zz-mast] > [data-zz-headline] + * {clear:both}
+}
+/* Visually light chips with the original 44px touch boxes. */
+#zz-root [data-zz-filters] {gap:3px!important;margin:0 0 4px -5px!important;flex-wrap:wrap}
+#zz-root [data-zz-filters] > button {
+  border:5px solid transparent!important;background-clip:padding-box!important;
+  box-shadow:none;padding:0 clamp(8px,4vw,14px)!important;min-height:44px;min-width:44px;
+  font-size:14px;touch-action:manipulation
+}
+#zz-root [data-zz-filters] > button:focus-visible {outline:2px solid var(--accent);outline-offset:-4px}
+
+/* Short paired readings: give digits, not leading whitespace, the width. */
+#zz-root [data-zz-mono] [data-zz-kicker] {font-family:inherit!important}
+#zz-root [data-zz-numbers] {grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+#zz-root [data-zz-numbers] > * {min-width:0}
+#zz-root [data-zz-total] {
+  display:flex;align-items:baseline;justify-content:space-between;
+  gap:3px 10px;flex-wrap:wrap;font-variant-numeric:tabular-nums
+}
+#zz-root [data-zz-total] > [data-zz-value] {
+  margin:0 0 0 auto;font-size:clamp(31px,10.6vw,43px);line-height:1.18;
+  letter-spacing:-.045em;min-width:0;overflow-wrap:anywhere
+}
+#zz-root [data-zz-total] > :last-child {
+  width:100%;border-top:1px dashed color-mix(in srgb,currentColor 37%,transparent);
+  padding-top:9px;margin:8px 0 0;font-size:12px;line-height:1.6;text-wrap:pretty
+}
+
+/* The counter and heading share a baseline on printed-style indexes. */
+#zz-root [data-zz-index] [data-zz-headline] {
+  margin-top:6px;font-size:clamp(29px,10vw,38px)!important;
+  line-height:1.1!important;letter-spacing:-.045em
+}
+#zz-root [data-zz-tally] {
+  font:500 clamp(18px,6.2vw,24px)/1.2 "SF Mono",Consolas,"Liberation Mono",var(--font-ui)!important;
+  font-variant-numeric:tabular-nums;letter-spacing:-.055em;white-space:nowrap
+}
+#zz-root [data-zz-index] label:has(> input[type=checkbox]) {font-size:15px;min-height:48px}
+#zz-root [data-zz-index] > button:only-of-type {box-shadow:none}
+#zz-root [data-zz-index] > button:focus-visible {outline:2px solid currentColor;outline-offset:-4px}

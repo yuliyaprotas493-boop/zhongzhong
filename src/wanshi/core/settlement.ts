@@ -1,3 +1,4 @@
+import { chronicleText } from './storyDetails';
 import { safeClone } from './safeClone';
 import { parseChineseNumber, parseDayCount, parseDurationDays } from './chineseNumber';
 import { applyCultivation } from './cultivation';
@@ -639,8 +640,11 @@ export async function applyReportLines(state: GameState, lines: ReportLine[], tu
             candidate.chronicleTurns = turn;
           } else pending.push(problem(line, '案底已封存，不覆盖'));
         } else {
-          candidate.chronicle[line.book] = line.text;
-          candidate.chronicleTurns = turn;
+          const kept = chronicleText(line.book, line.text);
+          if (kept) {
+            candidate.chronicle[line.book] = kept;
+            candidate.chronicleTurns = turn;
+          }
         }
       } else if (line.kind === '卷宗删') {
         if (line.book === '案底' && candidate.genre === 'locked-mystery') {
@@ -1306,7 +1310,8 @@ export async function submitSettledTurn(input: SubmitSettledTurnInput): Promise<
     // 随抛错明示，同内容重试仍走同一确定性批号。
     if (!input.atomicCandidate)
       await submitPendingDiagnostics(slotId, batchId, turn, [{ raw: '', reason: `结算批被提交门拒绝（${result.code}）：${result.details}` }], input.submit);
-    throw new Error(`本轮结算被提交门拒绝（${result.code}），本轮未保存。`);
+    const reason = result.details.match(/branch\.transition (?:reset\.\w+|checkpoint changed|active snapshot missing)|already published|already committed|timeline already has a checkpoint/)?.[0];
+    throw new Error(`本轮结算被提交门拒绝（${result.code}${reason ? ' · '+reason : ''}），本轮未保存。`);
   }
   // Prepared only modifies the App candidate; live state waits for the CAS receipt.
   const preview = plan?.previewCandidate ?? working;

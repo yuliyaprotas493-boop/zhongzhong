@@ -6,7 +6,6 @@
 }
 html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .app{background:var(--cg-bg)}
-.game-shell{background:var(--cg-bg)}
 
 /* ---------- 顶栏极简 ---------- */
 .story-bar{background:color-mix(in srgb,var(--cg-bg) 88%,transparent);
@@ -18,7 +17,6 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 
 /* ---------- 聊天流 ---------- */
 .feed{background:var(--cg-bg)}
-.tab-pane .feed-inner{max-width:var(--page-read);margin-inline:auto;gap:28px;padding-inline:2px;scrollbar-gutter:stable}
 .assistant-group{background:transparent;border:0;box-shadow:none;padding:0}
 .prose{color:var(--cg-ink);font-size:var(--reading-size,var(--t-reading));line-height:var(--reading-leading,var(--t-reading-lh));letter-spacing:0;max-width:none}
 .prose .prose-para{margin-bottom:var(--para-gap,.65em)}
@@ -121,22 +119,10 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 
 /* ---------- 输入框悬浮胶囊 ---------- */
 /* Only painted controls own a hit region. Preserve popovers outside the form. */
-.composer-wrap{pointer-events:none}
-.composer-wrap > *{pointer-events:auto}
-.tab-pane .composer::after{content:none}
-.tab-pane .composer{position:relative;overflow:visible;gap:4px;background:var(--surface);border:1px solid var(--cg-line2);border-radius:28px;
-  box-shadow:none;padding:6px 6px 6px 18px;min-height:56px}
 .composer:focus-within{border-color:var(--cg-ink2)}
 .composer textarea{font-size:var(--t-reading);color:var(--cg-ink)}
 /* The editor and pill share one focus boundary. Browsers without :has keep
    the default keyboard outline. The action buttons keep their own rings. */
-@supports selector(:has(*)) {
-  .tab-pane .composer:has(textarea:focus-visible) {
-    outline:2px solid rgba(var(--accent-rgb), .55);
-    outline-offset:-2px;
-  }
-  .tab-pane .composer textarea:focus-visible {outline:none;box-shadow:none}
-}
 .composer textarea::placeholder,.pr-ph{color:var(--cg-muted)}
 .send-btn{width:44px;height:44px;border-radius:50%;background:var(--cg-ink);color:var(--surface);border:0;box-shadow:none}
 .send-btn:disabled{background:var(--cg-bg2);color:var(--cg-muted)}
@@ -146,21 +132,6 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .pr-plus:hover,.history-btn:hover{background:var(--cg-bg2)}
 
 /* ---------- 底栏 / 桌面侧栏 ---------- */
-.tabbar{background:color-mix(in srgb,var(--cg-surface) 94%,transparent);
-  border:1px solid var(--cg-line);box-shadow:var(--cg-shadow)}
-.tab-btn{color:var(--cg-muted);border-radius:999px;min-height:48px}
-.tab-btn .tab-label{font-size:var(--t-mini);letter-spacing:.08em}
-.tab-btn.on{color:var(--cg-ink);background:var(--cg-bg2);font-weight:700}
-.tab-btn.on svg{color:var(--cg-seal)}
-@media (min-width:1024px){
-  .game-shell{grid-template-columns:216px minmax(0,1fr)}
-  .game-shell>.tabbar{width:216px;background:var(--cg-surface2);border:0;border-right:1px solid var(--cg-line);
-    border-radius:0;box-shadow:none;padding:20px 12px;gap:4px;align-items:stretch}
-  .tab-btn{flex-direction:row;justify-content:flex-start;gap:12px;padding:0 16px;min-height:48px;border-radius:12px}
-  .tab-btn .tab-label{font-size:var(--t-body);letter-spacing:.04em}
-  .tab-btn:hover{background:var(--cg-bg2);color:var(--cg-ink)}
-  .tab-btn.on{background:var(--cg-surface);box-shadow:var(--cg-shadow-sm)}
-}
 
 /* ---------- 通用页骨架 ---------- */
 .page-pane,.more-pane,.xiuxian-pane,.tj-page{background:var(--cg-bg)}
@@ -231,21 +202,14 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .start-view>*{flex-shrink:0}
 .start-view button:focus-visible,dialog button:focus-visible{outline:2px solid #3674cd;outline-offset:1px}
 .feed{--p1-brass:#606267}
-.tab-pane .feed .prose,.tab-pane .feed .prose-para{font:400 var(--reading-size,var(--t-reading))/var(--reading-leading,var(--t-reading-lh)) var(--sans);letter-spacing:0;line-break:strict;text-autospace:normal}
-.tab-pane .feed-inner{max-width:var(--page-read);gap:var(--space-4)}
 /* The feed owns the pause between messages. Do not count the prose's
    terminal paragraph or the player's empty transcript wrapper twice. */
-.tab-pane .feed .prose > .prose-para:last-child{margin-block-end:0}
-.tab-pane .feed .user-message + .assistant-group:empty{display:none}
 .story-bar{border:0;background:#fffffff5;box-shadow:none}
 .story-bar__title{font-size:var(--t-reading);letter-spacing:0}
 .story-bar__title em{color:#707278}
 .feed .choice{box-shadow:none;border-radius:14px;min-height:46px;font-weight:450}
 .feed .choice:hover:not(:disabled):not(.on){background:#f7f8f9;color:#18191a}
-.tab-pane .composer:focus-within{border-color:#afb1b6}
 .composer .pr-slot{flex:1 1 auto;min-width:0}
-.game-shell>.tabbar{box-shadow:none;background:white}
-.tab-btn .tab-label{letter-spacing:0}
 .settings-view,.settings-view .settings-page,.settings-view .settings-body{background:var(--paper);color:var(--ink)}
 .settings-view .settings-nav{background:var(--paper);box-shadow:none;border:0}
 .settings-view .settings-nav h2{font:600 18px/1.4 var(--sans);letter-spacing:0}
@@ -260,24 +224,13 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .more-pane .pb-more-note{margin-inline:auto}
 .rd-leaf,.reader-page{box-shadow:none;border:none}
 .tj-board .tj-card,.xiuxian-pane .xx-card{box-shadow:none;border:1px solid #e8e9ea;border-radius:16px}
-@media(min-width:1024px){
-  .game-shell>.tabbar{background:#f9f9fa;padding:22px 12px;border:0}
-  .game-shell>.tabbar:before{content:"种种";font:600 19px/1.4 var(--sans);padding:0 16px 20px}
-  .game-shell .tab-btn.on{background:#ebebec;box-shadow:none}
-}
 @media(max-width:600px){
-  
-  .tab-pane .feed{padding-inline:15px}
-  .game-shell>.tabbar{border-radius:0;border:0;border-top:1px solid var(--line)}
-  .tab-btn{min-width:0;padding-inline:0}
   .composer :is(.clear-btn,.pause-btn,.history-btn,.expand-btn){width:44px;min-width:44px;padding:6px}
   .settings-view .settings-body{padding-inline:12px}
   .settings-view .sd-row{padding-inline:12px;gap:8px}
 }
 @media(max-width:350px){
   .settings-view .sd-row{gap:6px;padding-inline:10px}
-  .tab-pane .composer .clear-btn{display:none}
-  .tab-pane .feed{padding-inline:12px}
 }
 
 /* Shared navigation, sheets and reading surfaces */
@@ -323,19 +276,15 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .story-drawer{background:white}
 .pr-menu{background:white;box-shadow:0 4px 30px #1315181f;border:1px solid var(--line)}
 .pr-menu .pr-act{min-height:46px}
-.game-shell>.tabbar{border-radius:30px;background:var(--surface);border:1px solid #e7e8ea;box-shadow:0 3px 16px var(--ink)0a}
-.game-shell>.tabbar .tab-btn{border-radius:28px}
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
- :is(.tab-btn,.pr-plus,.pb-category,.mp-row)[style*="--pressure"]{position:relative;isolation:isolate}
- :is(.tab-btn,.pr-plus,.pb-category,.mp-row)[style*="--pressure"]::before{
+ :is(.book-tab,.pr-plus,.pb-category,.mp-row)[style*="--pressure"]{position:relative;isolation:isolate}
+ :is(.book-tab,.pr-plus,.pb-category,.mp-row)[style*="--pressure"]::before{
   content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;z-index:-1;
   opacity:var(--pressure);transform:scaleX(calc(1 - .07 * var(--pressure)));
   transform-origin:var(--contact) center;
   background:radial-gradient(ellipse at var(--contact) 40%,rgba(var(--accent-rgb),.15),transparent 80%)
  }
 }
-.game-shell>.tabbar .tab-btn.on{background:var(--accent-soft);color:var(--accent)}
-@media(min-width:1024px){.game-shell>.tabbar{border-radius:0;background:#f8f8f9;box-shadow:none;border:0}}
 @media(max-width:600px){
   .settings-view .settings-viewport{padding-inline:0}
   .settings-view .sd-field :is(input,textarea,select){font-size:var(--t-reading)}
@@ -364,9 +313,6 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .story-bar > .jump-bottom:focus-visible{outline:2px solid var(--accent);outline-offset:-4px}
 .story-bar__title{max-width:100%;white-space:nowrap;overflow:hidden}
 .story-bar__title span{overflow:hidden;text-overflow:ellipsis}
-.tab-pane .user-message{background:var(--soft);border-radius:22px;padding:11px 16px;overflow-wrap:anywhere}
-.tab-pane .assistant-group{padding-inline:2px}
-.tab-pane .kernel-plan{background:#f7f8fa;border:none;border-radius:18px;box-shadow:none}
 .story-drawer .pb-category-field{grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:8px}
 .pb-category-field .pb-category{background:#f4f5f7;border:0;border-radius:16px;padding:12px;color:#212329;min-height:56px}
 .update-categories,.catalog-more{background:#f3f4f6;border:0;cursor:pointer;border-radius:24px;min-height:44px;padding:0 18px;margin:14px auto;display:block;color:#313540;font-size:14px}
@@ -417,7 +363,6 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .reader-page .reader-scroll{background:transparent}
 .reader-page .rd-chapter{min-height:46px;border-radius:14px}
 .reader-page .rd-chapter.on{background:#edf1f7}
-.tab-pane .creation-block{background:white;border:0;box-shadow:none;padding:0}
 .creation-block .creation-title{font:600 22px/1.5 var(--sans);letter-spacing:0}
 .creation-block .creation-field .creation-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.4rem),1fr));gap:8px}
 .creation-block .creation-opt-name{font-weight:500;letter-spacing:0}
@@ -428,7 +373,6 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .creation-block .creation-field{container-type:inline-size}
 @container(max-width:420px){.creation-block .creation-opt[data-measure=sentence]{grid-column:1/-1}}
 @media (min-width:1024px){.story-bar .story-bar__menu{visibility:visible}}
-.tab-pane .composer .send-btn:has(>span){background:var(--ink);color:white;border-radius:24px;min-width:60px}
 .story-bar__title{display:flex;align-items:baseline;gap:8px}
 .story-bar__title em{position:static;transform:none;font:500 12px/1.5 var(--sans);flex:none;letter-spacing:0}
 .xiuxian-pane .xx-title,.xiuxian-pane .xx-head-main{display:block}
@@ -444,10 +388,10 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .tj-board .tujian-search.pb-bottom-search{padding:0 14px;gap:8px}
 .tj-board .tujian-search .tj-search{box-shadow:none;border:0;padding-inline:0;min-width:0;flex:1;background:none}
 .tj-board .tujian-search .tj-search-hint{display:block;white-space:nowrap;color:#6c6f76;font-size:var(--t-cap)}
-.tab-pane .feed .choice-chips{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
-.tab-pane .feed .choice-chips .choice:not([data-measure=brief]){grid-column:1/-1}
-.tab-pane .feed .choice-chips .choice-copy{overflow-wrap:anywhere;min-width:0}
-.tab-pane .feed .choice-chips .choice-desc{display:block;margin:4px 0 0;font-size:14px}
+.story-desk .feed .choice-chips{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+.story-desk .feed .choice-chips .choice:not([data-measure=brief]){grid-column:1/-1}
+.story-desk .feed .choice-chips .choice-copy{overflow-wrap:anywhere;min-width:0}
+.story-desk .feed .choice-chips .choice-desc{display:block;margin:4px 0 0;font-size:14px}
 .app .settings-view .save-controls .u-btn{font-size:14px;min-height:44px;padding:0 12px;white-space:nowrap}
 .app .settings-view .save-controls .save-manage>summary{min-height:44px;display:flex;align-items:center}
 .ledger-pages{display:flex;align-items:center;justify-content:space-between;font-size:var(--t-sub);color:#686c73}
@@ -461,44 +405,35 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 .creation-block .creation-opts .creation-opt-detail{opacity:1}
 
 /* 正文与阅读共用同一组行内层级，列表续行与首行文本对齐。 */
-:is(.tab-pane .feed .prose,.reader-text) p:is(.rich-item,.rich-heading){
+:is(.story-desk .feed .prose,.reader-text) p:is(.rich-item,.rich-heading){
   position:relative;text-indent:0;text-align:start;overflow-wrap:break-word
 }
-:is(.tab-pane .feed .prose,.reader-text) p.rich-heading{
+:is(.story-desk .feed .prose,.reader-text) p.rich-heading{
   font-size:1.19em;line-height:1.5;font-weight:680;letter-spacing:-.015em;margin:1.35em 0 .55em
 }
-:is(.tab-pane .feed .prose,.reader-text) p.rich-heading:first-child{margin-top:.25em}
-:is(.tab-pane .feed .prose,.reader-text) p.rich-item{padding-inline-start:1.48em;margin:.36em 0}
-:is(.tab-pane .feed .prose,.reader-text) p.rich-item::before{
+:is(.story-desk .feed .prose,.reader-text) p.rich-heading:first-child{margin-top:.25em}
+:is(.story-desk .feed .prose,.reader-text) p.rich-item{padding-inline-start:1.48em;margin:.36em 0}
+:is(.story-desk .feed .prose,.reader-text) p.rich-item::before{
   content:attr(data-marker);position:absolute;inset-inline-start:0;width:1.08em;text-align:center;
   font-weight:550;font-variant-numeric:tabular-nums;color:#43464c
 }
-:is(.tab-pane .feed .prose,.reader-text) p.rich-item:not([data-marker="•"]){padding-inline-start:2.6em}
-:is(.tab-pane .feed .prose,.reader-text) p.rich-item:not([data-marker="•"])::before{width:2.2em;text-align:end}
+:is(.story-desk .feed .prose,.reader-text) p.rich-item:not([data-marker="•"]){padding-inline-start:2.6em}
+:is(.story-desk .feed .prose,.reader-text) p.rich-item:not([data-marker="•"])::before{width:2.2em;text-align:end}
 :is(.feed .prose,.reader-text) strong{color:inherit;font-weight:680;background:none}
 .reader-text p[class]::first-letter{font:inherit;float:none;margin:0;padding:0;color:inherit}
-.tab-pane .story-composition :is(input,select,textarea,button,[tabindex]){
+.story-desk .story-composition :is(input,select,textarea,button,[tabindex]){
   scroll-margin-block:12px 56px
 }
-.tab-pane .composer .stop-btn{background:var(--accent);display:grid;place-items:center;color:white;padding:0}
-.tab-pane .composer .stop-btn svg{width:26px;height:26px;fill:currentColor}
-.tab-pane .composer .stop-btn.is-saving{background:var(--surface);color:var(--ink);font:inherit;font-size:12px;letter-spacing:0;white-space:nowrap;opacity:1;cursor:progress}
-.tab-pane .generation-status{color:#70747d;font-size:14px;line-height:1.6}
 .feed .generation-status .ai-status{display:inline-flex;align-items:center;gap:.55rem}
 .feed .generation-status .writing-wait{height:auto;gap:4px}
 .feed .generation-status .writing-wait i{width:4px;height:4px}
 @media(prefers-reduced-motion:reduce){.feed .generation-status .writing-wait i{opacity:.75!important}}
-.tab-pane .stream-skeleton span{background:#e6e9ed}
-.tab-pane .story-composition{border:1px solid #e3e8f1;border-radius:20px;box-shadow:none;background:white}
 /* 写作光标点：呼吸由单时钟 CSS 变量驱动（--stream-cursor-opacity），
    不再自带 keyframe 动画；reduced-motion / 停帧时静止。 */
 .feed .writing p:last-child::after{content:'';display:inline-block;width:.46em;height:.46em;margin-left:.28em;border-radius:50%;background:currentColor;opacity:var(--stream-cursor-opacity,.9);vertical-align:.1em}
-.tab-pane .feed .prose p.rich-body{text-indent:0;text-align:start;overflow-wrap:break-word}
-.tab-pane .feed details.creation-block{border:none;border-bottom:1px solid #eceef1;border-radius:0;padding:0 0 8px;margin:0;background:transparent;font:14px/1.7 var(--sans)}
 .feed details.creation-block summary{cursor:pointer;color:#62666f;line-height:44px}
 .feed details.creation-block summary span{float:right;max-width:62%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .feed .generation-status .status-timer{font-variant-numeric:tabular-nums;font-size:var(--t-cap);color:#71747c}
-.tab-pane .composer .pause-btn svg{width:22px;height:22px}
 .feed .assistant-group>[data-block-id]:empty{display:none}
 .feed .assistant-group{gap:16px}
 .reading-fade{position:absolute;inset:0 0 auto;height:calc(74px + env(safe-area-inset-top));background:linear-gradient(white 0%,#fffffff5 56%,transparent);z-index:1;pointer-events:none}
@@ -598,30 +533,4 @@ html,body{background:var(--cg-bg);color:var(--cg-ink)}
 @layer product {
   /* Default light story surface: white canvas, neutral controls.
      Explicit skins and non-story pages keep their own appearance. */
-  html:is(:not([data-theme]),[data-theme="light"]):not([data-skin=mist]) .game-shell.story-active {
-    --paper-rgb:255,255,255;
-    --surface-rgb:255,255,255;
-    --line-rgb:229,229,229;
-    --cg-bg:#fff;
-    --cg-surface:#fff;
-    --cg-surface2:#f7f7f8;
-    --cg-bg2:#f4f4f4;
-    --cg-line:#e5e5e5;
-    --cg-line2:#dadada;
-    --paper:var(--cg-bg);
-    --surface:var(--cg-surface);
-    --surface-2:var(--cg-surface2);
-    --line:var(--cg-line);
-    --grey-1:#f7f7f7;
-    --grey-2:#ebebeb;
-    background:#fff;
-  }
-  html:is(:not([data-theme]),[data-theme="light"]):not([data-skin=mist])
-    .game-shell.story-active > .tab-pane {
-    background:#fff;
-  }
-  html:is(:not([data-theme]),[data-theme="light"]):not([data-skin=mist])
-    .game-shell.story-active .feed .user-message {
-    background:var(--cg-bg2);
-  }
 }
