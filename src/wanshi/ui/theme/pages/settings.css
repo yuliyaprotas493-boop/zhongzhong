@@ -129,7 +129,7 @@
   background: rgba(var(--surface-rgb), .72);
   box-shadow: var(--sh-3);
 }
-.settings-view .sd-card:active { transform: translateY(0) scale(.97); }
+.settings-view .sd-card:active { transform: translateY(1px); }
 .settings-view .sd-card:focus-visible { outline: 2px solid rgba(var(--accent-rgb), .55); outline-offset: 2px; }
 .settings-view .sd-card-seal {
   flex: none;

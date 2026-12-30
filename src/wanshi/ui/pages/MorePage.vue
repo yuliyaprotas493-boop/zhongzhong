@@ -80,7 +80,7 @@ async function exportCurrent() {
  gap:6px;position:relative;min-height:calc(var(--binding-width) * 1.43 + 40px);padding:20px 0 20px calc(var(--binding-width) + 24px);
  width:100%;text-align:left;isolation:isolate}
 .ed-shelf .ed-current .binding{position:absolute;left:4px;top:50%;width:var(--binding-width);transform:translateY(-50%) rotate(-3deg);transition:transform .26s var(--ed-ease)}
-.ed-shelf .ed-current:active .binding{transform:translateY(-50%) rotate(0) scale(.96)}
+.ed-shelf .ed-current:active .binding{transform:translateY(-50%) rotate(0)}
 .ed-current small,.ed-current>span:not(.binding),.ed-shelf .ed-lines button>span{color:var(--ed-dim);font:normal 13px/1.6 var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:100%}
 .ed-shelf .ed-lines button>span{max-width:55%}
 .ed-current strong{font:600 clamp(24px,6.4vw,36px)/1.46 "Songti SC",SimSun,serif;overflow-wrap:anywhere;letter-spacing:.055em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

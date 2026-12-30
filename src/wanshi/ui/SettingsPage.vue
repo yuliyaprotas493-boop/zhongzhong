@@ -49,7 +49,7 @@ import {
 import { requestTextLimit, type BudgetMode } from '../core/requestBudget';
 import { endpoint, modelsEndpoint } from '../core/modelUrls';
 import { readMeasuredCapabilities, clearMeasuredCapabilities, clearMeasuredField, MEASURED_CAPABILITY_TTL_MS, type MeasuredCapabilityField } from '../core/measuredCapability';
-import { customMist, mistPalette, mistTones, readAppearance, saveAppearance, validMistColor } from './theme/appearance'
+import { readAppearance, resolveMaterial, saveAppearance } from './theme/appearance'
 import { prepareModel } from '../core/modelPort';
 
 // Keep the developer sandbox out of normal settings and the release bundle.
@@ -287,17 +287,11 @@ const testing = ref(false);
 let connection: AbortController | null = null;
 let probeRevision = 0;
 const appearance = reactive(readAppearance())
-const appearanceLabel = computed(() => appearance.skin === 'mist' ? '雾面 · ' + mistPalette(appearance).name : appearance.skin === 'night' ? '夜读' : '素纸')
-const customTone = computed(() => customMist(appearance.custom))
-const toneStyle = (palette: { stops: readonly string[]; glow: string }) => ({
-  '--a': palette.stops[0], '--b': palette.stops[2], '--c': palette.glow,
+const materialLabels = { real: '真实', natural: '自然', soft: '柔和' } as const
+const appearanceLabel = computed(() => {
+  const skinLabel = appearance.skin === 'night' ? '夜读' : '素纸'
+  return `${skinLabel} · ${materialLabels[resolveMaterial(appearance.material)]}`
 })
-function pickCustomTone(event: Event) {
-  const color = (event.target as HTMLInputElement).value
-  if (!validMistColor(color)) return
-  appearance.custom = color
-  appearance.tone = 'custom'
-}
 watch(appearance, saveAppearance)
 const storySettings = computed(() => hasStorySettings(props.state))
 const enabledWorlds = computed(() => worlds.value.items.filter(w => w.enabled).length)
@@ -1198,7 +1192,7 @@ async function addFiles(input: HTMLInputElement) {
                       <Palette aria-hidden="true"/><b>外观与排版</b>
                       <span>字号 {{readingSize}} · 行距 {{(readingLeading / 10).toFixed(1)}}</span><ChevronRight aria-hidden="true"/>
                     </button>
-                    <SettingSkins v-model="appearance.skin" :style="toneStyle(mistPalette(appearance))"/>
+                    <SettingSkins v-model="appearance.skin" v-model:material="appearance.material" v-model:touch-light="appearance.touchLight"/>
                   </section>
                   <section class="pref-card" aria-label="常用设置">
                     <button type="button" class="ed-setting" :aria-current="activeSection('model') || activeSection('api')" @click="selectSection(modelSection)">
@@ -1539,18 +1533,7 @@ async function addFiles(input: HTMLInputElement) {
 
               <template v-else-if="page === 'reading'">
                 <section class="pref-card skin-picker">
-                  <SettingSkins v-model="appearance.skin" :style="toneStyle(mistPalette(appearance))"/>
-                  <div v-if="appearance.skin === 'mist'" class="skin-tones" role="group" aria-label="雾面底色">
-                    <button v-for="tone in mistTones" :key="tone.id" type="button" class="skin-tone"
-                      :aria-pressed="appearance.tone === tone.id" :style="toneStyle(tone)" @click="appearance.tone = tone.id">
-                      <i aria-hidden="true"></i><span>{{tone.name}}</span>
-                    </button>
-                    <label class="skin-tone" :class="{ 'is-custom':appearance.tone === 'custom' }" :style="toneStyle(customTone)">
-                      <i><Plus aria-hidden="true"/><input type="color" aria-label="自定义底色" :value="appearance.custom"
-                        @input="pickCustomTone" @change="pickCustomTone"></i>
-                      <span>自定义</span>
-                    </label>
-                  </div>
+                  <SettingSkins v-model="appearance.skin" v-model:material="appearance.material" v-model:touch-light="appearance.touchLight"/>
                 </section>
                 <ReadingDesk :story="storySettings"/>
               </template>

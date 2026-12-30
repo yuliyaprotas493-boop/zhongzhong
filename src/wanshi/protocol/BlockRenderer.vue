@@ -1037,6 +1037,13 @@ function stageBack() {
 .zz-choice-row.is-on {
   background: color-mix(in srgb, var(--chat-leaf, #B4532A) 5%, var(--chat-lift, #FFFFFF));
 }
+.zz-choice-row:active:not(:disabled) {
+  background: var(--zz-wash-strong);
+  transition-duration: 60ms;
+}
+.zz-choice-row.is-on:active:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-leaf, #B4532A) 10%, var(--chat-lift, #FFFFFF));
+}
 .zz-choice-row:disabled { opacity: .55; cursor: default; }
 .zz-choice-box {
   flex: none;
@@ -1105,6 +1112,7 @@ function stageBack() {
   cursor: pointer;
 }
 .zz-choice-clear:hover { color: var(--chat-ink); background: var(--zz-wash-strong); }
+.zz-choice-clear:active { background: var(--zz-wash-strong); }
 .zz-choice-send {
   flex: none;
   height: 32px;

@@ -145,7 +145,7 @@
 .app .edition .composer .send-btn:has(>span),.app .edition .composer .stop-btn.is-saving {width:auto;min-width:60px;padding-inline:15px}
 .app .edition .composer .pause-btn {background:var(--ed-wash);color:var(--ink)}
 .app .edition .composer .send-btn svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.app .edition .composer .send-btn:active {transform:scale(.94)}
+.app .edition .composer .send-btn:active {transform:translateY(1px)}
 .app .edition .composer-generating .pr-slot {margin-left:9px}
 /* Returning to the latest scene is a navigation action, not an overlay
    on the last readable line. Its grid cell shares the title row. */
@@ -221,25 +221,6 @@
 :root[data-skin=night] .ed-settings .settings-body :is(.sd-desc,.sd-note,.sd-value,.sd-group-title) {color:var(--pref-dim)}
 :root[data-skin=night] .ed-settings .settings-body :is(select,textarea,input:not([type=range],[type=checkbox],[type=radio],[type=color])) {background:var(--surface-2);color:var(--ink);border-color:var(--line)}
 :root[data-skin=night] .ed-settings .settings-body .ed-find input[type=search] {background:transparent}
-:root[data-skin=mist] #app .book-frame.edition {
-  --canvas:color-mix(in srgb,var(--mist-glow) 70%,white);
-  --surface:var(--canvas);--ink:#192523;--ink-2:#273736;--muted:#4f615e;
-  --chrome:color-mix(in srgb,var(--mist-3) 42%,white);
-  --ed-wash:color-mix(in srgb,var(--mist-3) 24%,white);
-  --ed-dim:color-mix(in srgb,var(--ink) 74%,var(--canvas));
-  background:linear-gradient(155deg,color-mix(in srgb,var(--mist-2) 40%,white),var(--mist-glow) 55%,color-mix(in srgb,var(--mist-4) 62%,white));
-}
-:root[data-skin=mist] #app .book-frame.edition :is(.ed-storybar,.story-desk>.feed,.ed-world header,.ed-world .xx-body .xx-card,.ed-library header) {background:none}
-:root[data-skin=mist] #app .edition .ed-world .xx-body .xx-card,
-:root[data-skin=mist] #app .edition .feed .assistant-group .prose {
-  background:none!important;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none!important;border-radius:0
-}
-:root[data-skin=mist] #app .edition .feed .assistant-group .prose {padding:0}
-:root[data-skin=mist] #app .edition .book-nav {background:#fff8;border-color:#fff6}
-:root[data-skin=mist] #app .edition .composer {background:#fffc;border-color:#fff8}
-:root[data-skin=mist] #app .edition .user-message {background:#fffa}
-:root[data-skin=mist] #app .edition .ed-world .xx-body :is(.xx-sec-title,.xx-bar-name,.xx-bar-value,.xx-person-name,.xx-bag-name) {color:var(--ink)}
-:root[data-skin] #app .edition .ed-world .xx-body :is(.xx-note-text,.xx-note-label,.xx-item-text,.xx-person-note,.xx-bar-desc,.xx-bag-desc){color:var(--ed-dim)}
 .edition .generation-status:has(.ed-arrival){display:block}
 .edition .ed-arrival {margin:2px 0 14px;color:var(--ink);line-height:1.7}
 .edition .ed-arrival span{font:520 16px/1.6 var(--sans)}

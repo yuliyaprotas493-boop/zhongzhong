@@ -27,16 +27,16 @@
   --z-w-r: 400; --z-w-m: 500; --z-w-s: 600; --z-w-b: 700;
   /* 圆角 4 档 + 胶囊（同心：内圆角 = 外圆角 − 内边距） */
   --z-r-tag: 6px; --z-r-ctl: 12px; --z-r-card: 20px; --z-r-sheet: 28px; --z-r-pill: 999px;
-  /* 字色 4 档 */
-  --z-ink: #1d1d1f;
-  --z-ink-2: #3c3c43;
-  --z-muted: #716657;  /* 暖灰，与米黄纸同色系 */
-  --z-faint: #a89a86;
-  --z-line: rgba(96,78,52,.12);
-  --z-group: var(--paper, #F6F4EF);  /* 分组底：与叙事/正文同一米黄纸，不再用冷灰 */
-  --z-card: #fff;
-  --z-fill: rgba(122,98,64,.09);  /* 图标底、轨道 */
-  --z-danger: #d13b45;
+  /* 字色与表面 4 档（全部映射到统一主题令牌，自动适配 素纸 / 夜读 / 雾面） */
+  --z-ink: var(--ink, #1C1A17);
+  --z-ink-2: var(--ink-2, #3D3934);
+  --z-muted: var(--muted, #716B64);
+  --z-faint: var(--faint, #A8A39B);
+  --z-line: var(--line, rgba(28, 26, 23, .08));
+  --z-group: var(--chrome, #F2EFE9);
+  --z-card: var(--surface-container, #FAF8F4);
+  --z-fill: color-mix(in srgb, var(--ink, #1C1A17) 7%, transparent);
+  --z-danger: var(--danger, #B93A2E);
 }
 
 /* —— 页面底：修行 / 图鉴 / 更多 用分组浅灰底，卡片白；叙事、正文不动 —— */

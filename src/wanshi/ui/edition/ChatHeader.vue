@@ -9,6 +9,7 @@ const props = defineProps<{
   welcome?:boolean
   chat?:boolean
   model?:string
+  scrollTitle?:boolean
 }>()
 const emit = defineEmits<{ list:[]; model:[] }>()
 const menuButton = useTemplateRef<HTMLButtonElement>('menuButton')
@@ -17,15 +18,15 @@ defineExpose({menuButton})
 </script>
 
 <template>
-  <header class="chat-top" :class="{'story-mast':mobile && !welcome && !chat}">
+  <header class="chat-top" :class="{'story-mast':mobile && !welcome && !chat, 'is-floating-controls':Boolean(scrollTitle && mobile && !welcome)}">
     <button v-if="showMenu" ref="menuButton" type="button" class="top-icon"
       :aria-label="mobile ? '打开导航' : '展开侧栏'" @click="emit('list')">
       <PanelLeft/>
     </button>
-    <h1 v-if="mobile && !welcome" class="top-title">
+    <h1 v-if="mobile && !welcome && !scrollTitle" class="top-title">
       <strong :title="heading" tabindex="0">{{heading}}</strong>
     </h1>
-    <button v-else type="button" class="top-title" :aria-label="model ? '选择模型：'+model : '选择模型'" @click="emit('model')">
+    <button v-else-if="!mobile || welcome" type="button" class="top-title" :aria-label="model ? '选择模型：'+model : '选择模型'" @click="emit('model')">
       <strong>{{model || '选择模型'}}</strong><ChevronDown aria-hidden="true"/>
     </button>
     <div class="top-actions">
@@ -41,6 +42,10 @@ defineExpose({menuButton})
   border-bottom:1px solid var(--chat-rim);
   color:var(--chat-ink);box-sizing:border-box;z-index:3;
 }
+.chat-top.is-floating-controls {
+  background:transparent;border-bottom-color:transparent;pointer-events:none;
+}
+.chat-top.is-floating-controls :is(button,.top-actions) {pointer-events:auto}
 .chat-top button {
   display:inline-flex;align-items:center;justify-content:center;flex:none;
   height:34px;border:0;border-radius:8px;padding:0;margin:0;min-width:0;
@@ -89,7 +94,11 @@ defineExpose({menuButton})
 @media(max-height:500px) {
   .chat-top {min-height:46px;padding-block:1px}
 }
-@media(prefers-reduced-motion:reduce) {.chat-top button {transition:none}}
+@media(prefers-reduced-motion:reduce) {.chat-top.is-floating-controls {
+  background:transparent;border-bottom-color:transparent;pointer-events:none;
+}
+.chat-top.is-floating-controls :is(button,.top-actions) {pointer-events:auto}
+.chat-top button {transition:none}}
 @media(max-width:959px) {
   .chat-top {
     grid-template-columns:48px minmax(0,1fr) 48px;

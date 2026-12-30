@@ -99,7 +99,7 @@
 }
 
 .u-btn:not(:disabled):active {
-  transform: scale(0.97);
+  transform: translateY(1px);
 }
 
 /* 通用输入框 */

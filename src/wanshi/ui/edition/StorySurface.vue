@@ -3,7 +3,9 @@ import { computed, useTemplateRef } from 'vue'
 import ChatHeader from './ChatHeader.vue'
 
 defineOptions({ inheritAttrs:false })
-defineProps<{ title: string; menuOpen: boolean; earlier: number; showMenu:boolean; mobile:boolean; chat?:boolean; model?:string }>()
+const props = defineProps<{ title: string; menuOpen: boolean; earlier: number; showMenu:boolean; mobile:boolean; chat?:boolean; model?:string }>()
+const heading = computed(() => props.chat && /^对话存档(?:\s*[·.\d（）() ]+)?$/.test(props.title) ? '种种' : props.title)
+const scrollTitle = computed(() => props.mobile && Boolean(heading.value))
 const emit = defineEmits<{ model: []; list: []; earlier: [] }>()
 const header = useTemplateRef<InstanceType<typeof ChatHeader>>('header')
 const menuButton = computed(() => header.value?.menuButton ?? null)
@@ -13,11 +15,14 @@ defineExpose({ menuButton, feed, paper })
 </script>
 
 <template>
-  <div class="story-desk" :class="{ 'drawer-open':menuOpen, 'plain-chat':chat }">
+  <div class="story-desk" :class="{ 'drawer-open':menuOpen, 'plain-chat':chat, 'has-scroll-title':scrollTitle }">
     <ChatHeader ref="header" :title="title" :chat="chat" :model="model" :mobile="mobile" :show-menu="showMenu"
-      @list="emit('list')" @model="emit('model')"/>
+      :scroll-title="scrollTitle" @list="emit('list')" @model="emit('model')"/>
     <main ref="feed" class="feed" :aria-label="chat ? '对话消息' : '故事正文'" tabindex="0" v-bind="$attrs">
       <div ref="paper" class="feed-inner">
+        <header v-if="scrollTitle" class="story-scroll-title" :class="{ 'is-story': !chat }">
+          <h1 :title="heading">{{ heading }}</h1>
+        </header>
         <button v-if="earlier" type="button" class="earlier-leaf" @click="emit('earlier')">
           查看更早的消息
         </button>
@@ -38,6 +43,27 @@ defineExpose({ menuButton, feed, paper })
   grid-template-columns:minmax(0,1fr);isolation:isolate;overflow:clip;
 }
 .story-desk .chat-top {grid-area:heading}
+.book-stage .story-desk.has-scroll-title > .chat-top {
+  grid-row:1;grid-column:1;z-index:6;
+}
+.book-frame .story-desk.has-scroll-title > .feed {
+  grid-row:1 / 3;grid-column:1;
+}
+.story-scroll-title {
+  display:flex;align-items:center;justify-content:center;
+  min-height:34px;padding:2px 48px 10px;margin:0;
+  text-align:center;box-sizing:border-box;
+}
+.story-scroll-title h1 {
+  margin:0;color:var(--chat-ink);
+  font:560 15px/1.45 var(--sans);letter-spacing:.002em;text-wrap:balance;
+}
+.story-scroll-title.is-story h1 {
+  font:600 18px/1.45 var(--chat-serif);letter-spacing:.045em;
+}
+@media(max-height:500px) and (max-width:959px) {
+  .story-scroll-title.is-story h1 {font-size:16px}
+}
 .book-frame .story-desk > .feed {
   grid-area:story;display:block;position:relative;inset:auto;margin:0;padding:0;
   min-width:0;min-height:0;width:100%;height:auto;max-width:none;max-height:none;

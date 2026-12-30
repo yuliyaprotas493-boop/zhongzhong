@@ -4,11 +4,14 @@
  */
 
 :root {
-  /* 1. 色彩层级（自动随 素纸 / 夜读 / 雾面 主题令牌切换） */
-  --zz-chrome: var(--chrome, #F4F3F0);
-  --zz-canvas: var(--canvas, #FFFFFF);
-  --zz-ink: var(--ink, #171717);
-  --zz-accent: var(--chat-leaf, #B4532A);
+  /* 1. 色彩与 5 级表面层级（自动随 素纸 / 夜读 / 雾面 主题令牌切换） */
+  --zz-chrome: var(--chrome, #F2EFE9);
+  --zz-canvas: var(--canvas, #FFFEFB);
+  --zz-surface-low: var(--surface-low, #F5F2EC);
+  --zz-surface-container: var(--surface-container, #FAF8F4);
+  --zz-surface-high: var(--surface-high, #FFFFFF);
+  --zz-ink: var(--ink, #1C1A17);
+  --zz-accent: var(--chat-leaf, var(--accent, #9A4B27));
   --zz-ink-soft: color-mix(in srgb, var(--zz-ink) 64%, var(--zz-canvas));
   --zz-ink-faint: color-mix(in srgb, var(--zz-ink) 42%, var(--zz-canvas));
   --zz-wash: color-mix(in srgb, var(--zz-ink) 5%, var(--zz-canvas));
@@ -55,23 +58,30 @@
 
 :root[data-theme=night],
 :root[data-skin=night] {
-  --zz-ent-person: #E39474;
-  --zz-ent-artifact: #6EC4B0;
-  --zz-ent-art: #8FA9D6;
-  --zz-ent-place: #D1A86E;
-  --zz-ent-misc: #CD9CB9;
-  --zz-pop-bg: #262421;
-  --zz-pop-head-bg: #2E2B27;
-  --zz-pop-border: rgba(240, 236, 228, .17);
-  --zz-pop-shadow: 0 8px 24px rgba(0, 0, 0, .54), 0 22px 48px -10px rgba(0, 0, 0, .70), inset 0 1px 0 rgba(255, 255, 255, .08);
-  --zz-elev-card: 0 1px 2px rgba(0, 0, 0, .36), 0 6px 14px -6px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .07);
-  --zz-elev-card-hover: 0 2px 6px rgba(0, 0, 0, .44), 0 12px 24px -8px rgba(0, 0, 0, .62), inset 0 1px 0 rgba(255, 255, 255, .11);
-  --zz-elev-tray: 0 2px 4px rgba(0, 0, 0, .4), 0 12px 28px -10px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
-  --zz-elev-tray-focus: 0 0 0 3px color-mix(in srgb, var(--zz-accent) 22%, transparent), 0 10px 24px -8px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .12);
-  --zz-elev-keycap: inset 0 1px 0 rgba(255, 255, 255, .36), inset 0 -1px 0 rgba(0, 0, 0, .28), 0 1px 3px rgba(0, 0, 0, .48), 0 4px 10px -2px rgba(0, 0, 0, .42);
-  --zz-elev-keycap-pressed: inset 0 1.5px 3px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .14);
+  --zz-chrome: #0E0F12;
+  --zz-canvas: #15171B;
+  --zz-surface-low: #252830;
+  --zz-surface-container: #1E2026;
+  --zz-surface-high: #2A2E37;
+  --zz-ink: #F0F2F5;
+  --zz-accent: #E89B72;
+  --zz-ent-person: #EE9D78;
+  --zz-ent-artifact: #6FD0BA;
+  --zz-ent-art: #92B4E8;
+  --zz-ent-place: #DEC07B;
+  --zz-ent-misc: #D6A2C4;
+  --zz-pop-bg: #23262E;
+  --zz-pop-head-bg: #2A2E37;
+  --zz-pop-border: rgba(255, 255, 255, .12);
+  --zz-pop-shadow: 0 8px 24px rgba(0, 0, 0, .52), 0 20px 44px -10px rgba(0, 0, 0, .68), inset 0 1px 0 rgba(255, 255, 255, .07);
+  --zz-elev-card: 0 1px 2px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .055);
+  --zz-elev-card-hover: 0 2px 8px rgba(0, 0, 0, .38), 0 10px 22px -6px rgba(0, 0, 0, .54), inset 0 1px 0 rgba(255, 255, 255, .09);
+  --zz-elev-tray: 0 2px 8px rgba(0, 0, 0, .36), 0 12px 28px -8px rgba(0, 0, 0, .56), inset 0 1px 0 rgba(255, 255, 255, .06);
+  --zz-elev-tray-focus: 0 0 0 2px rgba(232, 155, 114, .22), 0 12px 28px -8px rgba(0, 0, 0, .60), inset 0 1px 0 rgba(255, 255, 255, .10);
+  --zz-elev-keycap: inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 -1px 0 rgba(0, 0, 0, .28), 0 1px 3px rgba(0, 0, 0, .44);
+  --zz-elev-keycap-pressed: inset 0 1.5px 3px rgba(0, 0, 0, .48), 0 0 0 1px rgba(255, 255, 255, .12);
   --zz-elev-recessed: inset 0 1px 3px rgba(0, 0, 0, .42);
-  --zz-elev-canvas: 0 0 0 1px rgba(255, 255, 255, .08), 0 4px 12px rgba(0, 0, 0, .4), 0 20px 44px -14px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .06);
+  --zz-elev-canvas: 0 0 0 1px rgba(255, 255, 255, .065), 0 6px 20px rgba(0, 0, 0, .42), inset 0 1px 0 rgba(255, 255, 255, .04);
 }
 
 /* 顶栏：平贴纸面，无 ChatGPT 式毛玻璃气泡 */
@@ -306,5 +316,203 @@
   .app .edition .u-btn,
   .app .edition .story-jump-dock .ed-jump {
     transition: none;
+  }
+}
+
+/* 6. 美术馆级艺术材料 × OriginOS 7 三档液态玻璃（自动 / 真实 / 自然 / 柔和 + 点触光感） */
+:root[data-material=real],
+:root[data-material=natural] {
+  --zz-glass-bg: rgba(254, 252, 248, .80);
+  --zz-glass-bg-strong: rgba(254, 252, 248, .90);
+  --zz-glass-blur: blur(20px) saturate(1.45);
+  --zz-glass-border: rgba(255, 255, 255, .92);
+  --zz-glass-bevel:
+    inset 0 1px 0.5px rgba(255, 255, 255, .98),
+    inset 0 -0.5px 0 rgba(255, 255, 255, .70),
+    0 0 0 0.5px rgba(28, 27, 25, .075);
+  --zz-glass-shadow:
+    var(--zz-glass-bevel),
+    0 4px 16px -2px rgba(28, 27, 25, .08),
+    0 1px 3px rgba(28, 27, 25, .04);
+  --zz-glass-shadow-focus:
+    inset 0 1px 0.5px rgba(255, 255, 255, 1),
+    0 0 0 1px rgba(180, 83, 42, .28),
+    0 0 0 4px rgba(180, 83, 42, .07),
+    0 8px 22px -4px rgba(28, 27, 25, .12);
+  --zz-tl-color: rgba(255, 248, 232, .68);
+}
+
+:root[data-material=real][data-theme=night],
+:root[data-material=real][data-skin=night],
+:root[data-material=natural][data-theme=night],
+:root[data-material=natural][data-skin=night] {
+  --zz-glass-bg: rgba(26, 28, 34, .60);
+  --zz-glass-bg-strong: rgba(30, 32, 38, .82);
+  --zz-glass-blur: blur(20px) saturate(1.55);
+  --zz-glass-border: rgba(255, 255, 255, .16);
+  --zz-glass-bevel:
+    inset 0 1px 0.5px rgba(255, 255, 255, .28),
+    inset 0 -0.5px 0.5px rgba(255, 255, 255, .10),
+    0 0 0 0.5px rgba(255, 255, 255, .15);
+  --zz-glass-shadow:
+    var(--zz-glass-bevel),
+    0 6px 22px -4px rgba(0, 0, 0, .54);
+  --zz-glass-shadow-focus:
+    inset 0 1px 0.5px rgba(255, 255, 255, .36),
+    0 0 0 1px rgba(226, 155, 116, .38),
+    0 0 0 4px rgba(226, 155, 116, .10),
+    0 10px 28px -4px rgba(0, 0, 0, .62);
+  --zz-tl-color: rgba(222, 234, 252, .30);
+}
+
+/* 统一规整几何：圆形按钮 38px，胶囊/药丸 999px，展开托盘/菜单 20px */
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition :is(.chat-top > .top-icon, .story-jump-dock .ed-jump) {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+}
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition :is(.chat-top > button.top-title, .chat-back button, .chat-compose.is-compact) {
+  border-radius: 999px;
+}
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition :is(.chat-compose:not(.is-compact), .chat-menu) {
+  border-radius: 20px;
+}
+
+/* 真实档：正文滚动流穿过悬浮玻璃胶囊，顶部与底部渐进羽化柔和退隐 */
+:root[data-material=real] .app .book-frame.edition .story-desk {
+  position: relative;
+}
+:root[data-material=real] .app .book-frame.edition .story-desk > .feed {
+  grid-row: 1 / -1;
+  grid-column: 1;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 28px, #000 calc(100% - 64px), rgba(0, 0, 0, .22) calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 28px, #000 calc(100% - 64px), rgba(0, 0, 0, .22) calc(100% - 18px), transparent 100%);
+}
+:root[data-material=real] .app .book-frame.edition .story-desk > .feed > .feed-inner {
+  padding-top: 72px;
+  padding-bottom: 136px;
+}
+.app .book-frame.edition .story-desk.has-scroll-title > .feed {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 16px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 16px, #000 calc(100% - 28px), transparent 100%);
+}
+.app .book-frame.edition .story-desk.has-scroll-title > .feed > .feed-inner {
+  padding-top: 16px;
+}
+:root[data-material=real] .app .book-frame.edition .story-desk.has-scroll-title > .feed {
+  grid-row: 1 / -1;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 16px, #000 calc(100% - 64px), rgba(0, 0, 0, .22) calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 16px, #000 calc(100% - 64px), rgba(0, 0, 0, .22) calc(100% - 18px), transparent 100%);
+}
+:root[data-material=real] .app .book-frame.edition .story-desk.has-scroll-title > .feed > .feed-inner {
+  padding-top: 16px;
+  padding-bottom: 136px;
+}
+:root[data-material=real] .app .book-frame.edition .story-desk .chat-top {
+  grid-row: 1;
+  grid-column: 1;
+  z-index: 6;
+  background: transparent;
+  border-bottom-color: transparent;
+  pointer-events: none;
+}
+:root[data-material=real] .app .book-frame.edition .story-desk .chat-top :is(button, .top-actions, .top-title) {
+  pointer-events: auto;
+}
+:root[data-material=real] .app .book-frame.edition .story-desk .action-strip {
+  grid-row: 3;
+  grid-column: 1;
+  z-index: 6;
+  background: transparent;
+  pointer-events: none;
+}
+:root[data-material=real] .app .book-frame.edition .story-desk .action-strip :is(.chat-compose, .story-jump-dock .ed-jump, .pending-ledger) {
+  pointer-events: auto;
+}
+
+/* 真实档：磨砂弧形玻璃，移除 26px 偏移浊影，仅保留贴合边缘的柔和环境光与高光 */
+:root[data-material=real] .app .book-frame.edition [data-liquid-glass] {
+  --lg-shadow-o: 0;
+  --lg-caustic-o: 0;
+  --lg-underlay: 0.14;
+  --lg-spec: 0.36;
+  --lg-tint: rgba(254, 252, 248, 0.76);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: var(--zz-glass-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-material=real][data-theme=night] .app .book-frame.edition [data-liquid-glass],
+:root[data-material=real][data-skin=night] .app .book-frame.edition [data-liquid-glass] {
+  --lg-underlay: 0.04;
+  --lg-spec: 0.30;
+  --lg-tint: rgba(26, 28, 34, 0.58);
+}
+:root[data-material=real] .app .book-frame.edition .chat-compose[data-liquid-glass]:focus-within {
+  box-shadow: var(--zz-glass-shadow-focus);
+}
+
+/* 自然档：平衡柔雾水晶玻璃（无 SVG 位移，性能轻盈、文字最清晰） */
+:root[data-material=natural] .app .book-frame.edition :is(.chat-compose, .story-jump-dock .ed-jump, .chat-top > .top-icon, .chat-top > button.top-title, .chat-back button) {
+  background: var(--zz-glass-bg);
+  -webkit-backdrop-filter: var(--zz-glass-blur);
+  backdrop-filter: var(--zz-glass-blur);
+  border-color: var(--zz-glass-border);
+  box-shadow: var(--zz-glass-shadow);
+}
+:root[data-material=natural] .app .book-frame.edition .chat-compose:focus-within {
+  box-shadow: var(--zz-glass-shadow-focus);
+}
+
+/* 弹层、菜单、抽屉与轻提示（真实 & 自然档共用光学玻璃） */
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition .chat-compose .chat-menu,
+:root:is([data-material=real], [data-material=natural]) .app .toast,
+:root:is([data-material=real], [data-material=natural]) .app .ed-settings .settings-viewport,
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition .chat-drawer {
+  background: var(--zz-glass-bg-strong);
+  -webkit-backdrop-filter: var(--zz-glass-blur);
+  backdrop-filter: var(--zz-glass-blur);
+  border-color: var(--zz-glass-border);
+  box-shadow: var(--zz-glass-shadow);
+}
+:root:is([data-material=real], [data-material=natural]) .app .toast {
+  color: var(--zz-ink);
+}
+
+/* 点触光感（OriginOS 7 Touch Light）：轻点或滑过玻璃时落点泛起柔和微芒 */
+:root[data-touch-light=on] .app :is(.chat-compose, .ed-jump, .chat-top > button, .chat-back button, .chat-menu, .tip-face) {
+  position: relative;
+}
+:root[data-touch-light=on] .app :is(.chat-compose, .ed-jump, .chat-top > button, .chat-back button, .chat-menu, .tip-face)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  background: radial-gradient(
+    110px circle at var(--tl-x, 50%) var(--tl-y, 50%),
+    var(--zz-tl-color, rgba(255, 245, 224, .6)),
+    transparent 68%
+  );
+  transition: opacity 320ms var(--zz-ease);
+}
+:root[data-touch-light=on] .app :is(.chat-compose, .ed-jump, .chat-top > button, .chat-back button, .chat-menu, .tip-face)[data-tl-active="1"]::after {
+  opacity: 1;
+  transition: opacity 110ms ease-out;
+}
+
+/* 柔和档 & 降低透明度：高光压平、零模糊、零 GPU 负担 */
+:root[data-material=soft] .app :is(.chat-compose, .chat-menu, .ed-jump, .toast, .settings-viewport, .chat-drawer) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .app :is(.chat-compose, .chat-menu, .ed-jump, .toast, .settings-viewport, .chat-drawer) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

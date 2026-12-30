@@ -167,7 +167,7 @@
   .choice:not(:disabled):hover .choice-arrow { transform: translateX(4px); color: var(--accent); }
   .choice:not(:disabled):hover .choice-mark { background: rgba(var(--accent-rgb), .9); border-color: var(--accent); color: var(--surface); }
 }
-.choice:not(:disabled):active { transform: translateY(0) scale(.97); }
+.choice:not(:disabled):active { background: rgba(var(--accent-rgb), .08); }
 .choice.on { border-color: rgba(var(--accent-rgb), .7); background: rgba(var(--accent-rgb), .06); }
 .choice.on .choice-mark { background: var(--accent); border-color: var(--accent); color: var(--surface); }
 .choice.on .choice-arrow { color: var(--accent); }
@@ -247,7 +247,7 @@
 .form-block :is(.chip-opt, .form-opt).on:focus-visible {
   outline-color: rgba(var(--accent-rgb), .75);
 }
-.form-block :is(.chip-opt, .form-opt):active:not(:disabled) { transform: translateY(0) scale(.97); }
+.form-block :is(.chip-opt, .form-opt):active:not(:disabled) { transform: translateY(1px); }
 /* 表单块容器一律不落卡片，作卷面填空。
    液态玻璃的 --glass-panel-fill 与三套卷标主题的 --folio-card 都铺在 .form-block
    这一层，逐类用 :has() 豁免必漏项（天赋块当初就漏过），故一次压平。
@@ -334,7 +334,7 @@
 @media (hover: hover) and (pointer: fine) {
   .composer .send-btn:hover:not(:disabled) { transform: translateY(-1px); background: var(--accent-deep); }
 }
-.composer .send-btn:active:not(:disabled) { transform: translateY(0) scale(.97); }
+.composer .send-btn:active:not(:disabled) { transform: translateY(1px); }
 .tab-label { transition: color .18s, opacity .18s; }
 .send-btn {
   width: 42px;
@@ -556,7 +556,7 @@
   background: rgba(var(--surface-rgb), .9);
   transform: translateY(-1px);
 }
-.xx-btn:active { transform: translateY(0) scale(.97); }
+.xx-btn:active { transform: translateY(1px); }
 
 /* ---------- 栅格 ---------- */
 .xx-body { display: flex; flex-direction: column; gap: var(--sp-3); }

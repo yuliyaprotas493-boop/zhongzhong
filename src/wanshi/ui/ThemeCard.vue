@@ -66,7 +66,7 @@ defineEmits<{ pick: [value: Theme] }>();
   box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .3);
   background: rgba(var(--surface-rgb), .78);
 }
-.theme-card:active { transform: scale(.97); }
+.theme-card:active { transform: translateY(1px); }
 .theme-card:focus-within { outline: 2px solid rgba(var(--accent-rgb), .5); outline-offset: 2px; }
 .theme-radio { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .theme-preview {

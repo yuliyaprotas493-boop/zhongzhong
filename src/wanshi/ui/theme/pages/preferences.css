@@ -18,11 +18,7 @@
   color:var(--chat-ink);font-family:var(--sans);accent-color:var(--chat-leaf);-webkit-tap-highlight-color:transparent;
 }
 .app .ed-settings.settings-view::before,.app .ed-settings.settings-view::after {display:none}
-:root[data-theme=night] .app .ed-settings.settings-view {background:#0007}
-:root[data-skin=mist] .app .ed-settings.settings-view {
-  --pref-surface:var(--chat-panel);
-  --pref-card:var(--chat-lift);
-}
+:root[data-theme=night] .app .ed-settings.settings-view {background:rgba(6, 7, 10, .64)}
 .app .ed-settings .settings-viewport {
   flex:none;position:relative;inset:auto;margin:0;padding:0;min-width:0;width:min(100%,540px);
   height:min(var(--sheet-height,100%),calc(100% - 14px - var(--safe-top,0px)));
@@ -99,7 +95,7 @@
 .ed-settings :is(.ed-setting,.pref-choice,.ed-skin,.sd-row,.pref-primary,.pref-steps button,.ed-api-main,.pref-fold summary) {
   transition:color .17s,background-color .17s,opacity .17s,transform .21s var(--pref-ease)
 }
-.ed-settings .settings-body :is(.ed-setting,.pref-primary,.ed-skin,.pref-choice,.ed-api-main,button.sd-row):not(:disabled):active {
+.ed-settings .settings-body :is(.ed-setting,.pref-primary,.pref-choice,.ed-api-main,button.sd-row):not(:disabled):active {
   background-color:var(--chat-pressed);transition-duration:60ms
 }
 .ed-settings .settings-body .pref-primary {

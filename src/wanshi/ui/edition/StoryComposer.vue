@@ -173,7 +173,7 @@ defineExpose({ editor,closeTools })
   transition:border-color 150ms var(--zz-ease),box-shadow 180ms var(--zz-ease)
 }
 :root[data-theme=night] .book-frame .chat-compose {
-  box-shadow:0 0 0 5px rgba(255,255,255,.04),0 0 0 6px rgba(255,255,255,.07),var(--zz-elev-tray);
+  box-shadow: var(--zz-elev-tray);
 }
 .book-frame .chat-compose.chat-welcome {padding:10px 12px;gap:8px 6px;border-radius:16px}
 .book-frame .chat-compose:focus-within {
@@ -181,8 +181,8 @@ defineExpose({ editor,closeTools })
   box-shadow:0 0 0 5px rgba(0,0,0,.048),0 0 0 6px rgba(0,0,0,.075),var(--zz-elev-tray-focus);
 }
 :root[data-theme=night] .book-frame .chat-compose:focus-within {
-  border-color:rgba(255,255,255,.22);
-  box-shadow:0 0 0 5px rgba(255,255,255,.06),0 0 0 6px rgba(255,255,255,.10),var(--zz-elev-tray-focus);
+  border-color:rgba(255,255,255,.16);
+  box-shadow:0 0 0 3px rgba(232,155,114,.18),var(--zz-elev-tray-focus);
 }
 .chat-compose button {
   box-sizing:border-box;background:none;border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;
@@ -388,16 +388,17 @@ defineExpose({ editor,closeTools })
   transition:max-width 240ms cubic-bezier(.22,1,.36,1), border-radius 220ms var(--zz-ease), padding 200ms var(--zz-ease), border-color 150ms var(--zz-ease), box-shadow 220ms var(--zz-ease), opacity 180ms var(--zz-ease);
 }
 .book-frame .chat-compose.chat-line.is-compact {
-  max-width:min(100%, 340px); padding:4px 6px 4px 16px;
-  flex-wrap:nowrap; gap:6px; border-radius:999px; opacity:.94;
+  max-width:min(100%, 340px); padding:5px 6px 5px 18px;
+  flex-wrap:nowrap; gap:6px; border-radius:999px;
   box-shadow:0 1px 4px rgba(0,0,0,.06), 0 4px 14px -4px rgba(0,0,0,.07);
 }
 :root[data-theme=night] .book-frame .chat-compose.chat-line.is-compact {
-  box-shadow:0 2px 10px rgba(0,0,0,.42);
+  border-color:rgba(255,255,255,.10);
+  box-shadow:0 2px 12px rgba(0,0,0,.46);
 }
 @media(hover:hover) {
   .book-frame .chat-compose.chat-line.is-compact:hover {
-    opacity:1; border-color:var(--zz-line-strong); box-shadow:var(--zz-elev-card-hover); cursor:text;
+    border-color:var(--zz-line-strong); box-shadow:var(--zz-elev-card-hover); cursor:text;
   }
 }
 .book-frame .chat-compose.chat-line.is-compact .chat-more { display:none }
@@ -417,7 +418,7 @@ defineExpose({ editor,closeTools })
 }
 @media(max-width:700px) {
   .book-frame .chat-compose.chat-line.is-compact {
-    max-width:min(100%, 272px); padding:4px 5px 4px 14px;
+    max-width:min(100%, 272px); padding:5px 6px 5px 16px;
   }
 }
 @media(prefers-reduced-motion:reduce) {

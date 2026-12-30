@@ -106,7 +106,7 @@ const emit = defineEmits<{
 }
 .save-name {display:grid;gap:3px;flex:1;min-width:0}
 .save-name small,.save-name strong,.nav-model span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.save-name strong {font:570 15px/1.45 var(--sans)}
+.save-name strong {font:570 15px/1.45 var(--sans);color:var(--chat-ink)}
 .save-name small,.save-change {color:var(--chat-quiet);font:12px/1.45 var(--sans)}
 .save-change {display:flex;gap:2px;align-items:center}
 .save-change svg,.nav-model svg {width:14px;height:14px;transition:transform 200ms cubic-bezier(.4,0,.2,1)}

@@ -20,13 +20,7 @@
   :root[data-theme=night] .app .settings-view.ed-settings {
     --leaf-paper: var(--chat-panel); --leaf-group: var(--chat-lift); --leaf-dye: var(--chat-leaf)
   }
-  :root[data-skin=mist] .app .settings-view.ed-settings {
-    --leaf-paper: var(--chat-panel);
-    --leaf-group: var(--chat-lift);
-    --leaf-dye: var(--chat-leaf)
-  }
-  :root .app .settings-view.ed-settings,
-  :root[data-skin=mist] .app .settings-view.ed-settings {
+  :root .app .settings-view.ed-settings {
     --pref-surface:var(--leaf-paper); --pref-card:var(--leaf-group);
     --pref-river:var(--leaf-dye); --pref-rule:var(--leaf-rule);
     --chat-leaf:var(--leaf-dye)

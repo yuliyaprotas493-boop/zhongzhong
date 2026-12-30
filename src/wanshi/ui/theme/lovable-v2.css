@@ -12,6 +12,9 @@
   --bg: #F7F5F0;
   --paper: #FFFEFB;
   --surface: #FFFEFB;
+  --surface-low: #F5F2EC;
+  --surface-container: #FAF8F4;
+  --surface-high: #FFFFFF;
   --surface-2: #F0EDE6;
   --fill-hover: rgba(28, 26, 23, 0.04);
   --fill-active: rgba(28, 26, 23, 0.07);
@@ -59,32 +62,38 @@
 }
 
 :root[data-theme="night"],
+:root[data-skin="night"],
 :root[data-appearance="dark"],
 body.dark {
-  --chrome: #121110;
-  --canvas: #1E1D1A;
-  --bg: #161513;
-  --paper: #1E1D1A;
-  --surface: #1E1D1A;
-  --surface-2: #282622;
-  --fill-hover: rgba(255, 250, 240, 0.04);
-  --fill-active: rgba(255, 250, 240, 0.07);
-  --hover: rgba(255, 250, 240, 0.04);
-  --pressed: rgba(255, 250, 240, 0.07);
-  --line: rgba(255, 250, 240, 0.08);
-  --line-strong: rgba(255, 250, 240, 0.14);
-  --ink: #EDE9E2;
-  --ink-2: #CFC9BF;
-  --muted: #9B958C;
-  --faint: #6E6961;
-  --accent: #E0956A;
-  --accent-soft: rgba(224, 149, 106, 0.14);
-  --danger: #F0796B;
-  --focus: rgba(255, 250, 240, 0.22);
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+  --chrome: #0E0F12;
+  --canvas: #15171B;
+  --bg: #111317;
+  --paper: #15171B;
+  --surface: #1E2026;
+  --surface-low: #252830;
+  --surface-container: #1E2026;
+  --surface-high: #2A2E37;
+  --surface-2: #252830;
+  --fill-hover: rgba(255, 255, 255, 0.06);
+  --fill-active: rgba(255, 255, 255, 0.10);
+  --hover: rgba(255, 255, 255, 0.06);
+  --pressed: rgba(255, 255, 255, 0.10);
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --ink: #F0F2F5;
+  --ink-2: #D7DCE3;
+  --muted: #949AA7;
+  --faint: #636976;
+  --accent: #E89B72;
+  --accent-soft: rgba(232, 155, 114, 0.15);
+  --danger: #F28B82;
+  --success: #81C995;
+  --focus: rgba(232, 155, 114, 0.28);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.30);
   --shadow-sm: 0 0 0 1px var(--line);
-  --shadow-md: 0 0 0 1px var(--line-strong), 0 8px 24px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 0 0 1px var(--line-strong), 0 24px 64px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 0 0 1px var(--line-strong), 0 10px 28px rgba(0, 0, 0, 0.44);
+  --shadow-lg: 0 0 0 1px var(--line-strong), 0 22px 58px rgba(0, 0, 0, 0.56);
 }
 
 html, body {
@@ -178,7 +187,7 @@ html, body {
   box-shadow: 0 0 0 1px var(--line-strong), 0 2px 6px rgba(28, 26, 23, 0.05), 0 12px 32px rgba(28, 26, 23, 0.08);
 }
 .send-btn:active {
-  transform: scale(0.94);
+  transform: translateY(1px);
   transition: transform var(--d-1) var(--ease);
 }
 
@@ -189,7 +198,7 @@ html, body {
   transition: background-color var(--d-1) var(--ease), box-shadow var(--d-1) var(--ease), transform var(--d-1) var(--ease), opacity var(--d-1);
 }
 .u-btn:active:not(:disabled), .home-btn:active:not(:disabled), .action-btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translateY(1px);
 }
 .u-btn-primary, .home-btn.primary {
   background: var(--ink);

@@ -118,15 +118,15 @@ const menuActions = {
    The settings sheet is a sibling of the workspace, including on the start page. */
 .book-frame.edition[data-page], .app .ed-settings {
   --chat-leaf:#B4532A;
-  --chat-ink:#171717;
+  --chat-ink:#1C1B19;
   --chat-quiet:#66666B;
   --chat-faint:#98989E;
-  --chat-panel:#F4F3F0;
-  --chat-paper:#FFFFFF;
+  --chat-panel:#F2EFE9;
+  --chat-paper:#FBF9F4;
   --chat-lift:#FFFFFF;
-  --chat-sky:#EAE8E3;
+  --chat-sky:#EAE6DE;
   --chat-sun:#F6EFE6;
-  --chat-you:#F4F3F1;
+  --chat-you:#F1EFEA;
   --chat-send:#18181B;
   --chat-on-send:#FFFFFF;
   --chat-frame:rgba(0,0,0,.085);
@@ -153,27 +153,52 @@ const menuActions = {
   isolation:isolate;position:relative;box-sizing:border-box;min-width:0;min-height:0;width:100%;height:100%;
   overflow:clip;background:var(--chat-panel);color:var(--chat-ink);font-family:var(--sans);-webkit-tap-highlight-color:transparent;
 }
-:root[data-theme=night] :is(.book-frame.edition[data-page], .app .ed-settings) {
-  --chat-leaf:#D48262;--chat-ink:#F0ECE4;--chat-quiet:#ABA499;--chat-faint:#847D73;
-  --chat-panel:#141312;--chat-paper:#1D1C1A;--chat-lift:#272522;--chat-sky:#2B2824;
-  --chat-sun:#342E25;--chat-you:#2C2925;--chat-send:#F0ECE4;--chat-on-send:#141312;
-  --chat-frame:rgba(240,236,228,.14);--chat-rim:rgba(240,236,228,.10);
-  --chat-hover:rgba(240,236,228,.07);--chat-pressed:rgba(240,236,228,.12);
-  --chat-shade:rgba(0,0,0,.5);
-}
-:root[data-skin=mist] :is(.book-frame.edition[data-page], .app .ed-settings) {
-  --chat-panel:color-mix(in srgb,var(--canvas) 92%,var(--ink));
-  --chat-paper:color-mix(in srgb,var(--surface) 92%,var(--canvas));
-  --chat-sky:color-mix(in srgb,var(--surface) 84%,var(--canvas));
-  --chat-you:color-mix(in srgb,var(--surface) 90%,var(--ink));
-  --chat-leaf:#B4532A;
+:root[data-theme=night] :is(.book-frame.edition[data-page], .app .ed-settings),
+:root[data-skin=night] :is(.book-frame.edition[data-page], .app .ed-settings) {
+  --chat-leaf:#E29B74;
+  --chat-ink:#EFECE6;
+  --chat-quiet:#96989E;
+  --chat-faint:#64676E;
+  --chat-panel:#0D0E10;
+  --chat-paper:#141517;
+  --chat-lift:#1C1E22;
+  --chat-sky:#282B32;
+  --chat-sun:#2B241E;
+  --chat-you:#22242A;
+  --chat-send:#EFECE6;
+  --chat-on-send:#0D0E10;
+  --chat-frame:rgba(255,255,255,.085);
+  --chat-rim:rgba(255,255,255,.055);
+  --chat-hover:rgba(255,255,255,.06);
+  --chat-pressed:rgba(255,255,255,.10);
+  --chat-glass:rgba(28,30,34,.96);
+  --chat-select:color-mix(in srgb,var(--chat-leaf) 15%,transparent);
+  --chat-focus:color-mix(in srgb,var(--chat-leaf) 45%,transparent);
+  --chat-shade:rgba(5,6,8,.66);
+  --chat-shade-soft:rgba(0,0,0,.22);
+  --chat-subtle:0 1px 2px rgba(0,0,0,.28);
+  --chat-shadow:0 2px 8px rgba(0,0,0,.34),0 10px 28px -8px rgba(0,0,0,.52);
+  --chat-float:0 0 0 1px rgba(255,255,255,.10),0 16px 40px -8px rgba(0,0,0,.68);
 }
 .book-frame.edition[data-page]:is(.rail-compact,.book-immersive) {grid-template-columns:minmax(0,1fr)}
 .book-frame .chat-main {
+  position:relative;isolation:isolate;
   min-height:0;min-width:0;display:flex;flex-direction:column;overflow:clip;
   padding-top:var(--safe-top,env(safe-area-inset-top,0px));
   background:var(--chat-paper);
 }
+/* 极微艺术肌理：浅色手工楮纸纤维 / 深色端砚玄石矿纹（纯内联 SVG，零外网请求） */
+.book-frame .chat-main::before {
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  opacity:.026;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size:180px 180px;
+}
+:root[data-theme=night] .book-frame .chat-main::before,
+:root[data-skin=night] .book-frame .chat-main::before {
+  opacity:.038;
+}
+.book-frame .chat-main > * { position:relative; z-index:1; }
 .book-frame .chat-sidebar {min-height:0;min-width:0;overflow:clip}
 .book-frame .chat-drawer {
   position:fixed;inset:0 auto 0 0;margin:0;padding:0;border:0;border-radius:0 26px 26px 0;
@@ -218,7 +243,6 @@ const menuActions = {
 .book-frame .book-stage > .ed-world {display:flex;flex-direction:column;overflow:clip;background:var(--chat-paper)}
 .book-frame .book-stage > .ed-library {display:block;overflow:auto;overscroll-behavior:contain}
 .book-frame:not([data-page=story],[data-page=welcome]) .chat-main {padding-bottom:var(--chat-safe)}
-:root[data-skin=mist] #app .book-frame :is(.book-stage,.story-desk,.ed-world,.ed-library) {background:transparent}
 .book-frame :is(.save-nav,.chat-top,.chat-compose,.chat-controls,.chat-index,.chat-back) :is(button,input):focus-visible {
   outline:2px solid var(--chat-leaf);outline-offset:1px
 }

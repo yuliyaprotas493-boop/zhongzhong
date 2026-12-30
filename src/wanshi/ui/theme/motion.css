@@ -3,7 +3,7 @@
   /* 按压反馈 */
   .press { transition: transform var(--dur-release) var(--spring-press); }
   .press:active {
-    transform: scale(0.97);
+    transform: translateY(1px);
     transition: transform var(--dur-press) var(--ease-out);
   }
 
@@ -56,7 +56,7 @@
 
 /* 全局挂载：基础反馈与导航动效落到现有类上 */
 @layer components{
-  /* 按压缩放只走 motion.ts 跟手系统；CSS 再 scale(.97) 会与图标缩放相乘成双重收缩。 */
+  /* 按压反馈由各组件按角色走单层 CSS（微沉 1px 或轻 tint 底色），禁止全局 scale 叠加。 */
   button{transition:background-color 160ms var(--ease-out),color 160ms var(--ease-out)}
   .shell-pane-loading{display:grid;place-items:center;min-height:40dvh;padding:24px;color:var(--muted);font-size:var(--t-body);text-align:center}
   .shell-overlay-loading{position:fixed;inset:0;z-index:900;display:grid;place-items:center;background:color-mix(in srgb,var(--paper) 82%,transparent);color:var(--muted);font-size:var(--t-body)}

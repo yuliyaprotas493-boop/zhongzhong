@@ -751,6 +751,14 @@ defineExpose({ show, hide, toggle })
   clip-path: inset(0 0 0 0 round var(--_radius));
   transition: clip-path 220ms var(--ease-out, cubic-bezier(0, 0, .2, 1));
 }
+:global(:root:is([data-material=real], [data-material=natural])) .tip-face {
+  background: var(--zz-glass-bg-strong, var(--_bg));
+  -webkit-backdrop-filter: var(--zz-glass-blur);
+  backdrop-filter: var(--zz-glass-blur);
+  border-color: var(--zz-glass-border, var(--_border));
+  box-shadow: var(--zz-glass-shadow, var(--_shadow));
+}
+
 .tip-face.is-flippable { cursor: pointer; }
 
 /* ---------- 资料态：复刻原本干净克制的书笺排版 ---------- */
