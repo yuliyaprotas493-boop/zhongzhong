@@ -52,6 +52,8 @@ export function validateCreationAnswers(
   genre: Pick<Genre, 'id'>,
   drawnIdentity?: DrawnIdentity | null,
 ): CreationValidationResult {
+  // New cultivation lives leave the unchosen origin to the narrator. Legacy drawn origins remain valid.
+  if (genre.id === 'xianxia') return drawnIdentity && !answers.出身 ? { answers, identity: drawnIdentity } : { answers };
   // 没抽到就现抽一个（兜底；正常流程里引擎在创角轮发请求前已经抽好）。
   // 入宫身份池已删，兜底现抽仍按性别过滤异性身份，
   // 滤空了再用全池，不编新身份。

@@ -5,7 +5,9 @@ import { BARE_RETRY_CONTRACT, CORE_CONTRACT_FINAL_VIEW, FALLBACK_PROMPT, fallbac
 import { STORY_BOOK } from '../text/storyBook';
 import { STORY_SECTIONS } from '../text/storySections';
 import { STORY_PLOT } from '../text/plotBook';
-import { WORLD_LOGIC_BOOK } from '../text/worldLogicBook';
+import { firstScene as mortalFirst, lifeProtocol as mortalLife, relation as mortalRelation, reminder as mortalReminder } from '../text/worlds/mortal';
+import { WORLD_LOGIC_BOOK } from '../text/worlds/mortalLogic';
+import { mortalContract } from '../text/worlds/mortalContract';
 import { COMPONENTS_BOOK, COMPONENTS_BOOK as COMPONENTS } from '../text/componentsBook';
 import { DIRECTOR_MANUAL } from '../text/directorManual';
 import { getGenre, isXianxia } from '../text/genres';
@@ -329,9 +331,10 @@ function buildContractParts(ablation: AblationConfig, full: boolean, xianxia: bo
   workflow: Workflow, genre: ReturnType<typeof getGenre>): {
   contract: string; genreRules: string; contractFinal: string; openingModule: string;
 } {
-  const baseContract = full
+  const commonContract = full
     ? fallbackPromptFor(xianxia, ablation)
     : coreRulesFor(ablation, CORE_CONTRACT);
+  const baseContract = xianxia ? mortalContract(commonContract) : commonContract;
   // v2 结算时交易只走 [报]，不拼 [账] 交易规则，免得双协议把模型教回去。
   const contractWithTxRaw = ablation.settlement === true ? baseContract : withTransactionRules(baseContract, txHit);
   // 结算句在交易规则里拼入，factAnchor 关时也要剥掉，不能只剥主合同那份。
@@ -542,6 +545,12 @@ const CHAT_COMPOSITION = `有交互时，按用户指定的用途和风格现场
 为每件最重要的动作写出独有的微动效，表现对象如何从旧状态变为新状态。按下即应，连续变化紧跟手指，离手自然停稳，可随时反向；不要靠整块淡入或循环装饰。保留节点。局部自行接管时可加 data-zz-motion="off"，尊重 prefers-reduced-motion。原生语义控件有基础触控反馈。让人看得出哪里可动，复杂手势也能简单点按操作，保留纵向翻阅。按约 260px 可用宽度检查长字与极值，热区约 44px，选中态前景背景同步变化。
 只在涉及相应功能时检查：输入要有关联标签、处理空值、单位与边界，按日历加月无同日取月末或说明规则；限时玩法由首次操作开始，留足反应时间，可重玩；暂停、继续和重置与真实状态一致。界面样式和预览操作不作记录。`;
 
+const WIDGET_TAIL = `根据眼前这件事，自行选择文字或交互。对话、反应和行动结果用自然的文字就好。只有玩家亲手翻看、比对或操作更有意思时，才把物件交到他手上，不替他作决定。同一回复里有多个工具时，让每件事最重要的信息和最顺手的操作决定构图。像做一组时尚杂志的内页，用字级、留白、对齐和疏密变化拉开主次，缩小看也能分辨各自的轮廓。不要只换配色或重复装饰性标题。${INLINE_LAYOUT}每个物件的起止标记各自独占一行：
+<<<widget title="物件名">>>
+自包含 HTML，按现场创作，每一项都值得亲手看，不用占位词；再看同一件不改已知事实
+<<<end>>>
+正文和物件不说两遍同一件事。除非决定情节或玩家明确追查，不抄日期、单位、制表编号、空栏；不要为了像真的而造一张表。只把会影响以后判断的人、关系变化和发现写入记忆或图鉴。只读资料首选原生 <details><summary>具体条目</summary><p>展开才看到的原文、时间或差异</p></details>，每条都有新信息，禁止“请继续查看”式空答案。不需 CSS 或脚本。需要进一步行动才加 <button data-zz-send="含具体发现及选择的第一人称行动">行动</button>。翻页和查看只在本地完成，确认行动才送出。复杂交互可用 SVG/JS、window.zzState（character,stats,items,people）和点击事件中的 window.zzSend(行动)。适配手机，纸墨色，原生控件已有样式，不连外网。`;
+
 const FREE_WIDGET_PROTOCOL = `# 眼前的事
 这是虚构故事，不是对已有资料做问答。世界在主角视野外也在真实运转，前文没写到的地方由你大胆创作：让当地人有自己的生活、欲望和打算，给第一次走进的房间、第一次翻开的物件填上具体、彼此关联的细节。玩家去看或去问，通常应得到有分量的新信息、新线索或关系变化；不要因没有预设资料就说“没有记录”、反问玩家补背景，或为每件小事索要许可。别改掉亲眼见过的内容，也别把猜测写成已查明的结论。
 【活世界，不演流水账】果断跳过日常两点一线、吃饭通勤、繁琐报账等无戏过程，把镜头直接剪在交锋、试探、反转、心动、奇遇露角或局势翻面的高能时刻。【身心愉悦优先】小说的意义是让人沉浸、过瘾、有共鸣；给足智谋回报、情感拉扯、惊喜收获与掌控感，阻力与代价用来托起破局的爽感和真实分量，绝不为了虐而虐。
@@ -550,14 +559,11 @@ const FREE_WIDGET_PROTOCOL = `# 眼前的事
 每个人都只活在自己经历的那一段里。让他带着手头没做完的事、想保住的东西和对别人的判断接话。知道不一定肯说，有所求也不一定等主角来帮。让他先做对他有用的事，不为制造冲突一律拒绝。态度转变要有触发它的细节。
 先把主角独知的部分从对方视野里拿掉：这句话还说得出来吗？这一步他还会走吗？不会，就让他接着处理原本的麻烦，不要围着秘密打哑谜。私信发出不等于读过，听到通话一端不等于听见另一端。转述只传实际说的部分。即使对方了解内情，也不知道谁刚打听过它。涉及私谈的独立来源须有前文根据，不许临时添耳目或倒叙补证。若新的消息确会传来，先写能被看见的传递，再让收到的人改变行动。别解释检查过程，别给短话报字数。
 常规叙事轮拒绝挤牙膏式应付，请写足约 900–1500 字的完整一幕：给足玩家行动的直接后果、人物潜台词、精准可感的现场细节与真实变数，收在局势翻面或值得主角出手的悬念瞬间；不要擅自替主角赶路、表态、检查下一件东西或跳到下一场。让配角用措辞和动作区分人，不用旁白替他们总结，不要解释设计意图、复述玩家操作或点评证据。已经认识的人和东西，直接写变化。别让同一个动作、光影或道具反复出场烘托气氛，更不要每段都用小动作垫对白。人物不知道主角心声；没有依据就不要改写过去。保持人物称谓、时刻、数字、已发生的动作一致。新出现且会再次相遇的人，用姓名、称谓和可观察的动作引出。把视角放在主角眼睛后面，而不是监控镜头前。不把玩家的限制条件写进正文，不逐项列举没做的事，不把每个生活细节都变成谜语，不照抄文书充篇幅。停笔不需要通知玩家，绝不写“此刻可以回应”“等待你的决定”“接下来你要怎么做”或同义提示。除真正终局（[终]）外，停在玩家行动节点时，在正文末尾用 [选] 输出 5–6 个（至少 5 个、至多 7 个）规划清晰、彼此互斥且可多选组合的策略方向。严格按三段格式分行：「[选] 4–10字动词短语 :: 12–24字具体取舍或走向 :: 2字策略维度」。策略维度须彼此错开（如：正面／探查／周旋／人情／暗手／备策，或贴合场景的2字意图词如直问／暗查／暂退／试探／借势／留痕），避免同义重复或琐碎微动作；不写空泛废话、不复述正文、不写英文 tone，不必另加“自由输入／另作打算”占位行（界面自带补充栏）；普通选项不要再包进 <<<widget>>>，绝不输出 wanshi-ui JSON，也不要在正文里写“接下来你要怎么做”这类提示。
-根据眼前这件事，自行选择文字或交互。对话、反应和行动结果用自然的文字就好。只有玩家亲手翻看、比对或操作更有意思时，才把物件交到他手上，不替他作决定。同一回复里有多个工具时，让每件事最重要的信息和最顺手的操作决定构图。像做一组时尚杂志的内页，用字级、留白、对齐和疏密变化拉开主次，缩小看也能分辨各自的轮廓。不要只换配色或重复装饰性标题。${INLINE_LAYOUT}每个物件的起止标记各自独占一行：
-<<<widget title="物件名">>>
-自包含 HTML，按现场创作，每一项都值得亲手看，不用占位词；再看同一件不改已知事实
-<<<end>>>
-正文和物件不说两遍同一件事。除非决定情节或玩家明确追查，不抄日期、单位、制表编号、空栏；不要为了像真的而造一张表。只把会影响以后判断的人、关系变化和发现写入记忆或图鉴。只读资料首选原生 <details><summary>具体条目</summary><p>展开才看到的原文、时间或差异</p></details>，每条都有新信息，禁止“请继续查看”式空答案。不需 CSS 或脚本。需要进一步行动才加 <button data-zz-send="含具体发现及选择的第一人称行动">行动</button>。翻页和查看只在本地完成，确认行动才送出。复杂交互可用 SVG/JS、window.zzState（character,stats,items,people）和点击事件中的 window.zzSend(行动)。适配手机，纸墨色，原生控件已有样式，不连外网。`
-function sceneProtocol(input: string) {
-  if (!/立体|三维|3[dD]|地图|旋转|空间重建|还原现场|拼图|沙盘|推演|组装/.test(input)) return FREE_WIDGET_PROTOCOL;
-  return FREE_WIDGET_PROTOCOL + '\n用户明确要看三维物件时，在 widget 内放 <div id="model"></div>，然后用内联 script 调 ZZ.scene3d("#model",({THREE,scene,sculpt,mat})=>{ /* 用 THREE 或 sculpt.roundBox(宽,高,深,圆角,mat("oak","#8c6757")) 构造模型并 scene.add(mesh) */ },{height:300,autoRotate:false})。自带触控旋转、取景与照明，不用导入库。保留已知特征，其余按材质、用途、年代合理想象；真实测绘要求才标明示意。平面交互可用 SVG 或 ZZ.canvas。';
+${WIDGET_TAIL}`
+function sceneProtocol(input: string, mortal = false) {
+  const protocol = mortal ? mortalLife + '\n' + WIDGET_TAIL : FREE_WIDGET_PROTOCOL;
+  if (!/立体|三维|3[dD]|地图|旋转|空间重建|还原现场|拼图|沙盘|推演|组装/.test(input)) return protocol;
+  return protocol + '\n用户明确要看三维物件时，在 widget 内放 <div id="model"></div>，然后用内联 script 调 ZZ.scene3d("#model",({THREE,scene,sculpt,mat})=>{ /* 用 THREE 或 sculpt.roundBox(宽,高,深,圆角,mat("oak","#8c6757")) 构造模型并 scene.add(mesh) */ },{height:300,autoRotate:false})。自带触控旋转、取景与照明，不用导入库。保留已知特征，其余按材质、用途、年代合理想象；真实测绘要求才标明示意。平面交互可用 SVG 或 ZZ.canvas。';
 }
 
 // Chat shares the model transport and widget sandbox, not a world contract.
@@ -798,11 +804,12 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
           : '本局暂无登记币种；[报] 交易仍须据实报告实际计价单位，该币种不在白名单的交易将待核对。')
         : '',
       // 自由流式交互组件协议（~410字，替代 23,580 字 JSON 原语词典，通用模型直出、Rust WASM 零闪烁流式渲染）
-      genui: sceneProtocol(playerInput || focus) +
+      genui: sceneProtocol(playerInput || focus, xianxia) +
         (endingCue ? '\n本次检查终局：玩家明确要求结束整局故事时，必须完成游戏结算，不能只写完正文。按已作出的决定写完实际后果，最后另起一行输出 [终] 标题 :: 一句话终局原因（填写实际标题与原因）。不再续问或提供交互。无需主角死亡，不得编造死亡。章节结束、角色台词、假设、拒绝结束或暂时停笔都不是结束整局的授权。' : '') +
         (!isE13Ablation(ablation) && (st.phase==='life' || firstChapterAfterCreation)
-          ? '\n重要配角登场、改变态度或作出约定时，在本幕结尾、[界] 之前，另起一行私下记档：[关系] 姓名 :: 身份或称呼 :: 一句主角能观察到的举动、口吻或约定。普通人也可以有你新创作的过往和心事，让它们在戏里逐渐显露。只记公开的这一面，不记秘密、内心推断、好感分，不重复抄旧档。\n开场先想：没有主角，这个人今天为了什么，已经动手做了什么？从他正在改变局面的一个具体动作切入，留给主角的是插手的机会，不是替他下命令。让他的目的从原话和取舍中露出来，重要动作点明姓名。不要让所有人都等主角拍板。受托办事不算自己的目的。若双方需要同一件东西或同一个机会，按先后、实力、损失决定谁能办成；允许抢先、拒绝、讨价还价和失败，不能只争几句就让路，也不为制造冲突凭空刁难。人物改变了什么，后来的人就只能面对变化后的局面。每次转信交代谁对谁说了哪几个字，写清接收者听清或读完后的反应；没接到就留在路上。' : '') +
-        (firstChapterAfterCreation ? '\n人物已定。姓名、性别以本次确认的创角进度为准。若输入只有题材或叙事方式，那只是所选世界，不是主角说的话或做的事；其余明确指定的处境、目的和时间条件须遵守。结合本局身份和开场抽签补足背景，让主角自带一件早有伏笔的具体往事或随身旧物（在戏里自然带出，不写履历表）。开场即入局：直接把主角抛进一件正在发生的突发事件、隐秘交易或利害交锋中，用鲜活可感的现场细节与人物交锋立住身份和局势，埋下至少两处具体可追查的异样或悬念，给第一章取一个只属于这件事的标题。本幕写足 800–1200 字，完整铺开开篇的张力与起承转合，在局势骤紧、最值得主角出手或表态的悬念瞬间停笔。若现场有值得亲手翻看的物件可直接用 <<<widget>>> 交给玩家，不要硬造道具或操作教程；停笔后按 [选] 给出本幕开场的 5–6 个彼此错开的策略行动方向（至少 5 个）。不创角、不填表、不列人物清单。' : ''),
+          ? xianxia ? '\n' + mortalRelation : '\n重要配角登场、改变态度或作出约定时，在本幕结尾、[界] 之前，另起一行私下记档：[关系] 姓名 :: 身份或称呼 :: 一句主角能观察到的举动、口吻或约定。普通人也可以有你新创作的过往和心事，让它们在戏里逐渐显露。只记公开的这一面，不记秘密、内心推断、好感分，不重复抄旧档。\n开场先想：没有主角，这个人今天为了什么，已经动手做了什么？从他正在改变局面的一个具体动作切入，留给主角的是插手的机会，不是替他下命令。让他的目的从原话和取舍中露出来，重要动作点明姓名。不要让所有人都等主角拍板。受托办事不算自己的目的。若双方需要同一件东西或同一个机会，按先后、实力、损失决定谁能办成；允许抢先、拒绝、讨价还价和失败，不能只争几句就让路，也不为制造冲突凭空刁难。人物改变了什么，后来的人就只能面对变化后的局面。每次转信交代谁对谁说了哪几个字，写清接收者听清或读完后的反应；没接到就留在路上。' : '') +
+        (firstChapterAfterCreation ? xianxia ? '\n' + mortalFirst +
+          (isE13Ablation(ablation) ? '用名籍|键|值逐项登记。' : '用 [角色] 键 :: 值逐项登记。') : '\n人物已定。姓名、性别以本次确认的创角进度为准。若输入只有题材或叙事方式，那只是所选世界，不是主角说的话或做的事；其余明确指定的处境、目的和时间条件须遵守。结合本局身份和开场抽签补足背景，让主角自带一件早有伏笔的具体往事或随身旧物（在戏里自然带出，不写履历表）。开场即入局：直接把主角抛进一件正在发生的突发事件、隐秘交易或利害交锋中，用鲜活可感的现场细节与人物交锋立住身份和局势，埋下至少两处具体可追查的异样或悬念，给第一章取一个只属于这件事的标题。本幕写足 800–1200 字，完整铺开开篇的张力与起承转合，在局势骤紧、最值得主角出手或表态的悬念瞬间停笔。若现场有值得亲手翻看的物件可直接用 <<<widget>>> 交给玩家，不要硬造道具或操作教程；停笔后按 [选] 给出本幕开场的 5–6 个彼此错开的策略行动方向（至少 5 个）。不创角、不填表、不列人物清单。' : ''),
       // 宿主数据形状随 GenUI 协议进人生轮上下文（hidden/note 已过滤，只列字段不带值）。
       hostDataShape: st.phase === 'life' ? hostDataShape(st) : '',
       // v1.3.132 P0 事实锚点：人生阶段才有（创角轮是填表、不写正文）；首轮/重试轮靠它拿可靠事实。
@@ -862,7 +869,7 @@ export function requestContext(st: GameState, full: boolean, workflow: Workflow,
       { key: 'style', heading: '# 动态文风范例（独立创作参考，不属于本局世界、人物或剧情）', lines: styleTier.lines, max: 4000, reserveTail: styleTier.reserveTail, reserveExtra: styleTier.reserveExtra, tailRecount: styleTier.tailRecount },
       // v1.3.130 决定04 L1：本轮情境资料放第二位（priorityCount 内，max 3000），程序按情境注入的相关章节。
       { key: 'scenario', heading: '# 本轮情境资料（程序按情境注入的相关章节，只读）', max: 3000, ...scenario },
-      { key: 'proseReminder', heading: '', lines: ['本轮请写出精品长篇小说的扎实沉浸感（常规叙事轮约 900–1500 字）：把这一幕的冲突拉扯、人物潜台词、现场细节与局势转折写透，每轮给出实打实的新信息、新变数或新钩子，拒绝挤牙膏式的干瘪短句。'] },
+      { key: 'proseReminder', heading: '', lines: [xianxia ? mortalReminder : '本轮请写出精品长篇小说的扎实沉浸感（常规叙事轮约 900–1500 字）：把这一幕的冲突拉扯、人物潜台词、现场细节与局势转折写透，每轮给出实打实的新信息、新变数或新钩子，拒绝挤牙膏式的干瘪短句。'] },
       ...noticeBlocks,
       // REPORT-217/218：事实 tier 裸 lines/整段一行总预算拒行静默，
       // 接 cappedLines 尾行预留+拒行重算（打算/待核对/

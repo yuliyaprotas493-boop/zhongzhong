@@ -40,6 +40,7 @@ import { CREATION_INTENT, creationFields, inspectCreation, enrichCreationPlan, r
 import { buildCreationPlan, isCreationContentBlock } from './genui/creationPlan';
 // import { hostFillCandidate } from './ui/creationHostFill'; -- removed: 主持代填旁路已撤
 import { isPlaceholderValue } from './genui/creationContract';
+import { mortalAnswers, openingIdentity, spiritRoots } from './genui/mortalCreation';
 import { prepareCompositionSubmission, currentCreationReceipt } from './genui/submit';
 import { LIFE_INTENT, buildHostContext } from './genui/host/context';
 import { IntentNotCommittedError, IntentRouter, intentSeedReceipts, resolveUncertainSettlement, stampUncertainSettlement, type IntentReceipt, type UncertainResolution } from './genui/host/intentRouter';
@@ -200,7 +201,7 @@ import { canContinuePanel, capturePanelContinuation } from './core/panelContinua
 import { quotePublishedHistory, type PublicFragment } from './core/publicHistoryReadback';
 import { scanFences } from './genui/fenceAlias';
 import { ModelPort, prepareModel } from './core/modelPort';
-import { readSavesJson } from './core/saveIdb';
+import { readSavesJson, readKv, writeKv, deleteKv } from './core/saveIdb';
 import { ABLATION_DEFAULT, ABLATION_PRESETS, isE13Ablation, isSettlementExperimentEnabled } from './core/ablationConfig';
 import { auditDirectorTurn } from './core/directorLog';
 import type { Launch } from '../main'
@@ -790,23 +791,51 @@ const quickOpening = computed(() => preparedOpening(state.value));
 // A new reader knows their name, not a stranger's history. Keep older
 // authored character sheets and their receipts separate from this draft.
 const identityKey = computed(()=>manualDraftKey.value+':identity');
-const identity = ref({姓名:'',性别:''});
+const mortalOpening = computed(() => genre.value.id === 'xianxia' && quickOpening.value?.simple === true);
+const identity = ref<Record<string,string>>({姓名:'',性别:''});
 const identityUnsaved = ref(false);
 watch([identityKey,quickOpening],([key,opening])=>{
   if (!opening?.simple) return;
   const draft=loadCreationDraft(key);
-  identity.value={姓名:draft.姓名 ?? opening.profile.姓名,性别:draft.性别 ?? opening.profile.性别};
+  identity.value=openingIdentity(draft, opening.profile, mortalOpening.value);
   identityUnsaved.value=creationDraftUnsaved(key);
 },{immediate:true,flush:'sync'});
+// Chrome may temporarily expose an empty localStorage on a file: reload.
+// Restore from the slot's existing IDB before mounting the card, never over live input.
+const portableFile = location.protocol === 'file:';
+async function restorePortableIdentity(loaded: GameState) {
+  const slot = activeSlot();
+  if (!portableFile || !slot || loaded.genre !== 'xianxia' || !preparedOpening(loaded)?.simple) return;
+  const key = creationDraftKey(slot.id,loaded.genre,loaded.mechanism) + ':manual:identity';
+  if (Object.keys(loadCreationDraft(key)).length) return;
+  try {
+    const saved = await readKv(key);
+    if (typeof saved !== 'string' || activeSlot() !== slot || Object.keys(loadCreationDraft(key)).length) return;
+    const values = loadCreationDraft(key,{getItem:()=>saved,setItem(){},removeItem(){}});
+    if (Object.keys(values).length) saveCreationDraft(key,values);
+  } catch { /* normal local draft remains available */ }
+}
+function clearIdentity(key:string) {
+  clearCreationDraft(key);
+  if (portableFile && key.includes(':xianxia:')) void deleteKv(key).catch(()=>{});
+}
 function rememberIdentity() {
-  if (quickOpening.value?.simple && manualEligible.value)
-    identityUnsaved.value=!saveCreationDraft(identityKey.value,identity.value);
+  if (!quickOpening.value?.simple || !manualEligible.value) return;
+  const key=identityKey.value;
+  identityUnsaved.value=!saveCreationDraft(key,identity.value);
+  if (portableFile && mortalOpening.value) {
+    void writeKv(key,JSON.stringify({values:identity.value})).catch(()=>{});
+  }
 }
 function beginStory(extra = '') {
   const opening = quickOpening.value;
   if (!opening || !manualEligible.value) return;
   if (!isApiConfigured(activeApi())) { openSettingsApi(); return; }
   const text = opening.direct ? opening.line : [opening.line,extra.trim()].filter(Boolean).join('\n');
+  if (mortalOpening.value) {
+    onCreationSubmit({ text, answers: mortalAnswers(identity.value, opening.profile), host: HOST_CREATION, context: { allowEmpty: true } });
+    return;
+  }
   const answers=opening.simple ? {姓名:identity.value.姓名.trim(),性别:identity.value.性别} : opening.profile;
   if (opening.simple && (!answers.姓名 || isPlaceholderValue(answers.姓名) || !['男','女'].includes(answers.性别))) {
     notify('请填好姓名并选择性别。'); return;
@@ -1147,7 +1176,7 @@ watch(() => state.value.phase, phase => {
   // hostFillToken++ removed
   clearCreationDraft(creationDraftKey(creationSlotId.value, genre.value.id, state.value.mechanism));
   clearCreationDraft(manualDraftKey.value);
-  clearCreationDraft(identityKey.value);
+  clearIdentity(identityKey.value);
 });
 
 let groupSeq = 0;
@@ -2846,7 +2875,8 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
     if ((!hostAuthorized && (!selected || !currentCreationReceipt(candidate, selected.messageIndex, selected.fenceIndex, candidateGenre))) || !valid.ok)
       throw new Error(valid.errors.join('；') || '创角任务已失效，请重新确认人物资料。');
     turn.create.answers = valid.answers;
-    if (hostAuthorized) {
+    if (candidateGenre === 'xianxia' && valid.answers.出身) delete candidate.identityDraw;
+    if (hostAuthorized && candidateGenre !== 'xianxia') {
       const { execTool, identityDraw } = await import('./core/tools');
       if (!turnHeadMatches(turn.head, state.value)) throw new Error('存档已变化，本轮未开始。');
       if (!candidate.openingDraws?.length) execTool(candidate, 'opening_draw', {});
@@ -2858,7 +2888,7 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
     // v1.3.114：身份是程序随机抽的，创角提交时先核抽到的身份与性别打不打架（性别为准、按性别重抽），再注册。
     // v1.3.133：身份只跟世界走，玩法不给身份——池子按世界查。
     const pool = getIdentityPool(genre.value.id);
-    const drawnValue = candidate.identityDraw || state.value.identityDraw;
+    const drawnValue = candidate.identityDraw || (candidateGenre === 'xianxia' ? undefined : state.value.identityDraw);
     const drawn: DrawnIdentity | null = pool && drawnValue ? { field: pool.field, value: drawnValue } : null;
     const checked = validateCreationAnswers(turn.create.answers, genre.value, drawn);
     turn.create.answers = checked.answers;
@@ -3491,6 +3521,7 @@ async function boot() {
   enterPref.value = readEnterPreference();
   refreshSaveName();
   const loaded = loadState();
+  if (loaded) await restorePortableIdentity(loaded);
   state.value = loaded || newGameState();
   if (loaded && !lifeActionPending.value && recordEditAvailable()) {
     const source = state.value;
@@ -3744,7 +3775,7 @@ async function doStartNew(picked: GenreId | null, mechanism: MechanismId | undef
     creationDraftValues.value={}; creationDraftContext=undefined;
     clearCreationDraft(draftKey);
     clearCreationDraft(draftKey + ':manual');
-    clearCreationDraft(draftKey + ':manual:identity');
+    clearIdentity(draftKey + ':manual:identity');
     closeManualCreation();
     mindClockCache.clear();
     state.value = next;
@@ -3807,6 +3838,7 @@ async function doClearSave(slotId: string | undefined, source: GameState) {
     if (result !== 'saved') { notifyFailure(getSaveWriteBlockReason() ?? '清空未完成，原存档未被本操作覆盖。'); return; }
     invalidateTurn();
     clearCreationDraft(draftKey);
+    clearIdentity(draftKey + ':manual:identity');
     turnCompletion.value = undefined;
     creationSubmitting.value = false;
     creationGuard.reset();
@@ -4048,7 +4080,27 @@ function onVisibilityPersist() {
         <template #default>
           <section v-if="quickOpening && !groups.length" class="first-line" :class="{ 'direct-start':quickOpening.direct }">
             <p>{{ quickOpening.line }}</p>
-            <form v-if="quickOpening.simple" class="identity-opening" @submit.prevent="!isComposing && beginStory(input)">
+            <form v-if="mortalOpening" class="identity-opening mortal-opening" aria-label="仙侠人物" @submit.prevent="!isComposing && beginStory(input)">
+              <div class="mortal-pair">
+                <label>姓名<input name="姓名" v-model="identity.姓名" placeholder="随机" maxlength="40" autocomplete="off"
+                  :disabled="!manualEligible" @input="rememberIdentity" @focus="($event.target as HTMLInputElement).select()"></label>
+                <label>年龄<input name="年龄" v-model="identity.年龄" inputmode="numeric" placeholder="随机" maxlength="8"
+                  :disabled="!manualEligible" @input="rememberIdentity"></label>
+              </div>
+              <div class="mortal-pair">
+                <label>性别<select name="性别" v-model="identity.性别" :disabled="!manualEligible" @change="rememberIdentity">
+                  <option value="">随机</option><option>男</option><option>女</option>
+                </select></label>
+                <label>灵根<select name="灵根" v-model="identity.灵根" :disabled="!manualEligible" @change="rememberIdentity">
+                  <option value="">随机</option><option v-for="root in spiritRoots" :key="root">{{root}}</option>
+                </select></label>
+              </div>
+              <label>出身<input name="出身" v-model="identity.出身" maxlength="200" autocomplete="off" placeholder="留空随机，或写一句家世"
+                :disabled="!manualEligible" @input="rememberIdentity"></label>
+              <small v-if="identityUnsaved" role="status">草稿暂存在当前页面，请勿刷新。</small>
+              <button type="submit" :disabled="!manualEligible">{{ narrativeApi ? '入世' : '连接模型，开始故事 →' }}</button>
+            </form>
+            <form v-else-if="quickOpening.simple" class="identity-opening" @submit.prevent="!isComposing && beginStory(input)">
               <label>姓名<input v-model="identity.姓名" name="姓名" autocomplete="off" maxlength="40" required
                 :disabled="!manualEligible" @input="rememberIdentity" @focus="($event.target as HTMLInputElement).select()"></label>
               <fieldset :disabled="!manualEligible"><legend>性别</legend>
@@ -4142,7 +4194,7 @@ function onVisibilityPersist() {
               <template v-for="status in [statusFor(g)]" :key="'turn-status-' + g.id">
                 <div v-if="status" class="generation-status block" role="status" :data-turn-status="status.code">
                   <div v-if="quickOpening && !g.blocks.length" class="ed-arrival">
-                    <div><span v-if="quickOpening.simple">{{identity.姓名}} · {{identity.性别}}</span><span v-else>{{quickOpening.profile.姓名}} · {{quickOpening.profile.性别}} · {{quickOpening.profile.年龄}} 岁</span>
+                    <div><span v-if="quickOpening.simple">{{identity.姓名 || quickOpening.profile.姓名}} · {{identity.性别 || quickOpening.profile.性别}}</span><span v-else>{{quickOpening.profile.姓名}} · {{quickOpening.profile.性别}} · {{quickOpening.profile.年龄}} 岁</span>
                     <small>{{genre.label}}<template v-if="state.mechanism"> · {{MECHANISMS[state.mechanism]?.label}}</template></small></div>
                   </div>
                   <span class="ai-status"><span>{{ status.label }}</span><span v-if="status.moves" class="writing-wait" aria-hidden="true"><i></i><i></i><i></i></span></span>
@@ -4171,6 +4223,8 @@ function onVisibilityPersist() {
               </div>
             </template>
             </template>
+          <button v-if="!hasLater && !quickOpening && !state.chat && creationRecoveryVisible && manualEligible" type="button" class="u-btn" @click="retryCreationForm">重新生成创角表单</button>
+          <button v-if="!hasLater && quickOpening && groups.length && manualEligible && !retryTurn" type="button" class="u-btn" @click="beginStory(input)">重新进入故事</button>
           <button v-if="hasLater" type="button" class="earlier-leaf" @click="turnLeaf(true)">查看后续消息</button>
 
           <details v-if="pendingList.length" class="thinking-peek pending-ledger block">
@@ -4201,7 +4255,6 @@ function onVisibilityPersist() {
             </aside>
           </template>
         </details>
-          <button v-if="quickOpening && groups.length && manualEligible && !retryTurn" type="button" class="u-btn" @click="beginStory(input)">重新进入故事</button>
         <div v-if="writing" class="quote-bar">
           <div class="quote-content" role="status"><span class="quote-label">{{ writing.editing ? '改定' : '补充' }}</span>
             <span class="quote-excerpt">{{ writeLabel }}</span></div>
@@ -4347,5 +4400,12 @@ function onVisibilityPersist() {
 .identity-opening input:focus-visible+span{outline:2px solid var(--chat-leaf);outline-offset:2px}
 .identity-opening button{width:100%;margin-top:18px}
 .identity-opening button:disabled{opacity:.48;cursor:default}
+.first-line:has(.mortal-opening){margin-top:clamp(8px,3dvh,28px);gap:8px}
+.identity-opening.mortal-opening{display:grid;gap:14px;padding:18px;margin:6px auto;min-width:0}
+.mortal-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mortal-opening label{display:block;min-width:0}
+.mortal-opening :is(input,select),.mortal-opening input[name="姓名"]{display:block;box-sizing:border-box;width:100%;min-height:44px;margin-top:5px;padding:8px 10px;background:var(--chat-paper);color:var(--chat-ink);border:1px solid var(--chat-frame);border-radius:10px;font:400 16px/1.4 var(--sans)}
+.mortal-opening :is(input,select):focus-visible{outline:2px solid var(--chat-leaf);outline-offset:1px}
+.first-line .mortal-opening button{margin-top:2px}
 @media(prefers-reduced-motion:reduce){.identity-opening span,.first-line button{transition:none}}
 </style>

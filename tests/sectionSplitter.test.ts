@@ -2,6 +2,7 @@
 // 通用法（sectionSplitter）独立测试 + 读工具 read_world_logic 的分层浏览测试。
 // 分层浏览：不填参数先看分类（节名）→ 填 category 点进一类看词条名 → 填 term 点进词条看内容。
 import { expect, test} from 'bun:test';
+import { WORLD_LOGIC_BOOK as LIVE } from '../src/wanshi/text/worlds/mortalLogic';
 import { WORLD_LOGIC_BOOK} from '../src/wanshi/text/worldLogicBook';
 import { splitByHeading, findUnit, lookupUnit, browseUnits, listUnitNames, namesOfHeading, stripNumberPrefix} from '../src/wanshi/core/sectionSplitter';
 import { toolRegistry} from '../src/wanshi/core/kernel/toolRegistry';
@@ -17,7 +18,7 @@ removeItem: (k: string) => { mem.delete(String(k));},
 (globalThis as unknown as Record<string, unknown>).window = { localStorage: ls};
 
 const GLOSSARY = WORLD_LOGIC_BOOK['术语表'];
-const FOOTNOTE = '本章节当轮有效';
+const FOOTNOTE = '本章节仅补充其领域';
 
 function readWorldLogic(args: Record<string, unknown>): string {
 const st = newGameState();
@@ -157,7 +158,7 @@ const out = readWorldLogic({ section: '术语表'});
 expect(out).toContain('分类：');
 expect(out).toContain('一、境界阶梯');
 expect(out).toContain('二、灵根');
-expect(out).toContain('十一、原文未给定义、此次未收的词');
+expect(out).toContain('十一、未定之事');
 // 只给分类名，不给条目内容
 expect(out).not.toContain('十三层为顶峰');
 expect(out).not.toContain('升仙大会是唯一的对外口子');
@@ -180,8 +181,8 @@ expect(out.length).toBeLessThan(1000);
 });
 
 test('填 category 点进无条的类：直接给整节全文', () => {
-const out = readWorldLogic({ section: '术语表', category: '原文异文与叫法不一'});
-expect(out).toContain('### 十、原文异文与叫法不一');
+const out = readWorldLogic({ section: '术语表', category: '各地叫法'});
+expect(out).toContain('### 十、各地叫法');
 expect(out).toContain('控物术 / 驱物术');
 expect(out).not.toContain('#### 筑基丹');
 });
@@ -189,13 +190,14 @@ expect(out).not.toContain('#### 筑基丹');
 test('填 term 点进词条：只给该条全文', () => {
 const out = readWorldLogic({ section: '术语表', term: '筑基丹'});
 expect(out).toContain('#### 筑基丹（升仙丸）');
-expect(out).toContain('升仙大会是唯一的对外口子');
+expect(out).toContain('当地药材');
+expect(out).not.toContain('升仙大会是唯一的对外口子');
 expect(out).not.toContain('#### 炼气期');
 expect(out).not.toContain('#### 灵石');
 expect(out).toContain(FOOTNOTE);
 // 约 300 字 + 脚注，远小于整章 14,039 字
 expect(out.length).toBeLessThan(1000);
-expect(out.length).toBeLessThan(GLOSSARY.length / 10);
+expect(out.length).toBeLessThan(LIVE.术语表.length / 10);
 });
 
 test('填 term 点进词条“炼气期”只给该条', () => {
@@ -217,7 +219,7 @@ const out = readWorldLogic({ section: '术语表', term: '不存在的词'});
 expect(out).toContain('没找到“不存在的词”，已给整章');
 expect(out).toContain('#### 炼气期');
 expect(out).toContain('#### 筑基丹');
-expect(out.length).toBeGreaterThan(GLOSSARY.length);
+expect(out.length).toBeGreaterThan(LIVE.术语表.length);
 const outCat = readWorldLogic({ section: '术语表', category: '不存在的类'});
 expect(outCat).toContain('没找到“不存在的类”，已给整章');
 expect(outCat).toContain('#### 炼气期');
@@ -225,14 +227,14 @@ expect(outCat).toContain('#### 炼气期');
 
 test('category/term 只对术语表章有效，其他章原样给整章', () => {
 const out = readWorldLogic({ section: '灵石与购买力', term: '筑基丹'});
-// 章名不在正文里：用该章正文内容断言（章首句 + 子节标题）
-expect(out).toContain('灵石在原文里是修行者的通用货币');
-expect(out).toContain('### 4.1 灵石的定义');
+// 章名不在正文里：用该章正文内容断言（首句及末句）
+expect(out).toContain('灵石既能支付也能供阵');
+expect(out).toContain('只在真实支出发生时扣除');
 expect(out).not.toContain('没找到');
 // 该章全文，不是被切过的片段
-expect(out.length).toBeGreaterThan(4000);
+expect(out.startsWith(LIVE['灵石与购买力'])).toBe(true);
 const outCat = readWorldLogic({ section: '灵石与购买力', category: '灵根'});
-expect(outCat).toContain('灵石在原文里是修行者的通用货币');
+expect(outCat).toContain('灵石既能支付也能供阵');
 expect(outCat).not.toContain('没找到');
 });
 
