@@ -43,6 +43,7 @@ import { CHARACTER_CORE_LABELS, mergeCharacterCore} from '../tujian';
 import { ensureInspirations, addInspiration, markInspirationUsed, listInspirations, INSPIRATION_MAX_ENTRIES} from '../inspiration';
 import { reactive, toRaw} from 'vue';
 import { activeApi, activeSlot, isSiliconFlowImageUrl, saveState} from '../storage';
+import { collectUsedNames, generateNames, NAME_KINDS, NAME_STYLES, type NameGender, type NameKind, type NameStyle } from '../nameGenerator';
 import { autoImageEnabled } from '../autoImage';
 import { readCharacter} from '../character';
 import { protagonistEntry, protagonistName, qualifiesForImage} from '../imageEligibility';
@@ -163,7 +164,7 @@ export const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set(['run_code']);
 read_plot、opening_draw、tj_generate_image——是非修仙局不提供的。 */
 export const TOOL_SEARCH_NAME = 'tool_search';
 
-export const genreTools = new Set(['read_world_logic', 'read_chronicle', 'read_history', 'read_cleanup', 'ev_query', 'ev_conflict', 'ev_record', 'ev_close', 'ev_revise', 'world_define_schema', 'tj_upsert_ladder', 'tj_upsert_entry', 'tj_upsert_state', 'tj_delete', 'inspire_list', 'inspire', 'read_components', 'read_skill', 'plan_update', 'get_context_remaining', 'web_search', 'read_link', TOOL_SEARCH_NAME]);
+export const genreTools = new Set(['read_world_logic', 'read_chronicle', 'read_history', 'read_cleanup', 'ev_query', 'ev_conflict', 'ev_record', 'ev_close', 'ev_revise', 'world_define_schema', 'tj_upsert_ladder', 'tj_upsert_entry', 'tj_upsert_state', 'tj_delete', 'inspire_list', 'inspire', 'read_components', 'read_skill', 'plan_update', 'get_context_remaining', 'web_search', 'read_link', 'gen_name', TOOL_SEARCH_NAME]);
 
 
 function applyRestrictions(map: Map<string, ToolRegistration>, restrictions: readonly ToolRestriction[]): Map<string, ToolRegistration> {
@@ -1293,6 +1294,29 @@ function planUpdateHandler(st: GameState, args: Record<string, unknown>): WriteR
   return { receipt: '已更新打算：' + items.length + ' 项（待办 ' + count('待办') + ' 项，进行中 ' + count('进行中') + ' 项，已完成 ' + count('已完成') + ' 项）。' };
 }
 
+function genNameHandler(st: GameState, args: Record<string, unknown>): string {
+  const kindRaw = typeof args.kind === 'string' ? args.kind.trim() : '人物';
+  const kind: NameKind = (NAME_KINDS as readonly string[]).includes(kindRaw) ? (kindRaw as NameKind) : '人物';
+  const styleRaw = typeof args.style === 'string' ? args.style.trim() : '清雅';
+  const style: NameStyle = (NAME_STYLES as readonly string[]).includes(styleRaw) ? (styleRaw as NameStyle) : '清雅';
+  const genderRaw = typeof args.gender === 'string' ? args.gender.trim() : '不限';
+  const gender: NameGender = genderRaw === '男' || genderRaw === '女' ? genderRaw : '不限';
+  const count = typeof args.count === 'number' && Number.isFinite(args.count) ? Math.max(1, Math.min(8, Math.floor(args.count))) : 6;
+  const surname = typeof args.surname === 'string' && args.surname.trim() ? args.surname.trim().slice(0, 4) : undefined;
+  const generationChar = typeof args.generationChar === 'string' && args.generationChar.trim() ? args.generationChar.trim().slice(0, 1) : undefined;
+  const names = generateNames({
+    kind,
+    style,
+    gender,
+    count,
+    surname,
+    generationChar,
+    exclude: collectUsedNames(st),
+  });
+  if (!names.length) return '未生成可用新名，请调整风格或减少数量后重试。';
+  return `【${kind}·${style}${surname ? `·锁姓${surname}` : ''}${generationChar ? `·${generationChar}字辈` : ''}】${names.join('、')}（已自动排除当前存档已用名，从中择一贴合语境使用即可）`;
+}
+
 /* ═══════════ 26 个工具注册（原 TOOL_CATALOG 的定义，原样搬进注册表） ═══════════ */
 
 // 每轮工具次序（雷总 11-23 令，注意力优化版）：每轮必守核心已常驻上下文，手册降级为按需检索库——
@@ -1358,6 +1382,7 @@ export const GAME_TOOL_REGISTRATIONS: readonly ToolRegistration[] = [
   { name: 'ev_revise', spec: { description: '剧情事件纠错：发现记录本身有误时使用。action 取 作废/修订：作废是无更正事实时用，不物理删除，保留作废原因、时间与原 id，作废为终态不可逆，reason 必填；修订是知道正确事实时用，原事件作废并留追溯，同时写入一条正确的新事件（追加式修订，不覆盖历史），summary 必填，kind/entities/importance 可选填更正后的值。', parameters: { type: 'object', properties: { id: { type: 'string', description: '事件 id'}, action: { type: 'string', enum: ['作废', '修订'], description: '作废还是修订'}, reason: { type: 'string', description: '作废原因（action=作废时必填，保留追溯）或修订原因（可选）'}, kind: { type: 'string', enum: EVENT_KINDS, description: '更正后的事件类型；action=修订时可选'}, summary: { type: 'string', description: '更正后的一句话事实简述；action=修订时必填'}, entities: { type: 'array', items: { type: 'string'}, description: '可选更正后的相关实体名'}, importance: { type: 'number', enum: [1, 2, 3], description: '可选重要性'}}, required: ['id', 'action']}}, exposure: 'deferred', handler: evRevise, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:(?:已作废|该事件已作废过)：\\S[\\s\\S]* [\\s\\S]+（[\\s\\S]+）|已修订：\\S[\\s\\S]* → E[0-9a-z]+（原记录已作废并保留追溯；新事实：\\s*\\S[\\s\\S]*）)$'}, writes: 'events'},
   { name: 'ev_conflict', spec: { description: '事实冲突核查：列出当前事实投影中无法自动判定的待确认冲突、伏笔揭晓提示与异常。配合 ev_revise / ev_close 处理。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: evConflictHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   { name: 'tj_generate_image', spec: { description: '【落笔集合】图鉴生图：为已注册条目生成卡面图（深度画图接口，与文字接口独立）。profile 按图鉴注册的九项逐项给实际内容，不用谁都能套的泛词；新角色面部特征须与已出过图的人物大部分不同；条目已有图且玩家未点名重画时不重复调用。画图分主要／次要两档：重要角色用主要，次要人物、路人用次要；不填默认主要。', parameters: { type: 'object', properties: { name: { type: 'string', description: '已注册条目名'}, profile: { type: 'string', description: '人物资料，像写小说一样写一个具体的人，按九项逐项给实际内容：性别／年龄及外貌年龄／脸型与五官／发型与发色／体态／服饰／随身配件／人物气质／当前伤势或特殊状态'}, subject: { type: 'string', description: '可选画面要点：姿态、持物、场景氛围等补充'}, model_choice: { type: 'string', enum: ['主要', '次要'], description: '画图模型档位：主要＝深度更强（重要角色），次要＝深度更弱、更省钱（次要角色）。缺省主要'}}, required: ['name']}}, exposure: 'deferred', handler: tjGenerateImageHandler, phases: ['character', 'life'], isAvailable: imageApiReady, outputSchema: { type: 'string', minLength: 1 }, writes: 'tujian'},
+  { name: 'gen_name', spec: { description: '【按需定制起名】本地零成本命名引擎（已自动排除当前存档已用名，杜绝 AI 烂俗名与生僻字）。常规起新名优先直接取用本轮锚点中的「备用新名」（0 延迟、免往返）；仅在需要锁同族姓氏（surname）、锁辈分字（generationChar）、指定特殊风格（魔道/市井/世家/冷峻）或批量补名时再调用本工具。', parameters: { type: 'object', properties: { kind: { type: 'string', enum: [...NAME_KINDS], description: '起名类别' }, style: { type: 'string', enum: [...NAME_STYLES], description: '气质风格（缺省清雅）' }, gender: { type: 'string', enum: ['男', '女', '不限'], description: '仅人物类生效（缺省不限）' }, count: { type: 'integer', minimum: 1, maximum: 8, description: '返回候选数量（缺省 6）' }, surname: { type: 'string', description: '可选：锁定姓氏（同族人物命名）' }, generationChar: { type: 'string', description: '可选：锁定单字辈分（如“承”→南承德/南承业）' } }, required: ['kind'] } }, exposure: 'direct', scope: '只读定制起名（常规起名直接取锚点备用池，锁姓/辈分/特殊风格再调）', handler: genNameHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 } },
   { name: 'web_search', spec: { description: '【按需查阅】联网搜索：查本轮剧情需要的现实事实（人名、地名、典故、物价、习俗）。只在故事里要用到、且本地规则书里没有时才用；搜到的只作参考，写进正文前先核对，不直接当设定。未接入搜索引擎时不开放调用。', parameters: { type: 'object', properties: { query: { type: 'string', description: '要查的问题，一句话'}}, required: ['query']}}, exposure: 'deferred', scope: '只读，查网上公开事实，按需', handler: webSearchHandler, phases: ['character', 'life'], isAvailable: isSearchReady, outputSchema: { type: 'string', minLength: 1 }},
   { name: 'read_link', spec: { description: '【按需查阅】读链接：读一个网页的正文，取回可用的事实。只在联网搜索给出的链接需要展开时才用；读到的只作参考，写进正文前先核对。未接入读链引擎时不开放调用。', parameters: { type: 'object', properties: { url: { type: 'string', description: '要读的网页地址'}}, required: ['url']}}, exposure: 'deferred', scope: '只读，读一个网页正文，按需', handler: readLinkHandler, phases: ['character', 'life'], isAvailable: isReadLinkReady, outputSchema: { type: 'string', minLength: 1 }},
   {

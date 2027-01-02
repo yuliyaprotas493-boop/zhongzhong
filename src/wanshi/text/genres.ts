@@ -57,9 +57,10 @@ const original = {
   },
 } satisfies Record<string, Genre>;
 
-// 选材页顺序：按题材文字内容.md 的顺序（2026-12-02 绽定 36 题材版，2026-12-05 v1.3.115 砍东方玄幻后剩 35，v1.3.116 预设开关拆掉、穿越/重生/系统改成平铺题材后 38，v1.3.117 世界和玩法分开选、无限流/快穿/时间循环/穿越/重生/系统从题材里剥离后剩 32 个世界，后宫也是玩法、从题材里剥离后剩 25 个世界，合并脚本生成；2026-12-08 绽令删 6 世界（古代种田、历史军事、古代经商、宅斗家族、民俗志怪、神话传说），剩 25 个）；2026-12-08 绽令删架空王朝（后宫玩法留着），剩 24 个世界。
-export const GENRE_ORDER: readonly string[] = ['xianxia', 'east-rule-horror', 'modern-romance', 'historical-romance', 'youth-romance', 'apocalypse-survival', 'criminal-investigation', 'east-city-abilities', 'east-haunted-tales', 'post-apocalyptic-rebuilding', 'history-court-politics', 'entertainment', 'marriage', 'business', 'history-court-drama', 'wuxia', 'campus', 'espionage', 'social-mystery', 'psychological-mystery', 'forensics', 'online-game', 'esports', 'treasure-expedition'];
-const catalogBase: readonly Genre[] = [...Object.values(original), ...first, ...east, ...history, ...modern, ...relations, ...mystery, ...fantasy, ...future, ...adventure, ...structures].sort((a, b) => GENRE_ORDER.indexOf(a.id) - GENRE_ORDER.indexOf(b.id));
+// 2027-01-02：当前仅保留「仙侠」单一题材，其他题材已从产品入口下线（避免误导）；
+// 旧档若含其他题材 id，由 getGenre() 安全回落至仙侠。
+export const GENRE_ORDER: readonly string[] = ['xianxia'];
+const catalogBase: readonly Genre[] = [original.xianxia];
 // MIND-08：24 世界词表单点合并（数据在 text/worldTables.ts，引擎只认注入、
 // 默认空表）。逐 catalog 文件挂表要改 9 文件+entry() 助手签名，单点合并耦合最小。
 const catalog: readonly Genre[] = catalogBase.map(genre => {

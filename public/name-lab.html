@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>种种 · 修仙世界起名原型</title>
+  <style>
+    :root {
+      --shell: #F2EFE9;
+      --paper: #FFFEFB;
+      --ink: #1C1B19;
+      --muted: #6C675E;
+      --line: rgba(28, 27, 25, 0.12);
+      --pill: rgba(28, 27, 25, 0.05);
+      --serif: "Source Han Serif SC", "Songti SC", "STSong", serif;
+      --sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--shell);
+      color: var(--ink);
+      font-family: var(--sans);
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .canvas {
+      width: 100%;
+      max-width: 820px;
+      background: var(--paper);
+      border-radius: 16px;
+      padding: 28px 28px 34px;
+      border: 1px solid var(--line);
+      box-shadow: 0 2px 10px rgba(28, 27, 25, 0.04);
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 20px;
+    }
+    h1 {
+      margin: 0;
+      font-family: var(--serif);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+    .sub { font-size: 13px; color: var(--muted); }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .label { font-size: 12px; color: var(--muted); margin-right: 4px; }
+    button.pill {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 13px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 150ms cubic-bezier(.4,0,.2,1), color 150ms cubic-bezier(.4,0,.2,1);
+    }
+    button.pill:hover { background: var(--pill); }
+    button.pill.active {
+      background: var(--ink);
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+    input.text {
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+      width: 112px;
+      outline: none;
+    }
+    input.text:focus { border-color: var(--ink); }
+    button.primary {
+      appearance: none;
+      border: none;
+      background: var(--ink);
+      color: var(--paper);
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 13px;
+      cursor: pointer;
+      margin-left: auto;
+    }
+    button.primary:hover { opacity: 0.88; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px 14px 12px;
+      background: var(--paper);
+      cursor: pointer;
+      transition: transform 150ms cubic-bezier(.4,0,.2,1), background 150ms cubic-bezier(.4,0,.2,1);
+    }
+    .card:hover { background: var(--pill); transform: translateY(-1px); }
+    .name {
+      font-family: var(--serif);
+      font-size: 19px;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+    .meta {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .source-note {
+      margin-top: 22px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--ink);
+      color: var(--paper);
+      font-size: 13px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms cubic-bezier(.4,0,.2,1);
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <header>
+      <h1>种种 · 修仙世界起名原型</h1>
+      <span class="sub">对齐修仙世界观 · 宋本《金石录》·《增删卜易》·《神相水镜》·《梅花易数》·《十二经脉》</span>
+    </header>
+
+    <div class="controls">
+      <div class="group" id="kinds"></div>
+    </div>
+    <div class="controls">
+      <div class="group" id="styles"></div>
+    </div>
+    <div class="controls">
+      <div class="group">
+        <span class="label">性别</span>
+        <button class="pill active" data-gender="不限">不限</button>
+        <button class="pill" data-gender="男">男</button>
+        <button class="pill" data-gender="女">女</button>
+      </div>
+      <div class="group">
+        <span class="label">锁姓</span>
+        <input class="text" id="surname" placeholder="如：裴" maxlength="2" />
+      </div>
+      <div class="group">
+        <span class="label">辈分字</span>
+        <input class="text" id="gen" placeholder="如：承" maxlength="1" />
+      </div>
+      <button class="primary" id="roll">再来一批</button>
+    </div>
+
+    <section class="grid" id="grid"></section>
+
+    <p class="source-note">
+      点击任意卡片即可复制名字。本原型为纯前端离线演示，核心词素与多模板加权语法已同步写入
+      <code>src/wanshi/core/nameGenerator.ts</code>，并已挂载为模型工具 <code>gen_name</code>。
+      <br />
+      古籍实采来源：<code>D:\六爻\六爻\破解《易隐》.txt</code>、<code>六爻精义.txt</code>、
+      <code>D:\倪海厦\倪海厦秘方手法书籍\十二经脉.txt</code>、<code>秘方\刘氏脉诀还魂方.txt</code>、<code>汉代度量衡的转化).txt</code>。
+    </p>
+  </main>
+  <div class="toast" id="toast">已复制</div>
+
+  <script>
+    const KINDS = ['人物', '道号', '宗门', '地点', '功法', '法宝', '丹药', '坊市'];
+    const STYLES = ['清雅', '冷峻', '世家', '散修', '市井', '魔道'];
+
+    const COMMON_SURNAMES = ['王','李','张','刘','陈','杨','黄','赵','周','吴','徐','孙','马','朱','胡','郭','何','高','罗','郑','梁','谢','宋','唐','许','邓','韩','冯','曹','彭','曾','肖','田','董','潘','袁','蔡','蒋','余','于','杜','叶','程','魏','吕','丁','任','卢','姚','钟','姜','崔','谭','汪','范','金','石','廖','贾','夏','韦','傅','方','白','邹','孟','熊','秦','邱','江','尹','薛','闫','段','雷','侯','龙','史','陶','黎','贺','毛','郝','龚','邵','万','钱','严','武','戴','莫','孔','赖','向','汤','裴','纪','阮','乔'];
+    const CLAN_SURNAMES = ['裴','崔','卢','谢','郑','温','韦','杜','薛','颜','褚','贺','祁','段','虞','甄','闻','窦','于','邓','房','淳于','赫连','尔朱','豆卢','公孙','令狐','宇文','长孙','澹台','尉迟','申屠','司徒'];
+    const MARKET_SURNAMES = ['老陈','老赵','老马','老孙','胡','朱','曹','彭','吕','吴','刘','黄','徐','张','高','杨','钱','孙','郑','冯'];
+    const DARK_SURNAMES = ['厉','殷','屠','阴','曲','司','晁','霍','仇','莫','荆','狄','戚','聂','巫','庞','樊','焦'];
+    const AI_CLICHE_NAMES = new Set(['季清川','陈言安','林晚','陆沉','沈清辞','顾言','萧景琰','沈墨辞','顾晏渊','苏晚清','陆清晏','林墨渊','顾明川','沈青芜','周砚秋','周建国','陈凡','韩立','林轩','陆尘','叶辰','楚风','顾寒','白夜','苏阳','莫凡','洛清雪','柳如烟','苏清寒','夏之桃','姬如雪','叶灵儿','慕容清','林清晚','江晚吟','陆景琛','霍沉舟','顾霆深','傅司寒','傅斯年','顾夜白','薄靳言','顾之洲','谢清晏','温以宁','沈知意','沐宸','浩宇','茗泽','奕辰','宇轩','若汐','梓涵','一诺','依诺','欣怡','语桐','青云宗','青云门','玄天宗','凌云宗','凌云阁','凌云殿','紫霄宗','九霄宗','落云宗']);
+    const AI_BANNED_SINGLE_PERSON_CHAR = /[渊墨辞晏辰轩汐烬璃魅殇傲邪鬼烟澜岚晚清沉凛寒凌]/;
+    const AI_SOFT_PERSON_CHARS = /[言安宁然舒予亦若以语念初浅微知怀听栖疏桐川池舟泽衡韵瑶薇枝弦意禾音仪梨荷吟照]/g;
+    const AI_CLICHE_WORLD_RE = /(青云|玄天|凌云|紫霄|九霄|落云|太上忘情)/;
+    function isAiCliche(name, kind) {
+      if (AI_CLICHE_NAMES.has(name)) return true;
+      const plain = name.replace(/[《》]/g, '');
+      if (kind === '人物') {
+        if (AI_BANNED_SINGLE_PERSON_CHAR.test(plain)) return true;
+        const h = plain.match(AI_SOFT_PERSON_CHARS);
+        return !!(h && h.length >= 2);
+      }
+      return AI_CLICHE_WORLD_RE.test(plain);
+    }
+
+    const CHARS = {
+      清雅: { m1:['敬','仲','伯','季','道','延','正','修','守','从','志','定','广','成','文','章'], m2:['方','直','诚','良','厚','明','恒','慎','安','平','宁','泰','信','度','松','柏'], f1:['采','寄','素','宛','嘉','昭','语','秋','初','令','以','若','静','端','敏','淑'], f2:['宁','衡','薇','枝','弦','意','禾','微','音','仪','梨','荷','兰','竹','梅','棠'] },
+      冷峻: { m1:['寂','锋','砚','执','断','朔','孤','砺','肃','敛','铮','岳','川','铁','霜','北'], m2:['刃','山','白','鸣','陵','石','骨','锋','野','默','折','归','行','策','戈','寂'], f1:['霜','疏','静','青','照','朔','孤','素','斩','微','敛','执','白','肃','峻','朗'], f2:['刃','弦','锋','音','羽','镜','衣','照','归','灯','衡','霜','岚','寂','棠','戈'] },
+      世家: { m1:['承','敬','宗','伯','仲','叔','景','元','绍','允','秉','延','廷','世','修','守'], m2:['礼','业','泽','明','远','平','厚','拙','廉','璋','衡','端','恒','诚','正','信'], f1:['令','文','静','婉','端','明','昭','敏','淑','嘉','惠','温','素','知','承','安'], f2:['仪','华','柔','宁','容','兰','芸','竹','徽','瑜','静','璋','澜','和','安','昭'] },
+      散修: { m1:['铁','石','木','阿','小','大','老','独','野','草','山','水','河','灰','黑','瘦','东','西','南','北'], m2:['柱','根','生','顺','平','贵','旺','福','宝','成','全','来','归','客','樵','渔','栓','保','刚','强','辉','峰'], f1:['春','夏','秋','冬','青','红','巧','秀','兰','菊','梅','杏','穗','禾','麦','素','玉','桂'], f2:['娘','姑','妹','姐','花','叶','枝','果','芸','荷','英','芬','琴','玉','莲','雀','芳','珍','霞'] },
+      市井: { m1:['铁','铜','金','银','胖','瘦','拐','歪','瞎','大','二','三','四','五','六','老'], m2:['锤','秤','算','勺','牙','嘴','耳','腿','手','头','哥','叔','伯','郎','财','旺'], f1:['金','银','玉','巧','俏','辣','爽','胖','瘦','大','二','三','四','红','翠','桂'], f2:['嫂','婶','婆','娘','姑','姐','妹','花','香','秀','凤','霞','燕','珍','宝','铃'] },
+      魔道: { m1:['幽','冥','赤','玄','烬','骨','血','蚀','厉','蛊','煞','枯','残','无','逆','噬'], m2:['狱','鸦','瞳','烛','灯','骨','煞','烬','枭','渊','魂','影','契','刃','幡','尘'], f1:['幽','冥','赤','绯','烬','夜','玄','蛊','毒','蚀','荒','残','冷','厉','煞','妖'], f2:['瞳','鸦','灯','丝','铃','蛾','蝶','蛇','骨','烬','影','纱','香','契','魄','魂'] },
+      现代: { m1:['致','向','思','清','方','予','景','书','行','亦','闻','安','叙','明','承','知'], m2:['远','明','齐','和','舟','安','辰','宁','健','然','溪','澜','白','澈','泽','川'], f1:['知','嘉','思','清','予','书','亦','闻','安','舒','明','语','晨','若','以','沛'], f2:['夏','宁','齐','和','安','悦','然','溪','澜','窈','澈','桐','曦','薇','晴','妍'] },
+    };
+
+    const ACUPOINTS = ['中府','少商','商阳','迎香','承泣','厉兑','隐白','极泉','少冲','少泽','听宫','睛明','至阴','涌泉','俞府','天池','中冲','关冲','期门','大敦','窍阴','丝竹空'];
+    const MERIDIAN = ['太阴','少阴','厥阴','太阳','少阳','阳明'];
+    const YIXUE = ['河图','洛书','三才','六合','皇极','经世','发微','纳甲','世应','太极'];
+    const PULSE = ['弦紧','沉缓','微涩','浮数','收引','条达','幽敛','温煦'];
+    const MAT = ['霹雳枣木','司农铜','青铜','赤铜','玄铁','古玉','香木','玉牙','白骨','寒石'];
+    const VESSEL = ['丸','权','钟','盘','镜','匣','鼎','炉','筹','尺','印','符','针','铃','牌','壶','灯','碑','铭','爵'];
+    const JSL_PLACES = ['桐柏','临漳','宜阳','安定','广汉','堵阳','金乡','谷州','润州','定州','凤翔','麟游','华岳','中岳','西岳'];
+    const JSL_HALLS = ['金庭','瑶光','龙藏','兴福','兴国','慈恩','万年','浮图'];
+    const JSL_ERAS = ['延熹','永康','建宁','太延','兴光','太和','景明','开皇','永徽','显庆'];
+    const ZS_TERMS = ['游魂','归魂','反吟','伏吟','暗动','飞伏','独发','元神','进神','退神','旬空','月破','纳甲','世应','克处逢生','绝处逢生'];
+    const ZS_STARS = ['青龙','朱雀','勾陈','腾蛇','白虎','玄武','驿马','天喜','禄神'];
+    const SX_STARS = ['太白','岁星','辰星','镇星','紫气','计都','太阳','太阴'];
+    const SX_BONES = ['伏犀','玉枕','龙角','印绶','金城','连珠','双龙','七星','三才','玉楼'];
+    const SX_HALLS = ['福堂','武库','明堂','天仓','地阁','金马','玉堂','学堂','灵苗'];
+    const SX_PAT = ['玉柱','玉塔','回罗','五井','悬针','天平','九成','隐纹'];
+    const SX_COL = ['绛红','凝脂','重明','初柳','晚霞','丹青','琉璃','碧玉'];
+    const MH_CON = ['灵台','三要','十应','洞玄','观梅','心易','坐端','克期','玄妙','重山','重泽','清光'];
+    const MH_FLORA = ['芝兰','松柏','椿槐','藤萝','奇花','灵草','佳果'];
+    const MH_OBJ = ['钟磬','铃镜','酒樽','舟楫','弓矢','铁甲','兵戈','笔砚','升斗','锁钥'];
+    const SECT_A = ['青','白','苍','玄','赤','寒','暮','云','石','松','竹','铁','鹤','归','栖','悬','听','问','漱','孤'];
+    const SECT_B = ['岩','崖','岳','壑','谷','溪','津','渡','坪','台','岚','霜','烟','雨','火','炉','剑','钟','鼎','灯'];
+    const SECT_C = ['宗','门','派','阁','谷','院','观','坛','楼','斋','社','盟','堂','府','庄','坞'];
+    const PLACE_A = ['青','赤','黑','白','灰','黄','冷','旱','湿','旧','老','荒','野','长','横','斜','双','断','碎','沉'];
+    const PLACE_B = ['芦','柳','榆','桑','杉','松','竹','枫','苇','石','岩','泥','沙','礁','铁','铜','盐','茶','药','窑'];
+    const PLACE_C = ['渡','津','湾','港','集','坊','镇','村','坪','坳','坡','岭','口','关','巷','桥','驿','台','潭','墟'];
+    const DAO_A = ['守拙','栖云','听岚','抱朴','知止','归愚','望山','栖松','问渠','听泉','饮露','负暄','藏舟','牧石','寄月','枕流','漱石','守一','明心','观复','含章','养真'];
+    const DAO_B = ['子','道人','真人','散人','居士','上人','先生','老祖','道姑','仙子'];
+    const MANUAL_A = ['吐纳','引气','蕴灵','归元','潜影','敛息','养神','养魂','淬骨','淬体','观澜','听风','借影','踏雪','问心','抱朴','玄霜','周天','御剑','藏锋','晦明'];
+    const MANUAL_B = ['诀','经','录','篇','法','图','章','书','引','谱','卷','典'];
+    const PILL_A = ['凝气','培元','引灵','辟谷','固元','回气','固本','清心','避瘴','养脉','凝神','破障','化瘀','驱寒','定魂','洗髓','通窍','净秽','聚灵','散毒','回春','护脉','解厄'];
+    const PILL_B = ['丸','散','丹','膏','饮','汤','露','珠'];
+    const SHOP_A = ['济世','永安','同兴','恒泰','德聚','顺昌','长明','青灯','听雨','枕石','问月','归舟','老槐','古渡','百草','千工','藏风','聚灵','栖鹤','问药'];
+    const SHOP_B = ['丹房','符行','炼器坊','灵材行','百宝阁','奇珍阁','藏书楼','药铺','茶肆','酒楼','客栈','船行','典当行','传音铺','洞府牙行','盐行'];
+
+    let state = { kind: '人物', style: '清雅', gender: '不限' };
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+    function genOne() {
+      const k = state.kind, s = state.style;
+      const locked = document.getElementById('surname').value.trim();
+      const gen = document.getElementById('gen').value.trim().slice(0, 1);
+
+      if (k === '人物') {
+        const isF = state.gender === '女' ? true : state.gender === '男' ? false : Math.random() < 0.45;
+        const pool = s === '世家' ? CLAN_SURNAMES : s === '市井' ? MARKET_SURNAMES : s === '魔道' ? DARK_SURNAMES : COMMON_SURNAMES;
+        const sn = locked || pick(pool);
+        const bank = CHARS[s];
+        const p1 = isF ? bank.f1 : bank.m1;
+        const p2 = isF ? bank.f2 : bank.m2;
+        if (gen) return { name: sn + gen + pick(p2), meta: `${s} · ${gen}字辈` };
+        if (sn.startsWith('老') && sn.length === 2) return { name: sn + pick(p2), meta: `${s} · 市井称呼` };
+        if (s !== '现代' && sn.length === 1 && Math.random() < 0.28) return { name: sn + pick(p2), meta: `${s} · 单字名` };
+        const c1 = pick(p1);
+        let c2 = pick(p2);
+        if (c2 === c1) c2 = pick(p2);
+        return { name: sn + c1 + c2, meta: `${s} · ${sn.length > 1 ? '复姓' : '双字名'}` };
+      }
+      if (k === '道号') {
+        const r = Math.random();
+        const pre = r < 0.52 ? pick(DAO_A) : r < 0.78 ? pick(SX_STARS) : pick(MH_CON);
+        const sufPool = state.gender === '女' ? ['道姑','仙子','真人','居士','散人'] : state.gender === '男' ? ['子','道人','真人','散人','居士','上人','先生','老祖'] : DAO_B;
+        return { name: pre + pick(sufPool), meta: r < 0.52 ? '道韵雅号' : r < 0.78 ? '《神相水镜》星曜道号' : '《梅花易数》灵应道号' };
+      }
+      if (k === '宗门') {
+        const r = Math.random();
+        if (r < 0.24) return { name: pick(SECT_A) + pick(SECT_B) + pick(SECT_C), meta: '常规三字宗门' };
+        if (r < 0.42) return { name: pick(ACUPOINTS) + pick(SECT_C), meta: '《十二经脉》穴位意象' };
+        if (r < 0.58) return { name: pick(JSL_HALLS) + pick(['馆','观','寺','阁','堂','院']), meta: '《金石录》宋本馆观名' };
+        if (r < 0.74) return { name: pick(SX_HALLS) + pick(['宗','院','阁','府','宫']), meta: '《神相水镜》宫堂意象' };
+        if (r < 0.88) return { name: pick(MH_CON) + pick(['宗','观','斋','院','阁']), meta: '《梅花易数》灵应意象' };
+        return { name: pick(YIXUE) + pick(SECT_C), meta: '《破解〈易隐〉》易学意象' };
+      }
+      if (k === '地点') {
+        const r = Math.random();
+        if (r < 0.30) return { name: pick(PLACE_A) + pick(PLACE_B) + pick(PLACE_C), meta: '风物三字地名' };
+        if (r < 0.46) return { name: pick(PLACE_B) + pick(PLACE_C), meta: '简约二字地名' };
+        if (r < 0.64) return { name: pick(JSL_PLACES) + pick(['关','渡','驿','台','坪','山','镇','谷']), meta: '《金石录》宋本山川州郡' };
+        if (r < 0.82) return { name: pick(SX_BONES) + pick(['山','峰','崖','陵','坡','谷','台']), meta: '《神相水镜》骨法山川' };
+        return { name: pick(ACUPOINTS) + pick(['渡','谷','潭','关','台','坪','墟','坊']), meta: '《十二经脉》穴位地名' };
+      }
+      if (k === '功法') {
+        const r = Math.random();
+        if (r < 0.20) return { name: `《${pick(MANUAL_A)}${pick(MANUAL_B)}》`, meta: '直白功法名' };
+        if (r < 0.36) return { name: `《${pick(MERIDIAN)}${pick(MANUAL_A)}${pick(MANUAL_B)}》`, meta: '《十二经脉》三阴三阳' };
+        if (r < 0.52) return { name: `《${pick(ZS_TERMS)}${pick(MANUAL_B)}》`, meta: '《增删卜易》卦局机枢' };
+        if (r < 0.68) return { name: `《${pick(MH_CON)}${pick(MANUAL_B)}》`, meta: '《梅花易数》心易灵应' };
+        if (r < 0.84) return { name: `《${pick(JSL_HALLS)}${pick(['铭','碑','经','录','篇','卷'])}》`, meta: '《金石录》宋本碑铭意象' };
+        return { name: `《${pick(PULSE)}${pick(['三','五','七','九','十二'])}转${pick(MANUAL_B)}》`, meta: '《刘氏脉诀》脉象意象' };
+      }
+      if (k === '法宝') {
+        const r = Math.random();
+        if (r < 0.24) return { name: pick(MAT) + pick(VESSEL), meta: '古籍材质 + 古衡器/彝器' };
+        if (r < 0.44) return { name: pick(SX_STARS) + pick(VESSEL), meta: '《神相水镜》六曜星名' };
+        if (r < 0.64) return { name: pick(JSL_ERAS) + pick(['铜','石','玉','铁','古']) + pick(VESSEL), meta: '《金石录》年号 + 器物' };
+        if (r < 0.82) return { name: pick(ZS_STARS) + pick(MH_OBJ), meta: '《增删卜易》六神 + 《梅花》器象' };
+        return { name: pick(SX_PAT) + pick(VESSEL), meta: '《神相水镜》纹形器象' };
+      }
+      if (k === '丹药') {
+        const r = Math.random();
+        if (r < 0.42) return { name: pick(PILL_A) + pick(PILL_B), meta: '修仙丹药药性构词' };
+        if (r < 0.72) return { name: pick(MH_FLORA) + pick(PILL_B), meta: '《梅花易数》灵草瑞木' };
+        return { name: pick(SX_COL) + pick(PILL_A) + pick(PILL_B), meta: '《神相水镜》气色丹名' };
+      }
+      return { name: pick(SHOP_A) + pick(SHOP_B), meta: '修仙坊市字号' };
+    }
+
+    function renderButtons(id, items, key) {
+      const box = document.getElementById(id);
+      box.innerHTML = `<span class="label">${key === 'kind' ? '类别' : '气质'}</span>`;
+      items.forEach(item => {
+        const b = document.createElement('button');
+        b.className = 'pill' + (state[key] === item ? ' active' : '');
+        b.textContent = item;
+        b.onclick = () => {
+          state[key] = item;
+          renderButtons(id, items, key);
+          roll();
+        };
+        box.appendChild(b);
+      });
+    }
+
+    function roll() {
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+      const seen = new Set();
+      let tries = 0;
+      while (seen.size < 12 && tries < 120) {
+        tries++;
+        const item = genOne();
+        if (seen.has(item.name) || isAiCliche(item.name, state.kind)) continue;
+        seen.add(item.name);
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `<div class="name">${item.name}</div><div class="meta">${item.meta}</div>`;
+        card.onclick = async () => {
+          try { await navigator.clipboard.writeText(item.name); } catch {}
+          const t = document.getElementById('toast');
+          t.textContent = `已复制：${item.name}`;
+          t.classList.add('show');
+          setTimeout(() => t.classList.remove('show'), 1200);
+        };
+        grid.appendChild(card);
+      }
+    }
+
+    renderButtons('kinds', KINDS, 'kind');
+    renderButtons('styles', STYLES, 'style');
+    document.querySelectorAll('[data-gender]').forEach(btn => {
+      btn.onclick = () => {
+        state.gender = btn.dataset.gender;
+        document.querySelectorAll('[data-gender]').forEach(x => x.classList.toggle('active', x === btn));
+        roll();
+      };
+    });
+    document.getElementById('roll').onclick = roll;
+    document.getElementById('surname').oninput = roll;
+    document.getElementById('gen').oninput = roll;
+    roll();
+  </script>
+</body>
+</html>

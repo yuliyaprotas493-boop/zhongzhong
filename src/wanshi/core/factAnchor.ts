@@ -10,6 +10,7 @@ import { readSceneAnchor } from './sceneAnchor';
 import { knownUnitPrice, visibleDesc } from './itemPrice';
 import { omittedNote, truncExcerpt } from './mind/omittedNote';
 import { buildPowerEconomyAnchor } from './xianxiaEconomy';
+import { buildOpeningDiversityHint, buildNameReserveHint } from './openingDiversity';
 
 function charValue(st: GameState, key: string): string {
   const value = st.character?.[key];
@@ -42,6 +43,8 @@ export function buildFactAnchor(st: GameState): string {
   const auditNudge = st.natureAudit?.nudge?.trim()
     ? `性格纠偏（上幕巡检）：${st.natureAudit.nudge.trim()}`
     : '';
+  const openingDiversity = buildOpeningDiversityHint(st);
+  const nameReserve = buildNameReserveHint(st);
   const draw = st.identityDraw ? `；抽定身份：${st.identityDraw}` : '';
   const realm = st.cultivation?.realm
     ? `${st.cultivation.realm}${st.cultivation.realmTier ?? ''}${st.cultivation.status ? `（${st.cultivation.status}）` : ''}`
@@ -93,6 +96,8 @@ export function buildFactAnchor(st: GameState): string {
     `人物事实：${identity}${draw}`,
     ...(natureLine ? [natureLine] : []),
     ...(auditNudge ? [auditNudge] : []),
+    ...(openingDiversity ? [openingDiversity] : []),
+    ...(nameReserve ? [nameReserve] : []),
     ...(st.cultivation?.realm ? [`当前阶位：${realm}`] : []),
     `资产：${accounts.length ? accounts.join('；') : '未知（结构账无明确收入，不编数）'}`,
     ...buildPowerEconomyAnchor(st),
