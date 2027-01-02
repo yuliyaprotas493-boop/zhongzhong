@@ -6,7 +6,7 @@ import { detectDeviceMaterial, resolveMaterial, type MaterialMode, type PaperTon
 const skin = defineModel<Skin>({ required: true })
 const paper = defineModel<PaperTone>('paper', { default: 'white' })
 const material = defineModel<MaterialMode>('material', { default: 'auto' })
-const touchLight = defineModel<boolean>('touchLight', { default: true })
+const touchLight = defineModel<boolean>('touchLight', { default: false })
 
 const paperOptions = [
   { id: 'white', name: '纯白' },

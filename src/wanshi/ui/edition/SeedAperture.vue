@@ -732,6 +732,9 @@ onBeforeUnmount(() => {
 .seed-aperture-shell.is-pending:not(.is-open) .seed-aperture-stage {
   animation: seed-breath 1.4s cubic-bezier(.4, 0, .2, 1) infinite;
 }
+.seed-aperture-shell.is-pending:not(.is-open) .seed-aperture-surface.is-lens {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-ink, #1C1B19) 12%, transparent), 0 2px 10px rgba(28, 27, 25, .07);
+}
 @keyframes seed-breath {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.06); }
@@ -812,12 +815,25 @@ onBeforeUnmount(() => {
 .seed-window {
   width: 100%;
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   color: var(--chat-ink, #1C1B19);
   font-family: var(--sans);
   cursor: default;
 }
+.seed-clan-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 12px;
+  box-sizing: border-box;
+  -webkit-overflow-scrolling: touch;
+}
+.seed-clan-wrap::-webkit-scrollbar { display: none; }
 .seed-window-head {
   display: flex;
   align-items: center;
@@ -839,14 +855,19 @@ onBeforeUnmount(() => {
 }
 .seed-filter-bar button[aria-selected=true] { background: var(--chat-send, #18181B); color: var(--chat-on-send, #FFFFFF); }
 .seed-bento {
-  flex: 1 1 auto;
-  overflow: auto;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   padding: 12px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: 112px;
   gap: 9px;
+  -webkit-overflow-scrolling: touch;
 }
+.seed-bento::-webkit-scrollbar { display: none; }
 .seed-tile {
   position: relative;
   border-radius: 14px;

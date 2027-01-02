@@ -49,13 +49,27 @@
   margin:0 0 var(--para-gap,.82em);text-wrap:pretty;overflow-wrap:anywhere;
   text-indent:var(--reading-indent,2em);text-align:var(--reading-align,start)}
 .app .edition .feed .prose .prose-para:last-child {margin-bottom:0}
+.app .edition .feed .prose .prose-rule {
+  display:block;width:56px;height:1px;border:0;margin:22px auto;
+  background:color-mix(in srgb,var(--ink) 18%,transparent);
+}
 .app .edition .feed .chapter {display:flex;align-items:baseline;flex-wrap:wrap;gap:10px;
-  margin:16px 0 20px;font:560 clamp(22px,5vw,26px)/1.5 var(--serif);letter-spacing:.035em}
-.app .edition .feed .chapter>span:first-child:not(:only-child) {font:500 13px/1.5 var(--sans);color:var(--muted);letter-spacing:.04em;margin:0}
+  margin:24px 0 24px;padding-bottom:12px;
+  border-bottom:1px solid color-mix(in srgb,var(--ink) 10%,transparent);
+  font:560 clamp(22px,5vw,26px)/1.45 var(--serif);letter-spacing:.04em}
+.app .edition .feed .chapter>span:first-child:not(:only-child) {font:500 13px/1.5 var(--sans);color:var(--muted);letter-spacing:.06em;margin:0}
 .app .edition .feed .user-message {
   align-self:flex-end;width:fit-content;max-width:89%;background:var(--ed-wash);color:var(--ink);
   font:400 15px/1.75 var(--sans);padding:11px 16px;margin:2px 0;border-radius:20px 20px 6px 20px;
   border:none;overflow-wrap:anywhere;letter-spacing:.012em;white-space:pre-wrap;box-shadow:none;
+  transform-origin:bottom right;animation:zzMsgPop 240ms cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes zzMsgPop {
+  from {opacity:0;transform:translateY(10px) scale(.97)}
+  to {opacity:1;transform:translateY(0) scale(1)}
+}
+@media (prefers-reduced-motion:reduce) {
+  .app .edition .feed .user-message {animation:none}
 }
 .edition .feed .user-message:before {content:none}
 .edition .user-message .ed-echo {

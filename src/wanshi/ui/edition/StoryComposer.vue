@@ -170,15 +170,16 @@ defineExpose({ editor,closeTools })
   border-radius:16px;background:var(--chat-lift, var(--zz-canvas));border:1px solid var(--chat-frame);
   box-shadow:0 0 0 5px rgba(0,0,0,.034),0 0 0 6px rgba(0,0,0,.048),var(--zz-elev-tray);
   color:var(--zz-ink, var(--chat-ink));
-  transition:border-color 150ms var(--zz-ease),box-shadow 180ms var(--zz-ease)
+  transition:border-color 150ms var(--zz-ease),box-shadow 180ms var(--zz-ease),transform 180ms cubic-bezier(.22,1,.36,1)
 }
 :root[data-theme=night] .book-frame .chat-compose {
   box-shadow: var(--zz-elev-tray);
 }
 .book-frame .chat-compose.chat-welcome {padding:10px 12px;gap:8px 6px;border-radius:16px}
 .book-frame .chat-compose:focus-within {
-  border-color:rgba(0,0,0,.18);
-  box-shadow:0 0 0 5px rgba(0,0,0,.048),0 0 0 6px rgba(0,0,0,.075),var(--zz-elev-tray-focus);
+  transform:translateY(-1px);
+  border-color:rgba(0,0,0,.22);
+  box-shadow:0 0 0 5px rgba(0,0,0,.04),0 6px 20px rgba(28,27,25,.08),var(--zz-elev-tray-focus);
 }
 :root[data-theme=night] .book-frame .chat-compose:focus-within {
   border-color:rgba(255,255,255,.16);

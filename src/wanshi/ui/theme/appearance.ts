@@ -8,7 +8,7 @@ export type PaperTone = 'white' | 'warm' | 'mist' | 'celadon'
 export type MaterialMode = 'auto' | 'real' | 'natural' | 'soft'
 export type ResolvedMaterial = 'real' | 'natural' | 'soft'
 export type Appearance = { skin: Skin; paper: PaperTone; material: MaterialMode; touchLight: boolean }
-const defaults: Appearance = { skin: 'original', paper: 'white', material: 'auto', touchLight: true }
+const defaults: Appearance = { skin: 'original', paper: 'white', material: 'auto', touchLight: false }
 
 let cachedDeviceMaterial: ResolvedMaterial | undefined
 
