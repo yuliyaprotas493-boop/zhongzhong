@@ -48,7 +48,7 @@ defineExpose({ menuButton, feed, paper })
 }
 .story-desk .chat-top {grid-area:heading;z-index:20;position:relative}
 .book-stage .story-desk.has-scroll-title > .chat-top {
-  grid-row:1;grid-column:1;z-index:6;
+  grid-row:1;grid-column:1;z-index:20;
 }
 .book-frame .story-desk.has-scroll-title > .feed {
   grid-row:1 / 3;grid-column:1;

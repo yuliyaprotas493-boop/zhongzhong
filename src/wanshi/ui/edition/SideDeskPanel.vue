@@ -17,16 +17,25 @@ const emit = defineEmits<{ close: [] }>()
 
 const desk = ref<Desk>({ history: [], adopted: [] })
 const question = ref('')
+const pendingQuestion = ref('')
 const asking = ref(false)
 const askError = ref('')
+const feedEl = ref<HTMLElement | null>(null)
 let abortCtrl: AbortController | undefined
+
+function scrollFeedToEnd() {
+  requestAnimationFrame(() => {
+    if (feedEl.value) feedEl.value.scrollTop = feedEl.value.scrollHeight
+  })
+}
 
 const slotId = computed(() => activeSlot()?.id ?? '')
 const branchId = computed(() => activeSlot()?.branchId ?? '')
 const currentKey = computed(() => deskKey(slotId.value, branchId.value, props.state))
-const helperReady = computed(() => Boolean(providers()))
+const helperReady = ref(Boolean(providers()))
 
 async function loadDesk() {
+  helperReady.value = Boolean(providers())
   if (!slotId.value) {
     desk.value = { history: [], adopted: [] }
     return
@@ -36,26 +45,47 @@ async function loadDesk() {
 
 function stopAsk() {
   abortCtrl?.abort()
+  if (pendingQuestion.value && !question.value.trim()) question.value = pendingQuestion.value
+  pendingQuestion.value = ''
   asking.value = false
+}
+
+function onComposerKey(e: KeyboardEvent) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    void send()
+  }
 }
 
 async function send() {
   const q = question.value.trim()
   if (!q || asking.value) return
+  if (!slotId.value) {
+    askError.value = '请先开始或载入一个存档后再使用侧边聊天'
+    return
+  }
+  helperReady.value = Boolean(providers())
   if (!helperReady.value) {
-    askError.value = '请先在设置中启用「种子辅助」接口'
+    askError.value = '请先在设置 → 接口 中配置主模型或「侧边辅助模型」'
     return
   }
   askError.value = ''
+  pendingQuestion.value = q
+  question.value = ''
   asking.value = true
+  scrollFeedToEnd()
   abortCtrl?.abort()
   abortCtrl = new AbortController()
   try {
     desk.value = await discuss(currentKey.value, props.state, q, abortCtrl.signal)
-    question.value = ''
+    pendingQuestion.value = ''
+    scrollFeedToEnd()
   } catch (err) {
     if (!abortCtrl.signal.aborted) {
-      askError.value = (err as Error)?.message === 'helper' ? '请输入有效内容' : '请求未完成，请稍后重试'
+      question.value = q
+      pendingQuestion.value = ''
+      const msg = (err as Error)?.message || ''
+      askError.value = msg === 'helper' ? '请输入有效内容' : msg && msg !== 'expired' ? `请求失败：${msg}` : '请求未完成，请稍后重试'
     }
   } finally {
     asking.value = false
@@ -103,7 +133,7 @@ onBeforeUnmount(() => {
   <!-- Sits at z-index 2 BELOW the shared topbar & center SeedAperture so chrome stays rock-steady during switch. -->
   <Transition name="side-swap">
     <section v-if="open" class="side-chat-view" aria-label="场外讨论">
-      <div class="side-chat-feed">
+      <div ref="feedEl" class="side-chat-feed">
         <div class="side-chat-inner">
           <div v-if="desk.adopted.length" class="side-adopted-bar">
             <div v-for="p in desk.adopted" :key="p.id" class="side-adopted-pill">
@@ -112,7 +142,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="!desk.history.length" class="side-chat-empty">
+          <div v-if="!desk.history.length && !pendingQuestion" class="side-chat-empty">
             <p v-if="helperReady">场外聊聊剧情、人物或偏好，随时切回故事。</p>
             <p v-else>尚未启用「种子辅助」接口。</p>
           </div>
@@ -122,11 +152,19 @@ onBeforeUnmount(() => {
             <div class="side-msg-assistant">
               <p>{{ row.answer }}</p>
               <button
-                v-if="!desk.adopted.some((x) => x.id === row.id)"
                 type="button"
                 class="side-adopt-link"
-                @click="adopt(row.id, row.question)"
-              >采纳为偏好</button>
+                :class="{ 'is-adopted': desk.adopted.some((x) => x.id === row.id) }"
+                :aria-pressed="desk.adopted.some((x) => x.id === row.id)"
+                @click="desk.adopted.some((x) => x.id === row.id) ? withdraw(row.id) : adopt(row.id, row.question)"
+              >{{ desk.adopted.some((x) => x.id === row.id) ? '已采纳 · 撤回' : '采纳为偏好' }}</button>
+            </div>
+          </template>
+
+          <template v-if="pendingQuestion">
+            <div class="side-msg-user">{{ pendingQuestion }}</div>
+            <div class="side-msg-assistant is-pending" role="status">
+              <span class="side-thinking">思考中…</span>
             </div>
           </template>
         </div>
@@ -144,6 +182,7 @@ onBeforeUnmount(() => {
             :continue-action="false"
             :has-history="false"
             :limit="1200"
+            @key="onComposerKey"
             @submit="send"
             @stop="stopAsk"
             @clear="question = ''"
@@ -158,9 +197,9 @@ onBeforeUnmount(() => {
 .side-chat-view {
   position: absolute;
   inset: 0;
-  z-index: 8;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
   padding-top: 60px;
   box-sizing: border-box;
   background: var(--chat-paper, #FFFFFF);
@@ -211,18 +250,42 @@ onBeforeUnmount(() => {
 }
 
 .side-chat-feed {
+  flex: 1 1 0;
   min-height: 0;
   overflow: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
 }
+.side-chat-feed::-webkit-scrollbar { display: none; }
 .side-chat-inner {
   width: min(100%, var(--chat-width, 756px));
-  margin-inline: auto;
+  margin: 0 auto;
   padding: 24px var(--chat-gutter, clamp(18px, 4.9vw, 30px)) 32px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 18px;
+}
+
+.side-chat-view .action-strip {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px var(--chat-gutter, clamp(18px, 4.9vw, 30px)) max(20px, var(--chat-safe, 20px));
+}
+.side-chat-view .action-body {
+  width: min(100%, var(--chat-width, 756px));
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+.side-chat-view :deep(.chat-compose) {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 auto !important;
 }
 
 .side-adopted-bar {
@@ -282,6 +345,9 @@ onBeforeUnmount(() => {
   word-break: break-word;
 }
 .side-msg-assistant p { margin: 0; }
+.side-msg-assistant.is-pending { color: var(--chat-quiet, #66666B); }
+.side-thinking { font-size: 14px; animation: sidePulse 1.2s ease-in-out infinite; }
+@keyframes sidePulse { 0%,100%{opacity:.45} 50%{opacity:1} }
 .side-adopt-link {
   margin-top: 8px;
   height: 26px;
@@ -296,6 +362,11 @@ onBeforeUnmount(() => {
 .side-adopt-link:hover {
   border-color: var(--chat-leaf, #B4532A);
   color: var(--chat-leaf, #B4532A);
+}
+.side-adopt-link.is-adopted {
+  border-color: var(--chat-ink, #1C1B19);
+  background: var(--chat-ink, #1C1B19);
+  color: var(--chat-paper, #FFFFFF);
 }
 
 .side-chat-err {

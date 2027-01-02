@@ -45,7 +45,7 @@ async function post(p: Target, url: string, body: object, signal: AbortSignal) {
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + p.key },
     body: JSON.stringify({ model: p.model, ...body }),
   })
-  if (!response.ok) throw Error('provider')
+  if (!response.ok) throw Error(`HTTP ${response.status}`)
   return response
 }
 export async function askHelper(
@@ -55,7 +55,7 @@ export async function askHelper(
   signal: AbortSignal,
   opts?: { maxTokens?: number; maxChars?: number },
 ) {
-  const maxTokens = opts?.maxTokens ?? 1200
+  const maxTokens = opts?.maxTokens ?? 2400
   const maxChars = opts?.maxChars ?? 3000
   const response = await post(
     p,
@@ -71,19 +71,28 @@ export async function askHelper(
     signal,
   )
   const choice = (await response.json())?.choices?.[0]
-  const answer = choice?.message?.content
+  const rawAnswer = choice?.message?.content
+  const answer =
+    typeof rawAnswer === 'string'
+      ? rawAnswer.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+      : ''
   if (
     !choice ||
-    (choice.finish_reason && choice.finish_reason !== 'stop') ||
+    (choice.finish_reason && choice.finish_reason !== 'stop' && choice.finish_reason !== 'length') ||
     choice.message?.tool_calls ||
     choice.message?.refusal ||
-    typeof answer !== 'string' ||
-    !answer.trim() ||
+    !answer ||
     answer.length > maxChars ||
-    /<think|\[计\]/i.test(answer)
+    /\[计\]/i.test(answer)
   )
-    throw Error('incomplete')
-  return answer.trim()
+    throw Error(
+      choice?.finish_reason === 'length'
+        ? '回复过长被截断，请重试'
+        : !answer
+          ? '模型未返回正文'
+          : '回复格式异常',
+    )
+  return answer
 }
 const field = z.string().trim().min(1).max(120)
 const quiz = z
