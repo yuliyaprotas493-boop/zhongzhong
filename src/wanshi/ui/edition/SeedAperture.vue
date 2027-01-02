@@ -73,7 +73,7 @@ const visibleMsgIds = computed(() =>
 
 const readyRecords = computed(() =>
   records.value
-    .filter((r) => visibleMsgIds.value.has(r.key[2]) && r.state === 'ready')
+    .filter((r) => (r.key[2].startsWith('disc:') || visibleMsgIds.value.has(r.key[2])) && r.state === 'ready')
     .sort((a, b) => b.at - a.at),
 )
 
