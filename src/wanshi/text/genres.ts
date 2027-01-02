@@ -20,7 +20,7 @@ export { isXianxia } from './genreMeta';
 const original = {
   xianxia: {
     id: 'xianxia', label: '仙侠', category: '东方幻想', aliases: ['修仙', '修真'],
-    fields: ['灵根', '姓名', '性别', '年龄'],
+    fields: ['灵根', '姓名', '性别', '年龄', '内在性格', '外在性格'],
     useCreation: '', decision: '决定为修行机缘付出什么。',
     currencies: ['下品灵石', '中品灵石', '上品灵石'],
     tradeoff: '修仙：修行机缘与眼前的恩义撞在一起时，想清楚你愿欠下哪一笔因果。',

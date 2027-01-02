@@ -19,9 +19,11 @@ const INPUT: CreationFieldRule = { kind: 'inputline', required: false, minOption
 
 /** 固定字段规则；其余字段走默认（自由输入，始终可操作、可提交）。 */
 export const CREATION_FIELD_RULES: Readonly<Record<string, CreationFieldRule>> = {
-  姓名: { ...INPUT, placeholder: '留空也可以' },
+  姓名: { ...INPUT, placeholder: '留空随机取名，或自拟' },
   性别: { ...INPUT, placeholder: '自由填写' },
   年龄: { ...INPUT, placeholder: '填写年龄' },
+  内在性格: { kind: 'schoice', required: false, minOptions: 3, placeholder: '无私/正直/仁善/中庸/狂邪/利己/邪恶' },
+  外在性格: { kind: 'mchoice', required: false, minOptions: 4, placeholder: '选 1–2 项：义气/护短/孤僻/名声/权力/睚眦/任我/情种/爱家/忠贞/传承/天伦' },
   灵根: { kind: 'schoice', required: true, minOptions: 8 },
   灵根自定义: { ...INPUT, placeholder: '自定义灵根的名称，如：星辰灵根' },
 };

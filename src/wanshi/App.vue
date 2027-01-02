@@ -17,7 +17,9 @@ import { planColdSplit } from './core/mind/coldPlan';
 import { commitColdMind } from './core/mind/coldCommit';
 // 种种 · Vue 3 版：流式对话 + 存档 + 设置（本轮全链路接通）
 import BookFrame from './ui/edition/BookFrame.vue'
-import { prepareSeed, seedGuide } from './core/storySeed'
+import { prepareSeed, seedGuide, requestManualSeedImage } from './core/storySeed'
+import { runHelperNatureAudit } from './core/natureProfile'
+import { seedXianxiaEconomy } from './core/xianxiaEconomy'
 import StorySurface from './ui/edition/StorySurface.vue'
 import SeedAperture from './ui/edition/SeedAperture.vue'
 import SideDeskPanel from './ui/edition/SideDeskPanel.vue'
@@ -2560,7 +2562,10 @@ const engine = new ModelPort({
       state.value = candidate;
       turn.group.assistantIndex = assistantIndex;
       turn.group.interrupted=partial;
-      if (complete && !partial) publishSeed(turn,candidate,assistantIndex);
+      if (complete && !partial) {
+        publishSeed(turn,candidate,assistantIndex);
+        publishNatureAudit(turn,candidate,assistantIndex);
+      }
       if(turn.userGroup && assistantIndex!==undefined)turn.userGroup.userIndex=assistantIndex-1
       const owner=activeSlot()
       if (curParser instanceof GenuiMessageStream && complete && !partial && !turn.create && !noWorldWrites && assistantIndex !== undefined &&
@@ -2842,6 +2847,67 @@ let seedScope = new AbortController();
 function stopSeeds() { seedScope.abort(); seedScope = new AbortController(); }
 watch(()=>[creationSlotId.value,activeSlot()?.branchId].join('/'), stopSeeds, {flush:'sync'});
 onBeforeUnmount(stopSeeds);
+function publishNatureAudit(turn:PendingTurn,candidate:GameState,index?:number) {
+  if (candidate.chat || candidate.phase!=='life' || index===undefined || activeSlot()?.id!==turn.head.slot?.id) return;
+  const inner = typeof candidate.character?.['内在性格']==='string' ? candidate.character['内在性格'].trim() : '';
+  const outer = typeof candidate.character?.['外在性格']==='string' ? candidate.character['外在性格'].trim() : '';
+  const voice = typeof candidate.character?.['声口']==='string' ? candidate.character['声口'].trim() : '';
+  if (!inner && !outer && !voice) return;
+  const priorRep = typeof candidate.character?.['风评']==='string' ? candidate.character['风评'].trim() : '';
+  const prose = candidate.messages[index]?.content ?? '';
+  const slotId = turn.head.slot?.id;
+  const scope = seedScope;
+  const task = new AbortController();
+  const cancel = () => task.abort();
+  scope.signal.addEventListener('abort', cancel, {once:true});
+  const timeout = setTimeout(()=>task.abort(new DOMException('timeout','TimeoutError')),30000);
+  void runHelperNatureAudit({
+    inner, outer, voice, priorReputation: priorRep,
+    playerAction: turn.text, prose, signal: task.signal,
+  }).then(res => {
+    if (!res || scope.signal.aborted || activeSlot()?.id!==slotId) return;
+    const cur = state.value;
+    if (cur.phase!=='life' || cur.ended) return;
+    let changed = false;
+    if (res.drift && res.nudge) {
+      cur.natureAudit = { nudge: res.nudge, turn: index };
+      changed = true;
+    } else if (cur.natureAudit?.nudge) {
+      delete cur.natureAudit;
+      changed = true;
+    }
+    if (res.reputation && res.reputation !== priorRep) {
+      cur.character['风评'] = res.reputation;
+      changed = true;
+    }
+    if (changed && slotId) void checkpoint(slotId, toRaw(cur));
+  }).catch(()=>{ /* 巡检属后台增强，静默忽略 */ })
+    .finally(()=>{ clearTimeout(timeout); scope.signal.removeEventListener('abort',cancel); });
+}
+
+async function drawImageAt(index:number) {
+  closeCtxMenu();
+  if (index<0 || index>=state.value.messages.length) return;
+  const scope = seedScope;
+  const task = new AbortController();
+  const cancel = () => task.abort();
+  scope.signal.addEventListener('abort', cancel, {once:true});
+  const timeout = setTimeout(()=>task.abort(new DOMException('timeout','TimeoutError')),150000);
+  try {
+    const res = await requestManualSeedImage(state.value, index, ()=>state.value, task.signal);
+    if (scope.signal.aborted) return;
+    if (res==='already') notify('这一幕已经生成或正在生成配图。');
+    else if (res==='unavailable') notify('未配置生图模型，请先在设置 → 接口 → 生图模型 中配置。');
+    else if (res==='failed') notify('配图未生成，请检查生图接口或稍后重试。');
+    else notify('配图已生成，点击顶部种子圆即可查看。');
+  } catch {
+    if (!scope.signal.aborted) notify('配图生成失败，请稍后重试。');
+  } finally {
+    clearTimeout(timeout);
+    scope.signal.removeEventListener('abort', cancel);
+  }
+}
+
 function publishSeed(turn:PendingTurn,candidate:GameState,index?:number) {
   const job = seedPlans.get(turn);
   seedPlans.delete(turn);
@@ -2892,6 +2958,7 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
       candidate.identityDraw = checked.identity.value;
       candidate.character[checked.identity.field] = checked.identity.value;
     }
+    seedXianxiaEconomy(candidate);
     if (checked.notice) notify(checked.notice);
     // 创角定案：代码直接注册主角与已定亲友，不经过模型（2026-11-30 治本修图鉴不注册）
     // 注册只暂存进本轮候选，随候选快照同一 IDB 事务落盘：模型失败、
@@ -4316,6 +4383,7 @@ function onVisibilityPersist() {
       <button v-if="msgEditable" aria-label="编辑" title="编辑" data-peek-label="编辑" @click="messageAction('编辑')"><MsgPen/></button>
       <button v-if="msgRegenerable" aria-label="重新生成" title="重新生成" data-peek-label="重新生成" @click="messageAction('重新生成')"><MsgRefresh/></button>
       <button v-if="!msgUser" aria-label="朗读" title="朗读" data-peek-label="朗读" @click="messageAction('朗读')"><MsgVoice/></button>
+      <button v-if="!msgUser && !state.chat && state.phase==='life'" aria-label="画一张" title="画一张" data-peek-label="画一张" @click="drawImageAt(msgIndex)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg></button>
       <button aria-label="更多消息操作" :aria-expanded="msgMore" data-peek-label="更多" @click="expandMessageMenu"><MsgMore/></button>
       <div v-if="ctxPassage && (contextOwner==='explicit' || msgMore)" class="passage-actions">
         <button type="button" @click="quoteCtx">引用</button>

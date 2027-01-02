@@ -723,6 +723,7 @@
 
 /* A local document utility, outside the authored layout and never a submit. */
 .g-local-draft-tools{display:flex;justify-content:flex-end;margin-block-start:2px;}
+.g-nature-preview{margin:8px 0 0;font-size:var(--g-text-small,13px);line-height:1.55;color:var(--universal-muted,#6f6a61);}
 .g-local-draft-undo{min-height:44px;border:0;background:transparent;color:inherit;opacity:.76;padding:0 .6em;font:inherit;font-size:.84em;cursor:pointer;}
 .g-local-draft-undo:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:6px;}
 .g-local-draft-undo:disabled{opacity:.36;cursor:default;}

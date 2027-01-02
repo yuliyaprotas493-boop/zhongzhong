@@ -17,7 +17,7 @@ export function identityLine(state:GameState) {
     ch.身份 || ch.职业 || ch.办案分工 || state.identityDraw].filter(value=>typeof value==='string' && value.trim()).join(' · ')
 }
 
-const backgroundKeys=['出身','来历','过往','背景','故乡','籍贯','家境','经历','特长','随身物','循环记忆']
+const backgroundKeys=['内在性格','外在性格','声口','风评','出身','来历','过往','背景','故乡','籍贯','家境','经历','特长','随身物','循环记忆']
 /** Only public character fields, never the model's private plans or core. */
 export function profileFacts(state:GameState, additional:readonly string[] = []) {
   const fields = new Set([...backgroundKeys, ...additional])

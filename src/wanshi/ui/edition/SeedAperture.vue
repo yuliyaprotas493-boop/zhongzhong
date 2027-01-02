@@ -14,13 +14,15 @@ import type { SeedShape } from '../../core/seedShape'
 import type { Diagram, Portrait, Quiz, SeedWidget } from '../../core/seedServices'
 import { completedWidgets } from '../../protocol/widgetFence'
 import { SHAPE_SPECS } from './seedShapes'
+import { isXianxia } from '../../text/genreMeta'
 
 const WidgetBlockView = defineAsyncComponent(() => import('../../protocol/WidgetBlock.vue'))
+const ClanLedgerCard = defineAsyncComponent(() => import('../ClanLedgerCard.vue'))
 
 const props = defineProps<{ state: GameState; streaming?: boolean }>()
 const emit = defineEmits<{ send: [text: string] }>()
 
-type FilterKey = 'all' | 'media' | 'play' | 'people' | 'liked'
+type FilterKey = 'all' | 'media' | 'play' | 'people' | 'liked' | 'clan'
 type EntryItem =
   | {
       kind: 'seed'
@@ -138,13 +140,16 @@ const kindShort: Record<SeedKind, string> = {
   组件: '互动',
 }
 
-const filters: { id: FilterKey; label: string }[] = [
+const showClanTab = computed(() => isXianxia(props.state.genre) && props.state.phase === 'life')
+watch(showClanTab, (ok) => { if (!ok && filter.value === 'clan') filter.value = 'all' })
+const filters = computed<{ id: FilterKey; label: string }[]>(() => [
   { id: 'all', label: '全部' },
   { id: 'media', label: '图影' },
   { id: 'play', label: '互动' },
   { id: 'people', label: '人物' },
+  ...(showClanTab.value ? [{ id: 'clan' as const, label: '宗族' }] : []),
   { id: 'liked', label: '收藏' },
-]
+])
 
 const allEntries = computed<EntryItem[]>(() => {
   const seedItems: EntryItem[] = readyRecords.value.map((r) => {
@@ -545,7 +550,11 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="windowEntries.length" class="seed-bento">
+          <div v-if="filter === 'clan' && showClanTab" class="seed-clan-wrap">
+            <ClanLedgerCard :state="props.state" />
+          </div>
+
+          <div v-else-if="windowEntries.length" class="seed-bento">
             <article
               v-for="item in windowEntries"
               :key="item.id"
