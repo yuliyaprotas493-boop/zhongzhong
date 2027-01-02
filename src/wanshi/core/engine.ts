@@ -1332,8 +1332,8 @@ export class Engine {
       }
       // W-C1-W2C-A：自动首抽同样走批——经 execTool（管线：守卫 + 草稿 + 回执校验 +
       // commit），抽牌与最近记录只进槽状态，不再直调 openingDraw、不再写独立 localStorage。
-      if (!noWorldWrites && st.phase === 'character' && !st.openingDraws?.length) { attempt.toolWrites = true; execTool(st, 'opening_draw', {}); if (st.openingDraws?.length) attemptToolCalls.push({ callId: `program:opening_draw:${reqId}`, toolName: 'opening_draw', args: {}, attemptId: reqId, trust: 'Supported Inference' }); }
-      if (!noWorldWrites && st.phase === 'character' && !st.identityDraw) { attempt.toolWrites = true; identityDraw(st); }
+      if (!noWorldWrites && st.phase === 'character' && !isXianxia(st.genre) && !st.openingDraws?.length) { attempt.toolWrites = true; execTool(st, 'opening_draw', {}); if (st.openingDraws?.length) attemptToolCalls.push({ callId: `program:opening_draw:${reqId}`, toolName: 'opening_draw', args: {}, attemptId: reqId, trust: 'Supported Inference' }); }
+      if (!noWorldWrites && st.phase === 'character' && !isXianxia(st.genre) && !st.identityDraw) { attempt.toolWrites = true; identityDraw(st); }
       beginEventRequest(reqId);
       beginMemoryDiagnostic(reqId); // 期间 parser/工具写入的事件自动携带 reqId
       // v1.3.68：按需工具集跟引擎走（实例字段），不再按轮新建：同轮内检索/直接调过后
@@ -1548,7 +1548,7 @@ export class Engine {
         // 无工具、认知结算或领域模块不能被开局/重试视图覆盖掉。
         // 所有精简视图使用同一份消融设置；只换视图，不换协议与授权。
         if (!chat) context.required.contract = selectLifeContractView(context.required.contract, ablation, {
-          phase: st.phase, useTools, opening: completedLifeRounds(st) === 0, retry: isRetry,
+          cultivation: isXianxia(st.genre), phase: st.phase, useTools, opening: completedLifeRounds(st) === 0, retry: isRetry,
           minimal: isMinimalModeEnabled(), mind: opts.mindHost?.enabled === true,
           airp: context.airpSignalHit, strategy: context.strategySignalHit, txSignal: context.txSignalHit,
         });

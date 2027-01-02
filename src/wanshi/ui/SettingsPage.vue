@@ -15,6 +15,8 @@ import { groupedChoices, hasStorySettings, modelChoices, type ModelChoice,
   profileDraft, modelDraft, hasProfileEdits, hasModelEdits } from './settingsCatalog'
 import { useSettingsHeight } from './useSettingsHeight'
 import { APP_VERSION } from '../text/appVersion';
+declare const __BUILD_ID__: string;
+const BUILD_ID = typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : '';
 import DirectorLogPage from './pages/DirectorLogPage.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import { createOverlayFocus, trapTabKey } from './focusTrap';
@@ -1659,7 +1661,7 @@ async function addFiles(input: HTMLInputElement) {
 
               <template v-else-if="page === 'about'">
                 <section class="pref-card pref-inset pref-about">
-                  <h3>种种 <small>版本 {{APP_VERSION}}</small></h3>
+                  <h3>种种 <small>版本 {{APP_VERSION}}<template v-if="BUILD_ID"> · 构建 {{BUILD_ID}}</template></small></h3>
                   <p>每个存档有一条主对话。阅读、收藏和故事图鉴都跟着存档走。</p>
                 </section>
                 <section class="pref-card pref-inset">
