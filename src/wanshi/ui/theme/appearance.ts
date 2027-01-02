@@ -69,7 +69,7 @@ export function readAppearance(): Appearance {
     } else if (saved?.material === 'matte') {
       material = 'soft'
     }
-    const touchLight = typeof saved?.touchLight === 'boolean' ? saved.touchLight : defaults.touchLight
+    const touchLight = false
     return { skin, paper, material, touchLight }
   } catch { /* 无存储权限或数据损坏，不影响启动。 */ }
   return { ...defaults }
@@ -160,7 +160,7 @@ export function applyAppearance(prefs: Appearance) {
   const nextSkin: Skin = prefs.skin === 'night' ? 'night' : 'original'
   const nextPaper: PaperTone = prefs.paper === 'warm' || prefs.paper === 'mist' || prefs.paper === 'celadon' ? prefs.paper : 'white'
   const nextMaterial = resolveMaterial(prefs.material)
-  const nextTouchLight = prefs.touchLight && nextMaterial !== 'soft'
+  const nextTouchLight = false
   const switching = (root.dataset.skin ?? 'original') !== nextSkin
   if (switching) {
     const seq = ++skinSwitchSeq
