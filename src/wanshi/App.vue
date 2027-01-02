@@ -17,6 +17,7 @@ import { planColdSplit } from './core/mind/coldPlan';
 import { commitColdMind } from './core/mind/coldCommit';
 // 种种 · Vue 3 版：流式对话 + 存档 + 设置（本轮全链路接通）
 import BookFrame from './ui/edition/BookFrame.vue'
+import { prepareSeed, seedGuide } from './core/storySeed'
 import StorySurface from './ui/edition/StorySurface.vue'
 import StoryComposer from './ui/edition/StoryComposer.vue'
 import { writingPhase } from './shell/writingPhase'
@@ -2555,6 +2556,7 @@ const engine = new ModelPort({
       state.value = candidate;
       turn.group.assistantIndex = assistantIndex;
       turn.group.interrupted=partial;
+      if (complete && !partial) publishSeed(turn,candidate,assistantIndex);
       if(turn.userGroup && assistantIndex!==undefined)turn.userGroup.userIndex=assistantIndex-1
       const owner=activeSlot()
       if (curParser instanceof GenuiMessageStream && complete && !partial && !turn.create && !noWorldWrites && assistantIndex !== undefined &&
@@ -2831,6 +2833,25 @@ function readPublishedTurn(source: GameState['messages'][number], owner: string,
   return [];
 }
 
+const seedPlans = new WeakMap<PendingTurn, NonNullable<ReturnType<typeof prepareSeed>>>();
+let seedScope = new AbortController();
+function stopSeeds() { seedScope.abort(); seedScope = new AbortController(); }
+watch(()=>[creationSlotId.value,activeSlot()?.branchId].join('/'), stopSeeds, {flush:'sync'});
+onBeforeUnmount(stopSeeds);
+function publishSeed(turn:PendingTurn,candidate:GameState,index?:number) {
+  const job = seedPlans.get(turn);
+  seedPlans.delete(turn);
+  if (!job || index===undefined || activeSlot()?.id!==turn.head.slot?.id) return;
+  const scope = seedScope;
+  const task = new AbortController();
+  const cancel = () => task.abort();
+  scope.signal.addEventListener('abort', cancel, {once:true});
+  const timeout = setTimeout(()=>task.abort(new DOMException('timeout','TimeoutError')),150000);
+  void job(candidate,index,()=>state.value,task.signal)
+    .catch(()=>{ if(!scope.signal.aborted) console.warn('Seed task failed after story commit'); })
+    .finally(()=>{clearTimeout(timeout); scope.signal.removeEventListener('abort',cancel);});
+}
+
 async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
   if (lifeActionPending.value && (!turn.lifeRequest || retry || requestReceipt(state.value,turn.lifeRequest)?.lifeRequest?.phase !== 'claimed')) throw new Error('待核对行动尚未解决，本轮未开始。');
   // perf：freshHead = capture 与开跑同一同步栈，中间无 await/无插队，
@@ -2889,6 +2910,11 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
   }
   // 记录本次创角提交 epoch。
   turn.creationEpoch = creationGuard.current;
+  seedPlans.delete(turn);
+  if (candidate.phase==='life' && !candidate.chat && turn.options.turnKind==='story' && !turn.options.silent && !turn.options.explicitRecovery) {
+    const job = prepareSeed();
+    if (job) seedPlans.set(turn,job);
+  }
   runningTurn = { turn, candidate, retry };
   curGroup = turn.group;
   if (candidate.chat) {
@@ -2910,8 +2936,8 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
   const publishReadOnlyToolWorks = origin.phase === 'life' && !retry && !turn.create && !turn.lifeRequest &&
     !turn.options.silent && !turn.options.explicitRecovery && turn.options.turnKind === 'story'
     ? (raw: string) => completeToolReading(turn.group,raw) : undefined;
-  const sendOptions = panelContinuation || firstChapter || publicHistoryReadback || publishReadOnlyToolWorks
-    ? {...turn.options,...panelContinuation,...firstChapter,...(publicHistoryReadback ? {publicHistoryReadback} : {}),
+  const sendOptions = seedPlans.has(turn) || panelContinuation || firstChapter || publicHistoryReadback || publishReadOnlyToolWorks
+    ? {...turn.options,seedGuide:seedPlans.has(turn)?seedGuide:undefined,...panelContinuation,...firstChapter,...(publicHistoryReadback ? {publicHistoryReadback} : {}),
       ...(publishReadOnlyToolWorks ? {publishReadOnlyToolWorks} : {})} : turn.options;
   const completion = retry ? engine.retry(candidate, turn.text, sendOptions) : engine.send(candidate, turn.text, sendOptions);
   if (!completion) throw new Error('本轮未启动，请重新操作。');
@@ -3004,6 +3030,7 @@ async function retrySave() {
     state.value = candidate;
     turn.group.assistantIndex = assistantIndex;
     turn.group.interrupted = partial;
+    if (!partial) publishSeed(turn,candidate,assistantIndex);
     if (turn.userGroup && assistantIndex !== undefined) turn.userGroup.userIndex = assistantIndex - 1;
     turn.group.blocks = turn.group.blocks.filter(b => !(b.type === 'error' && /本轮未保存|存档写入失败/.test(b.text)));
     if (partial && pending.error) turn.group.blocks.push({ id: ++thinkSeq, type: 'error', text: savedFragmentNotice(pending.error) });
@@ -3936,6 +3963,7 @@ function checkpointLifeResponsePreview() {
 
 /** 真正离页时保留原挂起和显式恢复；切到别的 App 不等于离页。 */
 function onPageHideSuspend() {
+  stopSeeds();
   turnAudit?.stop();
   flushReadingOnHide();
   // The durable life-request journal owns recovery. The old localStorage

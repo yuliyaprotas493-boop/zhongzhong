@@ -281,7 +281,7 @@ export interface EngineHooks {
   onPlanChange?(snapshot: PlanSnapshot): void;
 }
 
-export type TurnOptions = { publicHistoryReadback?: (message: GameState['messages'][number]) => readonly string[]; firstChapterAfterCreation?: boolean; manualFirstChapter?: boolean; panelContinuation?: PanelContinuationSupply; lifeCalculationBasis?: readonly LifeCalculationBasis[]; /** Synchronous, ephemeral published declaration compiler. No save, request or replay may serialize this callback. */ finalizeAssistantWire?: (raw: string) => string; /** Read-only viewed works from prior tool rounds, never used as authoritative model facts. */ publishReadOnlyToolWorks?: (raw: string) => string; explicitRecovery?: boolean; turnKind?: TurnKind; images?: string[]; silent?: boolean; choice?: ChoiceAuthorization; workflow?: Workflow; logicalId?: symbol; allowRetry?: boolean; slotId?: string; skipUserMessagePush?: boolean; /** 078c E11 工具预算开关：开时读工具调用满 2 次后 tool_choice 置 none；默认关。 */ limitedTools?: boolean; /** 078b-3 E13 消融配置：同一份配置同时管提示词与保存管线；不传时取 ABLATION_DEFAULT（生产默认）。 */ ablation?: AblationConfig; /** W2b 测试缝：结算批的提交函数；不传时用真实 execute。生产不传。 */ submitBatch?: (batch: Batch) => Promise<TransactionResult>; /** REPORT-077 MIND 接线开关：默认关，显式 enabled===true 才开。 */ mindHost?: MindEngineHostOptions | null; /** 提示词缩减实验开关：默认关，显式 enabled===true 才开，关即回滚逐字恒等。 */ promptShrink?: { enabled?: boolean } | null; };
+export type TurnOptions = { seedGuide?: (st:GameState)=>Promise<{hint:string;preference:string[]}|undefined>; publicHistoryReadback?: (message: GameState['messages'][number]) => readonly string[]; firstChapterAfterCreation?: boolean; manualFirstChapter?: boolean; panelContinuation?: PanelContinuationSupply; lifeCalculationBasis?: readonly LifeCalculationBasis[]; /** Synchronous, ephemeral published declaration compiler. No save, request or replay may serialize this callback. */ finalizeAssistantWire?: (raw: string) => string; /** Read-only viewed works from prior tool rounds, never used as authoritative model facts. */ publishReadOnlyToolWorks?: (raw: string) => string; explicitRecovery?: boolean; turnKind?: TurnKind; images?: string[]; silent?: boolean; choice?: ChoiceAuthorization; workflow?: Workflow; logicalId?: symbol; allowRetry?: boolean; slotId?: string; skipUserMessagePush?: boolean; /** 078c E11 工具预算开关：开时读工具调用满 2 次后 tool_choice 置 none；默认关。 */ limitedTools?: boolean; /** 078b-3 E13 消融配置：同一份配置同时管提示词与保存管线；不传时取 ABLATION_DEFAULT（生产默认）。 */ ablation?: AblationConfig; /** W2b 测试缝：结算批的提交函数；不传时用真实 execute。生产不传。 */ submitBatch?: (batch: Batch) => Promise<TransactionResult>; /** REPORT-077 MIND 接线开关：默认关，显式 enabled===true 才开。 */ mindHost?: MindEngineHostOptions | null; /** 提示词缩减实验开关：默认关，显式 enabled===true 才开，关即回滚逐字恒等。 */ promptShrink?: { enabled?: boolean } | null; };
 export type TurnAttempt = { logicalId?: symbol; attemptId: string; canRetry: boolean; toolWrites: boolean };
 function publishToolReading(options: TurnOptions, raw: string): string {
  try {
@@ -1131,7 +1131,7 @@ export class Engine {
     const actionContent = choice ? withChoiceAuthorization(userContent, choice)
       : st.phase === 'life' && turnKind === 'story' && !opts.skipUserMessagePush
         ? withLifeCalculationBasis(userContent,opts.lifeCalculationBasis) : userContent;
-    const requestContent = chat ? text : turnKind === 'story' && !opts.firstChapterAfterCreation
+    let requestContent = chat ? text : turnKind === 'story' && !opts.firstChapterAfterCreation
       ? withSceneLens(actionContent, st, text) : actionContent;
     // v1.3.95 第 15 项：恢复挂起的轮时，用户消息挂起前已推过，不重复推
     //（否则同一份输入在消息历史里出现两次；请求历史直接取 st.messages，跳过即与正常轮一致）。
@@ -1261,6 +1261,17 @@ export class Engine {
       this.emitPlan('active');
     }
     try {
+      // Load once under the turn lock. Player-authored preferences belong to this
+      // request's user message, never the system instructions or saved history.
+      const seed = opts.seedGuide && !chat && turnKind==='story' && st.phase==='life'
+        ? await opts.seedGuide(st).catch(()=>undefined) : undefined;
+      if (seed?.preference.length) {
+        try {
+          const request = JSON.parse(requestContent);
+          if (request && typeof request==='object' && !Array.isArray(request))
+            requestContent = JSON.stringify({...request, 已采纳叙事偏好_仅供参考非剧情事实:seed.preference});
+        } catch { /* Plain user text remains unchanged. */ }
+      }
       // D1：同接口同模型已确认不支持工具就直接走完整提示词，不再每轮探针白发两次。
       // 模型适配层：能力档案统一裁决（声明/实测/未知三态），业务不按模型名分支。
       const measured = readMeasuredCapabilities(cfg.url, requestModel);
@@ -1525,6 +1536,7 @@ export class Engine {
         // 078b-3 E13：同一份 ablation 同时传给 requestContext（提示词）与结算 gating（保存管线），
         // 不许两边各用默认（078b 的根子）。styleMode 与改前一致（'off'），playerInput 传本轮输入原文。
         const context = requestContext(currentWorld(st), !useTools, workflow, focus, prior, this.getWorlds(), loreInput, turnToolNames, directScopes, skillSummaries, 'off', ablation, text, opts.mindHost, opts.promptShrink, slotId, isRetry || opts.explicitRecovery === true, egiScope, opts.firstChapterAfterCreation === true);
+        if (seed?.hint) context.required.genui = (context.required.genui || '') + seed.hint;
         // Repeat the existing protocol at the point of generation. The save
         // still contains the original action; only a valid reply can end it.
         const lastAction = history.at(-1);

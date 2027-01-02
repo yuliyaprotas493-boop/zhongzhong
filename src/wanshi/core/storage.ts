@@ -1817,6 +1817,7 @@ export async function purgeSlotColdSegments(
   kv?: import('./mind/coldIdb').MindColdKv,
 ): Promise<number> {
   if (typeof slotId !== 'string' || !slotId.trim()) return 0;
+  if(!kv)void import("./seedStore").then(m=>m.forgetSeeds(slotId)).catch(() => undefined)
   if(!kv)void import('./messageHistory').then(m=>m.forgetPoints(slotId)).catch(() => undefined)
   // 按槽 localStorage 键同清：草稿/输入历史/阅读位置/侧栏偏好不串到新槽。
   for (const prefix of [COMPOSER_DRAFT_PREFIX, COMPOSER_HISTORY_PREFIX, READING_POSITION_PREFIX, SIDEBAR_OVERVIEW_PREF_PREFIX]) {

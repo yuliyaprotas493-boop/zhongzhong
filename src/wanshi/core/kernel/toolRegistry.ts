@@ -1087,6 +1087,17 @@ function buildImagePrompt(name: string, kind: string, grade: string, desc: strin
 import { imageJobs, protagonistImages, imageTarget } from './turnImages';
 export { carryTurnImages, hasPendingEntryImage, hasPendingTurnImages } from './turnImages';
 
+// 图鉴和种子共用供应商参数。授权、结果归属及持久化各由调用方负责。
+export function sendImageRequest(cfg: Pick<ImageConfig, 'url' | 'key' | 'model' | 'size'>, prompt: string, model = cfg.model, signal?: AbortSignal) {
+  const siliconFlow = isSiliconFlowImageUrl(cfg.url);
+  return fetch(cfg.url.replace(/\/+$/, '') + '/images/generations', {
+    method: 'POST',
+    ...(signal ? {signal, credentials:'omit' as const, redirect:'error' as const} : {}),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+    body: JSON.stringify({ model, prompt, ...(siliconFlow ? { image_size: cfg.size } : { size: cfg.size, n: 1 }) }),
+  });
+}
+
 async function readGeneratedImage(response: Response, siliconFlow: boolean): Promise<string | undefined> {
   const data = await response.json();
   const item = data?.data?.[0]?? data?.images?.[0];
@@ -1121,11 +1132,7 @@ export function requestEntryImage(st: GameState, cfg: NonNullable<ReturnType<typ
   const siliconFlow = isSiliconFlowImageUrl(cfg.url);
   const pending = (async () => {
       try {
-        const response = await fetch(cfg.url.replace(/\/+$/, '') + '/images/generations', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key},
-            body: JSON.stringify({ model, prompt,...(siliconFlow? { image_size: cfg.size}: { size: cfg.size, n: 1})}),
-          });
+        const response = await sendImageRequest(cfg, prompt, model);
         if (!response.ok) return;
         const image = await readGeneratedImage(response, siliconFlow);
         if (typeof image!== 'string' ||!image) return;
