@@ -9,7 +9,7 @@ import ReadingDesk from './edition/ReadingDesk.vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import './theme/pages/settings.css';
 import './theme/pages/more.css';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, FlaskConical, Gem, Info, Palette, Plug, Plus, Search, X, Keyboard, Volume2, Archive, Globe, Bookmark, Layers, Activity } from './icons';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, FlaskConical, Gem, Image as ImageIcon, Info, Palette, Plug, Plus, Search, X, Keyboard, Volume2, Archive, Globe, Bookmark, Layers, Activity } from './icons';
 import { chatProbeIssue } from '../core/kernel/chatProbe';
 import { groupedChoices, hasStorySettings, modelChoices, type ModelChoice,
   profileDraft, modelDraft, hasProfileEdits, hasModelEdits } from './settingsCatalog'
@@ -761,6 +761,19 @@ function editSeedHelper() {
   }
 }
 
+const seedImageProfile = computed(() =>
+  imageApis.value.items.find(p => p.name === '种子绘图')
+  ?? imageApis.value.items.find(p => p.id === imageApis.value.activeId)
+  ?? imageApis.value.items[0],
+)
+function editSeedImage() {
+  editApi(true, seedImageProfile.value)
+  if (!seedImageProfile.value) {
+    presetApiName.value = '种子绘图'
+    form.name = '种子绘图'
+  }
+}
+
 function editApi(image: boolean, profile?: ApiProfile) {
   editingImage.value = image;
   editingApiId.value = profile?.id ?? null;
@@ -1221,6 +1234,11 @@ async function addFiles(input: HTMLInputElement) {
                     <button type="button" class="ed-setting" @click="editSeedHelper">
                       <Plug aria-hidden="true"/><b>侧边辅助模型</b>
                       <span>{{ !seedHelperProfile ? '跟随主模型' : !seedHelperProfile.enabled ? '已停用' : !configuredApis.has(seedHelperProfile) ? '待配置' : profileModelName(seedHelperProfile) }}</span>
+                      <ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button type="button" class="ed-setting" @click="editSeedImage">
+                      <ImageIcon aria-hidden="true"/><b>生图模型</b>
+                      <span>{{ !seedImageProfile ? '未配置' : !seedImageProfile.enabled ? '已停用' : (!seedImageProfile.url?.trim() || !seedImageProfile.key?.trim() || !seedImageProfile.model?.trim()) ? '待配置' : profileModelName(seedImageProfile) }}</span>
                       <ChevronRight aria-hidden="true"/>
                     </button>
                     <button v-if="wide" type="button" class="ed-setting" :aria-current="activeSection('reading')" @click="selectSection('reading')">

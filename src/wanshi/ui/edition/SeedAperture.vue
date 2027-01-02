@@ -75,7 +75,8 @@ const readyRecords = computed(() =>
     .sort((a, b) => b.at - a.at),
 )
 
-// Extract real free WidgetBlocks using the canonical zero-side-effect fence scanner.
+// Incremental cache so 200+ turn games only scan changed messages (O(1) per turn).
+const widgetScanCache = new Map<string, { len: number; items: { title: string; code: string }[] }>()
 const liveWidgets = computed<EntryItem[]>(() => {
   const msgs = props.state.messages
   const list: EntryItem[] = []
@@ -86,10 +87,18 @@ const liveWidgets = computed<EntryItem[]>(() => {
       break
     }
   }
+  const seenKeys = new Set<string>()
   for (let i = msgs.length - 1; i >= startBoundary.value; i--) {
     const m = msgs[i]
     if (m.role !== 'assistant' || m.turnKind === 'system' || !m.content) continue
-    const found = completedWidgets(m.content)
+    const cacheKey = `${m.id ?? i}`
+    seenKeys.add(cacheKey)
+    let cached = widgetScanCache.get(cacheKey)
+    if (!cached || cached.len !== m.content.length) {
+      cached = { len: m.content.length, items: completedWidgets(m.content) }
+      widgetScanCache.set(cacheKey, cached)
+    }
+    const found = cached.items
     for (let j = found.length - 1; j >= 0; j--) {
       const w = found[j]
       if (!w.code.trim()) continue
@@ -109,6 +118,11 @@ const liveWidgets = computed<EntryItem[]>(() => {
         block,
         isLatest: i === lastAssistantIdx,
       })
+    }
+  }
+  if (widgetScanCache.size > seenKeys.size + 32) {
+    for (const k of widgetScanCache.keys()) {
+      if (!seenKeys.has(k)) widgetScanCache.delete(k)
     }
   }
   return list
@@ -260,14 +274,29 @@ function forwardWidgetSend(text: string) {
   emit('send', text)
 }
 
+let hydrateSeq = 0
+let loadSeq = 0
+
 async function hydrateCardMeta(list: SeedRecord[]) {
-  clearThumbs()
+  const seq = ++hydrateSeq
+  const activeIds = new Set<string>()
+  const targets = list.filter((r) => r.state === 'ready').slice(0, 24)
+  for (const r of targets) activeIds.add(r.key[2])
+
+  // Keep already-hydrated metadata & live blob URLs; revoke only removed/retired ones.
   const next = new Map<string, { title: string; thumb?: string }>()
-  for (const r of list.slice(0, 24)) {
-    if (r.state !== 'ready') continue
+  for (const [id, meta] of recordMeta.value.entries()) {
+    if (activeIds.has(id)) next.set(id, meta)
+    else if (meta.thumb) URL.revokeObjectURL(meta.thumb)
+  }
+
+  let changed = next.size !== recordMeta.value.size
+  for (const r of targets) {
     const id = r.key[2]
+    if (next.has(id)) continue
     const kind = r.kind ?? '画一张'
     const blob = await seedImage(r.key).catch(() => undefined)
+    if (seq !== hydrateSeq) return
     if (!blob) continue
     if (kind === '画一张' || kind === '短片') {
       next.set(id, { title: kindShort[kind], thumb: kind === '画一张' ? URL.createObjectURL(blob) : undefined })
@@ -280,12 +309,14 @@ async function hydrateCardMeta(list: SeedRecord[]) {
         next.set(id, { title: kindShort[kind] })
       }
     }
+    changed = true
   }
-  recordMeta.value = next
+  if (changed && seq === hydrateSeq) recordMeta.value = next
 }
 
 async function refreshList() {
   if (!slotId.value) {
+    hydrateSeq++
     records.value = []
     clearThumbs()
     return
@@ -293,7 +324,8 @@ async function refreshList() {
   const prevId = currentEntry.value?.id
   const list = await seedRecords(slotId.value, branchId.value).catch(() => [] as SeedRecord[])
   records.value = list
-  void hydrateCardMeta(list)
+  // Hydrate thumbnails/titles only when gallery or open view actually needs them.
+  if (isOpen.value) void hydrateCardMeta(list)
   if (isOpen.value && prevId) {
     activeId.value = prevId
   } else if (!prevId && allEntries.value.length) {
@@ -302,27 +334,34 @@ async function refreshList() {
 }
 
 async function loadRecord(rec: SeedRecord | undefined) {
+  const seq = ++loadSeq
   clearMedia()
-  if (!rec) {
+  if (!rec || mode.value !== 'open') {
     viewingSeed.value = ''
     return
   }
   viewingSeed.value = rec.key[2]
-  if (mode.value === 'open' && !rec.seen) {
-    await changeSeed(rec.key, { seen: true }).catch(() => {})
+  if (!rec.seen) {
+    void changeSeed(rec.key, { seen: true }).catch(() => {})
     rec.seen = true
   }
   const blob = await seedImage(rec.key).catch(() => undefined)
-  if (!blob) return
+  if (seq !== loadSeq || !blob) return
   const kind = rec.kind ?? '画一张'
   if (kind === '人物卡' || kind === '小游戏' || kind === '可视化' || kind === '组件') {
     try {
-      parsedJson.value = JSON.parse(await blob.text())
+      const parsed = JSON.parse(await blob.text())
+      if (seq === loadSeq) parsedJson.value = parsed
     } catch {
-      parsedJson.value = null
+      if (seq === loadSeq) parsedJson.value = null
     }
   } else {
-    mediaUrl.value = URL.createObjectURL(blob)
+    const url = URL.createObjectURL(blob)
+    if (seq !== loadSeq) {
+      URL.revokeObjectURL(url)
+      return
+    }
+    mediaUrl.value = url
   }
 }
 
@@ -414,7 +453,7 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 watch(
-  () => [slotId.value, branchId.value, seedRevision.value, props.state.messages.length] as const,
+  () => [slotId.value, branchId.value, seedRevision.value] as const,
   () => { void refreshList() },
   { immediate: true },
 )
@@ -422,6 +461,7 @@ watch(
 watch(
   () => [currentRecord.value?.key[2], mode.value] as const,
   () => {
+    if (mode.value === 'window') void hydrateCardMeta(records.value)
     void loadRecord(currentRecord.value)
     if (mode.value === 'closed') viewingSeed.value = ''
   },
@@ -431,6 +471,9 @@ watch(
 watch(
   () => [slotId.value, branchId.value].join('/'),
   () => {
+    hydrateSeq++
+    loadSeq++
+    widgetScanCache.clear()
     close()
     activeId.value = ''
   },
@@ -483,8 +526,10 @@ onBeforeUnmount(() => {
     >
       <div
         class="seed-aperture-surface"
-        :style="isWindow || (mode === 'open' && isWidgetEntry) ? undefined : { clipPath: `url(#${clipId})`, WebkitClipPath: `url(#${clipId})` }"
-        :class="{ 'is-rect': isWindow || (mode === 'open' && isWidgetEntry) }"
+        :style="mode === 'closed' || isWindow || (mode === 'open' && isWidgetEntry)
+          ? undefined
+          : { clipPath: `url(#${clipId})`, WebkitClipPath: `url(#${clipId})` }"
+        :class="{ 'is-rect': isWindow || (mode === 'open' && isWidgetEntry), 'is-lens': mode === 'closed' }"
       >
         <div v-if="isWindow" class="seed-window" @pointerdown.stop>
           <div class="seed-window-head">
@@ -625,7 +670,7 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <svg v-if="!isWindow && !(mode === 'open' && isWidgetEntry)" class="seed-rim-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+      <svg v-if="mode === 'open' && !isWidgetEntry" class="seed-rim-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
         <path :d="spec.strokePath" class="seed-rim-outer" />
         <path :d="spec.strokePath" class="seed-rim-inner" />
       </svg>
@@ -648,6 +693,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   pointer-events: none;
+  contain: layout style;
 }
 @media (max-width: 959px) {
   .seed-aperture-shell {
@@ -661,10 +707,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
   touch-action: none;
   user-select: none;
-  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, .07)) drop-shadow(0 1px 2px rgba(0, 0, 0, .04));
+  border-radius: 999px;
   transition:
-    width 190ms cubic-bezier(.22, 1, .36, 1),
-    height 190ms cubic-bezier(.22, 1, .36, 1),
+    width 210ms cubic-bezier(.22, 1, .36, 1),
+    height 210ms cubic-bezier(.22, 1, .36, 1),
     filter 180ms cubic-bezier(.4, 0, .2, 1);
 }
 .seed-aperture-shell.is-open .seed-aperture-stage {
@@ -687,26 +733,60 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--zz-glass-bg, rgba(255, 255, 255, .94));
-  backdrop-filter: blur(22px) saturate(1.45);
-  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  background: var(--zz-glass-bg, rgba(255, 255, 255, .18));
+  backdrop-filter: var(--zz-glass-blur, blur(4px) saturate(1.9) contrast(1.06));
+  -webkit-backdrop-filter: var(--zz-glass-blur, blur(4px) saturate(1.9) contrast(1.06));
+}
+.seed-aperture-shell.is-open .seed-aperture-surface {
+  background: var(--zz-glass-bg-strong, rgba(255, 255, 255, .72));
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+}
+/* Default visible glass circle across ALL themes/materials (natural, soft, night, paper tones) */
+.seed-aperture-surface.is-lens {
+  background: var(--zz-glass-bg, var(--chat-lift, rgba(255, 255, 255, .88)));
+  backdrop-filter: var(--zz-glass-blur, blur(10px) saturate(1.4));
+  -webkit-backdrop-filter: var(--zz-glass-blur, blur(10px) saturate(1.4));
+  border: 1px solid var(--chat-frame, rgba(28, 27, 25, .12));
+  box-shadow: 0 2px 10px rgba(28, 27, 25, .07);
+  border-radius: 999px;
+  box-sizing: border-box;
+}
+:global(:root[data-theme=night]) .seed-aperture-surface.is-lens,
+:global(:root[data-skin=night]) .seed-aperture-surface.is-lens {
+  background: var(--zz-glass-bg, rgba(28, 30, 36, .84));
+  border-color: rgba(255, 255, 255, .18);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .42);
+}
+/* Only let liquid-glass.ts take over transparently when it is actually mounted */
+.seed-aperture-stage[data-liquid-glass] .seed-aperture-surface.is-lens {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
 }
 .seed-aperture-surface.is-rect {
   border-radius: 20px;
-  border: 1px solid var(--chat-frame, rgba(28, 27, 25, .10));
+  border: 1px solid var(--zz-glass-border, rgba(255, 255, 255, .82));
+  box-shadow: var(--zz-glass-bevel, inset 0 1px 0 rgba(255, 255, 255, .96));
 }
 :global(:root[data-theme=night]) .seed-aperture-surface,
 :global(:root[data-skin=night]) .seed-aperture-surface {
-  background: rgba(24, 26, 32, .92);
+  background: var(--zz-glass-bg, rgba(18, 20, 26, .24));
+}
+:global(:root[data-theme=night]) .seed-aperture-shell.is-open .seed-aperture-surface,
+:global(:root[data-skin=night]) .seed-aperture-shell.is-open .seed-aperture-surface {
+  background: var(--zz-glass-bg-strong, rgba(22, 24, 30, .74));
 }
 
 .seed-rim-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.seed-rim-outer { fill: none; stroke: rgba(28, 27, 25, .10); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.seed-rim-inner { fill: none; stroke: rgba(255, 255, 255, .85); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.seed-rim-outer { fill: none; stroke: rgba(28, 27, 25, .10); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.seed-rim-inner { fill: none; stroke: url(#seed-prism-rim); stroke-width: 1.4; vector-effect: non-scaling-stroke; opacity: .9; }
 :global(:root[data-theme=night]) .seed-rim-outer,
-:global(:root[data-skin=night]) .seed-rim-outer { stroke: rgba(255, 255, 255, .18); }
+:global(:root[data-skin=night]) .seed-rim-outer { stroke: rgba(255, 255, 255, .20); }
 :global(:root[data-theme=night]) .seed-rim-inner,
-:global(:root[data-skin=night]) .seed-rim-inner { stroke: rgba(255, 255, 255, .12); }
+:global(:root[data-skin=night]) .seed-rim-inner { opacity: .68; }
 
 .seed-unseen-dot {
   position: absolute;

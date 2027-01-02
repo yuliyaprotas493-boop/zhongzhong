@@ -129,6 +129,88 @@ body,
   background: transparent !important;
 }
 
+/* 全局长按显隐标签（Peek-on-Hold）：平时隐藏文字保持纯粹，长按空白处或按住 Alt 暂时浮现 */
+[data-peek-label] {
+  position: relative;
+}
+[data-peek-label]::after {
+  content: attr(data-peek-label);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%) translateY(2px);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--chat-ink, #1C1B19);
+  color: var(--chat-paper, #FFFFFF);
+  font: 500 11px/1.25 var(--sans);
+  letter-spacing: .01em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms cubic-bezier(.4, 0, .2, 1), transform 160ms cubic-bezier(.4, 0, .2, 1);
+  z-index: 35;
+}
+:root[data-zz-peek="1"] [data-peek-label]::after {
+  opacity: .92;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* 段尾极简朗读图标：平时完全隐藏且不占排版空间，仅在悬停该段 / 长按显隐(Peek) / 朗读中浮现 */
+.prose-para {
+  position: relative;
+}
+.tts-button {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--zz-glass-bg, rgba(255, 255, 255, .92));
+  color: var(--chat-quiet, #66666B);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(.9);
+  cursor: pointer;
+  z-index: 4;
+  transition: opacity 150ms cubic-bezier(.4, 0, .2, 1), transform 150ms cubic-bezier(.4, 0, .2, 1), color 150ms cubic-bezier(.4, 0, .2, 1), background 150ms cubic-bezier(.4, 0, .2, 1);
+}
+:root[data-theme=night] .tts-button,
+:root[data-skin=night] .tts-button {
+  background: rgba(24, 26, 32, .88);
+}
+.tts-button svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+@media (hover: hover) {
+  .prose-para:hover .tts-button,
+  .tts-button:hover {
+    opacity: .92;
+    pointer-events: auto;
+    transform: scale(1);
+    color: var(--chat-ink, #1C1B19);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+  }
+}
+.tts-button.is-speaking,
+:root[data-zz-peek="1"] .tts-button {
+  opacity: .95;
+  pointer-events: auto;
+  transform: scale(1);
+}
+.tts-button.is-speaking {
+  color: var(--chat-leaf, #B4532A);
+  background: color-mix(in srgb, var(--chat-leaf, #B4532A) 12%, var(--chat-paper, #FFFFFF));
+}
+
 /* 全站统一圆形 / 胶囊图标按钮原语 */
 .app .edition :is(
   .chat-top > .top-icon,
@@ -339,50 +421,50 @@ body,
   }
 }
 
-/* 6. 美术馆级艺术材料 × OriginOS 7 三档液态玻璃（自动 / 真实 / 自然 / 柔和 + 点触光感） */
+/* 6. 真实光学液态玻璃（超低模糊 + SVG 三通道 RGB 棱镜色散 + 干净锐利倒角） */
 :root[data-material=real],
 :root[data-material=natural] {
-  --zz-glass-bg: rgba(254, 252, 248, .80);
-  --zz-glass-bg-strong: rgba(254, 252, 248, .90);
-  --zz-glass-blur: blur(20px) saturate(1.45);
-  --zz-glass-border: rgba(255, 255, 255, .92);
+  --zz-glass-bg: rgba(255, 255, 255, .14);
+  --zz-glass-bg-strong: rgba(255, 255, 255, .56);
+  --zz-glass-blur: blur(4px) saturate(1.9) contrast(1.06) brightness(1.03);
+  --zz-glass-border: rgba(255, 255, 255, .78);
   --zz-glass-bevel:
-    inset 0 1px 0.5px rgba(255, 255, 255, .98),
-    inset 0 -0.5px 0 rgba(255, 255, 255, .70),
-    0 0 0 0.5px rgba(28, 27, 25, .075);
+    inset 0 1px 0 rgba(255, 255, 255, .98),
+    inset 0 -1px 0 rgba(28, 27, 25, .09),
+    inset 0 -2px 4px rgba(255, 255, 255, .36),
+    0 0 0 0.5px rgba(28, 27, 25, .11);
   --zz-glass-shadow:
     var(--zz-glass-bevel),
-    0 4px 16px -2px rgba(28, 27, 25, .08),
-    0 1px 3px rgba(28, 27, 25, .04);
+    0 8px 22px -6px rgba(28, 27, 25, .13),
+    0 2px 5px rgba(28, 27, 25, .06);
   --zz-glass-shadow-focus:
-    inset 0 1px 0.5px rgba(255, 255, 255, 1),
-    0 0 0 1px rgba(180, 83, 42, .28),
-    0 0 0 4px rgba(180, 83, 42, .07),
-    0 8px 22px -4px rgba(28, 27, 25, .12);
-  --zz-tl-color: rgba(255, 248, 232, .68);
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(28, 27, 25, .12),
+    0 0 0 1px rgba(28, 27, 25, .16),
+    0 12px 28px -6px rgba(28, 27, 25, .16);
+  --zz-tl-color: rgba(255, 252, 244, .78);
 }
 
 :root[data-material=real][data-theme=night],
 :root[data-material=real][data-skin=night],
 :root[data-material=natural][data-theme=night],
 :root[data-material=natural][data-skin=night] {
-  --zz-glass-bg: rgba(26, 28, 34, .60);
-  --zz-glass-bg-strong: rgba(30, 32, 38, .82);
-  --zz-glass-blur: blur(20px) saturate(1.55);
-  --zz-glass-border: rgba(255, 255, 255, .16);
+  --zz-glass-bg: rgba(18, 20, 26, .22);
+  --zz-glass-bg-strong: rgba(22, 24, 30, .60);
+  --zz-glass-blur: blur(5px) saturate(1.85) contrast(1.08) brightness(1.08);
+  --zz-glass-border: rgba(255, 255, 255, .24);
   --zz-glass-bevel:
-    inset 0 1px 0.5px rgba(255, 255, 255, .28),
-    inset 0 -0.5px 0.5px rgba(255, 255, 255, .10),
-    0 0 0 0.5px rgba(255, 255, 255, .15);
+    inset 0 1px 0 rgba(255, 255, 255, .52),
+    inset 0 -1px 0 rgba(255, 255, 255, .16),
+    0 0 0 0.5px rgba(255, 255, 255, .20);
   --zz-glass-shadow:
     var(--zz-glass-bevel),
-    0 6px 22px -4px rgba(0, 0, 0, .54);
+    0 10px 26px -4px rgba(0, 0, 0, .60);
   --zz-glass-shadow-focus:
-    inset 0 1px 0.5px rgba(255, 255, 255, .36),
-    0 0 0 1px rgba(226, 155, 116, .38),
-    0 0 0 4px rgba(226, 155, 116, .10),
-    0 10px 28px -4px rgba(0, 0, 0, .62);
-  --zz-tl-color: rgba(222, 234, 252, .30);
+    inset 0 1px 0 rgba(255, 255, 255, .64),
+    0 0 0 1px rgba(255, 255, 255, .28),
+    0 14px 32px -4px rgba(0, 0, 0, .68);
+  --zz-tl-color: rgba(226, 240, 255, .40);
 }
 
 /* 统一规整几何：圆形按钮 38px，胶囊/药丸 999px，展开托盘/菜单 20px */
@@ -453,24 +535,40 @@ body,
   pointer-events: auto;
 }
 
-/* 真实档：磨砂弧形玻璃，移除 26px 偏移浊影，仅保留贴合边缘的柔和环境光与高光 */
+/* 真实档：释放 liquid-glass.css 原生完整光学层次（底折射影 + 焦散光环 + 弧面高光 + 双侧折边） */
 :root[data-material=real] .app .book-frame.edition [data-liquid-glass] {
-  --lg-shadow-o: 0;
-  --lg-caustic-o: 0;
-  --lg-underlay: 0.14;
-  --lg-spec: 0.36;
-  --lg-tint: rgba(254, 252, 248, 0.76);
+  --lg-shadow-o: 0.22;
+  --lg-caustic-o: 0.72;
+  --lg-underlay: 0.10;
+  --lg-spec: 0.42;
+  --lg-glint-sat: 2.8;
+  --lg-rim-sat: 2.0;
+  --lg-tint: rgba(255, 255, 255, 0.08);
   background: transparent;
   border-color: transparent;
-  box-shadow: var(--zz-glass-shadow);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .94),
+    inset 0 -1px 0 rgba(28, 27, 25, .07),
+    0 0 0 0.5px rgba(28, 27, 25, .08);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+:root[data-material=real] .app .book-frame.edition .seed-aperture-stage[data-liquid-glass] {
+  --lg-underlay: 0.02;
+  --lg-tint: rgba(255, 255, 255, 0.02);
+  --lg-spec: 0.50;
+}
 :root[data-material=real][data-theme=night] .app .book-frame.edition [data-liquid-glass],
 :root[data-material=real][data-skin=night] .app .book-frame.edition [data-liquid-glass] {
-  --lg-underlay: 0.04;
-  --lg-spec: 0.30;
-  --lg-tint: rgba(26, 28, 34, 0.58);
+  --lg-shadow-o: 0;
+  --lg-caustic-o: 0.24;
+  --lg-underlay: 0.03;
+  --lg-spec: 0.52;
+  --lg-tint: rgba(18, 20, 26, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .44),
+    inset 0 -1px 0 rgba(255, 255, 255, .12),
+    0 0 0 0.5px rgba(255, 255, 255, .16);
 }
 :root[data-material=real] .app .book-frame.edition .chat-compose[data-liquid-glass]:focus-within {
   box-shadow: var(--zz-glass-shadow-focus);
@@ -488,8 +586,31 @@ body,
   box-shadow: var(--zz-glass-shadow-focus);
 }
 
-/* 弹层、菜单、抽屉与轻提示（真实 & 自然档共用光学玻璃） */
+/* 丝滑 60fps 微动效：动画只落在图标(svg)上，绝不触碰液态玻璃宿主 backdrop root */
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition .chat-top .top-icon,
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition .story-jump-dock .ed-jump {
+  transition: box-shadow 160ms cubic-bezier(.4, 0, .2, 1), background-color 140ms ease;
+}
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition :is(.chat-top .top-icon, .story-jump-dock .ed-jump) svg {
+  transition: transform 280ms cubic-bezier(.34, 1.56, .64, 1);
+}
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition :is(.chat-top .top-icon, .story-jump-dock .ed-jump):active svg {
+  transform: scale(.82);
+  transition-duration: 85ms;
+  transition-timing-function: cubic-bezier(.4, 0, .2, 1);
+}
+@media (hover: hover) {
+  :root:is([data-material=real], [data-material=natural]) .app .book-frame.edition :is(.chat-top .top-icon, .story-jump-dock .ed-jump):hover svg {
+    transform: scale(1.12);
+  }
+}
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition .chat-compose {
+  transition: box-shadow 180ms cubic-bezier(.4, 0, .2, 1);
+}
+
+/* 弹层、菜单、抽屉、消息浮条与轻提示（真实 & 自然档共用光学玻璃） */
 :root:is([data-material=real], [data-material=natural]) .app .book-frame.edition .chat-compose .chat-menu,
+:root:is([data-material=real], [data-material=natural]) .app .message-tools,
 :root:is([data-material=real], [data-material=natural]) .app .toast,
 :root:is([data-material=real], [data-material=natural]) .app .ed-settings .settings-viewport,
 :root:is([data-material=real], [data-material=natural]) .app .book-frame.edition .chat-drawer {

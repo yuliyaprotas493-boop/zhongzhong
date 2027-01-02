@@ -4312,11 +4312,11 @@ function onVisibilityPersist() {
       :aria-live="toast === draftConflictHint ? 'polite' : undefined"
       :class="{ show: !!toast, 'has-action': !!toastAction }">{{ toast }}<button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = null">{{ toastAction.label }}</button></div>
     <div ref="ctxMenuEl" :class="{ open: ctxOpen }" :inert="!ctxOpen" @mouseenter="stayTools" @mouseleave="leaveTools" class="message-tools" @wheel="onMessageToolsWheel" @click.stop @keydown.esc="closeCtxMenu">
-      <button aria-label="复制全文" title="复制全文" @click="copyCtx"><MsgCopy/></button>
-      <button v-if="msgEditable" aria-label="编辑" title="编辑" @click="messageAction('编辑')"><MsgPen/></button>
-      <button v-if="msgRegenerable" aria-label="重新生成" title="重新生成" @click="messageAction('重新生成')"><MsgRefresh/></button>
-      <button v-if="!msgUser" aria-label="朗读" title="朗读" @click="messageAction('朗读')"><MsgVoice/></button>
-      <button aria-label="更多消息操作" :aria-expanded="msgMore" @click="expandMessageMenu"><MsgMore/></button>
+      <button aria-label="复制全文" title="复制全文" data-peek-label="复制" @click="copyCtx"><MsgCopy/></button>
+      <button v-if="msgEditable" aria-label="编辑" title="编辑" data-peek-label="编辑" @click="messageAction('编辑')"><MsgPen/></button>
+      <button v-if="msgRegenerable" aria-label="重新生成" title="重新生成" data-peek-label="重新生成" @click="messageAction('重新生成')"><MsgRefresh/></button>
+      <button v-if="!msgUser" aria-label="朗读" title="朗读" data-peek-label="朗读" @click="messageAction('朗读')"><MsgVoice/></button>
+      <button aria-label="更多消息操作" :aria-expanded="msgMore" data-peek-label="更多" @click="expandMessageMenu"><MsgMore/></button>
       <div v-if="ctxPassage && (contextOwner==='explicit' || msgMore)" class="passage-actions">
         <button type="button" @click="quoteCtx">引用</button>
         <button type="button" :aria-pressed="markedAt(msgIndex,ctxPassage,'favorite')" @click="markCtx('favorite')">{{markedAt(msgIndex,ctxPassage,'favorite')?'取消收藏':'收藏'}}</button>

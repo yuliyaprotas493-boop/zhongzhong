@@ -7,6 +7,7 @@ const selector = [
   '.book-frame.edition .chat-top .top-actions > .top-icon',
   '.book-frame.edition .chat-top > button.top-title',
   '.book-frame.edition .chat-back button',
+  '.book-frame.edition .seed-aperture-shell:not(.is-open) .seed-aperture-stage',
   '.toast.show',
 ].join(',');
 
@@ -18,10 +19,13 @@ function isDarkMode() {
 }
 
 function lensProfile(host: HTMLElement) {
-  if (host.matches('.chat-compose.is-compact, .ed-jump, .top-icon, button.top-title, .chat-back button, .toast')) {
-    return { key: 'pill', radius: 999, rim: 0.72, blur: 10, saturate: 1.45, reflect: true, reflectStrength: 1.05, promote: false };
+  if (host.matches('.seed-aperture-stage')) {
+    return { key: 'seed', radius: 999, rim: 0.96, blur: 0.6, saturate: 1.55, reflect: true, reflectStrength: 1.35, promote: false };
   }
-  return { key: 'tray', radius: 20, rim: 0.75, blur: 12, saturate: 1.45, reflect: true, reflectStrength: 1.0, promote: false };
+  if (host.matches('.chat-compose.is-compact, .ed-jump, .top-icon, button.top-title, .chat-back button, .toast')) {
+    return { key: 'pill', radius: 999, rim: 0.96, blur: 1.4, saturate: 1.65, reflect: true, reflectStrength: 1.32, promote: false };
+  }
+  return { key: 'tray', radius: 20, rim: 0.98, blur: 2.2, saturate: 1.7, reflect: true, reflectStrength: 1.28, promote: false };
 }
 
 export function mountLiquidGlass(app: HTMLElement) {
