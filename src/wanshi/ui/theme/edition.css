@@ -43,7 +43,7 @@
 .app .edition .feed .assistant-group {color:var(--ink);margin:0;width:100%;max-width:100%;min-width:0;padding:0}
 .app .edition .feed .assistant-group>[data-block-id] {min-width:0;max-width:100%;box-sizing:border-box}
 .app .edition .feed .prose {padding:0;margin:0;max-width:100%;color:var(--ink);
-  font-family:var(--ed-prose);font-weight:400;font-size:var(--reading-size,17px);
+  font-family:var(--reading-font,var(--ed-prose));font-weight:400;font-size:var(--reading-size,17px);
   line-height:var(--reading-leading,1.94);letter-spacing:.024em;word-break:normal;overflow-wrap:anywhere}
 .app .edition .feed .prose .prose-para {line-height:inherit;font-size:inherit;letter-spacing:inherit;max-width:100%;
   margin:0 0 var(--para-gap,.82em);text-wrap:pretty;overflow-wrap:anywhere;

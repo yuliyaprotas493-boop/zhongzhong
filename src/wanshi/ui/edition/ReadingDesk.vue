@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { readingSize, readingLeading, readingIndent, readingJustify } from '../readingPreferences'
+import { readingSize, readingLeading, readingIndent, readingJustify, readingFont, READING_FONTS } from '../readingPreferences'
 import { Plus, RotateCcw } from '../icons'
 
 // A typography sample is not an excerpt: never parse a save or reprint a private message here.
@@ -16,14 +16,14 @@ const indentOptions: { value: 0 | 1 | 2; label: string }[] = [
 function adjust(dial:typeof dials[number], n:number) {
   dial.value.value = Math.min(24, Math.max(14,n))
 }
-function reset() { readingSize.value=16; readingLeading.value=18; readingIndent.value=2; readingJustify.value=false }
+function reset() { readingSize.value=16; readingLeading.value=18; readingIndent.value=2; readingJustify.value=false; readingFont.value='sys-serif' }
 </script>
 
 <template>
   <section class="pref-card type-panel">
     <div class="type-heading">
       <h3>{{story?'故事正文':'对话文字'}}</h3>
-      <button type="button" class="type-reset" :disabled="readingSize===16 && readingLeading===18 && readingIndent===2 && !readingJustify" @click="reset">
+      <button type="button" class="type-reset" :disabled="readingSize===16 && readingLeading===18 && readingIndent===2 && !readingJustify && readingFont==='sys-serif'" @click="reset">
         <RotateCcw aria-hidden="true"/>恢复默认
       </button>
     </div>
@@ -47,6 +47,20 @@ function reset() { readingSize.value=16; readingLeading.value=18; readingIndent.
       <output :for="'pref-'+dial.label">{{dial.format(dial.value.value)}}</output>
     </div>
     <template v-if="story">
+      <div class="type-row type-row-wrap">
+        <span>字体</span>
+        <div class="type-chips type-chips-wrap" role="radiogroup" aria-label="正文字体">
+          <button
+            v-for="f in READING_FONTS"
+            :key="f.id"
+            type="button"
+            role="radio"
+            :aria-checked="readingFont===f.id"
+            :class="{ on: readingFont===f.id }"
+            @click="readingFont=f.id"
+          >{{f.label}}</button>
+        </div>
+      </div>
       <div class="type-row">
         <span>首行缩进</span>
         <div class="type-chips" role="radiogroup" aria-label="首行缩进">
@@ -102,7 +116,9 @@ function reset() { readingSize.value=16; readingLeading.value=18; readingIndent.
   text-indent:var(--reading-indent,2em);text-align:var(--reading-align,start)
 }
 .type-row {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;font:450 15px/1.5 var(--sans)}
+.type-row-wrap {flex-wrap:wrap;padding-block:6px}
 .type-chips {display:flex;gap:6px}
+.type-chips-wrap {flex-wrap:wrap;justify-content:flex-end}
 .type-chips button,.type-toggle {
   min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--pref-rule,rgba(0,0,0,.12));
   background:transparent;color:var(--chat-ink);font:13px/1.4 var(--sans);cursor:pointer;
