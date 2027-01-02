@@ -47,7 +47,7 @@ export const CREATION_SKELETON = ['姓名', '性别', '年龄'] as const;
 export function creationFields(genreId: string | undefined): string[] {
   const genre = findGenreMeta(genreId);
   if (!genre) return [];
-  const drawnField = getIdentityPool(genre.id)?.field;
+  const drawnField = genre.id === 'xianxia' ? undefined : getIdentityPool(genre.id)?.field;
   const fields = [...new Set(genre.fields)].filter(field => field !== drawnField);
   // 已有骨架字段位置不动（仙侠/武侠原序不变）；缺的插到前一个骨架字段之后，
   // 使姓名/性别/年龄相邻，其余世界字段原序保留在后。
@@ -77,7 +77,7 @@ const safeParents = new Set([
 ]);
 const own = (obj: object, key: PropertyKey) => Object.hasOwn(obj, key);
 const validCreationKey = (key: string) => key.length <= 40 && new RegExp(STATE_KEY_PATTERN).test(key) && !['__proto__', 'prototype', 'constructor'].includes(key);
-const allowedCreationKey = (key: string, genre: string) => validCreationKey(key) && key !== getIdentityPool(genre)?.field;
+const allowedCreationKey = (key: string, genre: string) => validCreationKey(key) && (genre === 'xianxia' || key !== getIdentityPool(genre)?.field);
 function legalOption(field: string, value: string, genre: string): boolean {
   if (creationValueError(field, value)) return false;
   const categories = categoriesForGenre(genre);

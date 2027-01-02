@@ -70,7 +70,7 @@
     padding-inline:14px; box-sizing:border-box; -webkit-text-stroke:0
   }
   .app .ed-settings .settings-nav .settings-close {margin-left:auto}
-  .app .ed-settings .settings-page .settings-nav .icon-btn {width:34px; height:34px; border-radius:9px}
+  .app .ed-settings .settings-page .settings-nav .icon-btn {width:34px; height:34px; border-radius:999px}
   .app .ed-settings .settings-page .settings-nav .icon-btn::before {display:none}
   .app .ed-settings .ed-directory .quick-reading {padding:0 var(--row-pad) 15px}
   .app .ed-settings .ed-directory .quick-reading>.ed-setting {

@@ -83,25 +83,32 @@ const fieldWrap = (type: string, p: Record<string, any>, control: VNodeChild): V
 // One native option path, including archived Segmented controls. DOM radio names
 // belong to a component instance; the original protocol name is still sent by report().
 const group = (p: Record<string, any>, type: 'Checkbox' | 'Radio' | 'Segmented', handlers?: PrimitiveHandlers) => {
- const label = fieldLabel(type, p);
+ const rawLabel = fieldLabel(type, p);
  const multi = type === 'Checkbox';
  const segmented = type === 'Segmented';
+ const isOuterNature = multi && str(p.name) === '外在性格';
+ const maxPick = isOuterNature ? 2 : Infinity;
+ const picked = multi ? arr(p.value) : [];
+ const label = isOuterNature ? `${rawLabel}（已选 ${picked.length}/${maxPick}）` : rawLabel;
  const instance = getCurrentInstance();
  const name = !multi && instance ? `choice-${instance.uid}-${str(p.name)}` : str(p.name);
  const choices = options(p);
  const controls = choices.map(o => {
-  const disabled = p.disabled === true || o.disabled === true;
+  const isChecked = multi ? picked.includes(o.value) : p.value === o.value;
+  const overCap = multi && !isChecked && picked.length >= maxPick;
+  const disabled = p.disabled === true || o.disabled === true || overCap;
   const text = optText(o.label);
   const onChange = (event: Event) => {
    if (disabled) return;
    const checked = (event.target as HTMLInputElement).checked;
-   const rest = multi ? arr(p.value).filter(v => v !== o.value) : [];
+   if (multi && checked && picked.length >= maxPick) return;
+   const rest = multi ? picked.filter(v => v !== o.value) : [];
    const value = multi ? (checked ? [...rest, o.value] : rest) : o.value;
    report(handlers, 'onInput', type, p, 'value', value);
   };
   return h('label', { key: str(o.value), class: 'g-option', 'data-measure': optionMeasure(text) }, [
    h('input', { name, disabled, type: multi ? 'checkbox' : 'radio', value: str(o.value),
-    'aria-label': text || undefined, checked: multi ? arr(p.value).includes(o.value) : p.value === o.value,
+    'aria-label': text || undefined, checked: isChecked,
     onChange: !disabled && handlers?.onInput ? onChange : undefined }),
    h('span', text),
   ]);

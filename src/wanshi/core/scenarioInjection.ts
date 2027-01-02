@@ -101,7 +101,7 @@ export function scenarioTierLines(sig: ScenarioSignals): string[] {
     // A full universe is still available as a reference, not as a blocking first-scene chore.
     const firstConfirmed = sig.firstChapterAfterCreation === true && sig.phase === 'life' && sig.lifeRounds === 0;
     const text = firstConfirmed && section.book === '故事书' && section.chapter === '世界构建'
-      ? '先兑现玩家已确认身份与已抽底牌，从当前人物、处境、行动和可见后果进入第一幕。沿用已知境界、舆图、势力、资源及账目，不重建、覆盖或预支状态；只补并据实登记眼前行动必须的缺项，未到之地可留传闻。缺少决定本幕因果的资料再查本章或相应记录；其中全局舆图、完整阶梯或多势力的建账是按需长期工作，不是第一段正文的前置。已发生的变化仍按授权、原协议和结算报告，不因本段省略。'
+      ? '先兑现玩家已确认的身份和处境，留白按当地生活补齐。开局意象只在相容时借用，不代表已有经历。从人物熟悉的事和眼前的行动进入第一幕。沿用已知境界、舆图、势力、资源及账目，不重建、覆盖或预支状态；只补并据实登记眼前行动必须的缺项，未到之地可留传闻。缺少决定本幕因果的资料再查本章或相应记录；其中全局舆图、完整阶梯或多势力的建账是按需长期工作，不是第一段正文的前置。已发生的变化仍按授权、原协议和结算报告，不因本段省略。'
       : section.book === '故事书' ? STORY_BOOK[section.chapter] : STORY_PLOT[section.chapter];
     if (!text) continue;
     const paras = text.split('\n').map(line => line.trim()).filter(Boolean);

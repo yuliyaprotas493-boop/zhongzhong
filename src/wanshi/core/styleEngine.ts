@@ -16,7 +16,7 @@ export function rankStyleSamples(context: string, book: readonly StyleSample[] =
 }
 
 function formatStyleSamples(selected: StyleSample[]): string {
-  return ['【小说正文文风参考】', '以下为独立创作范例，不属于当前世界、人物或剧情。', '学习其叙事方法、心理深度、语言节奏与人物表现。', '不得照搬其姓名、事件、设定、台词或情节。', ...selected.map(sample => `【${sample.category}】\n${sample.text}`), '参考结束。依据当前真实剧情独立创作。'].join('\n\n');
+  return ['【小说正文文风参考】', '以下为独立创作范例，不属于当前世界、人物或剧情。', '学习其叙事方法、心理深度、语言节奏与人物表现。', '不得照搬或复用其任何人名、姓氏组合（如范例中的陆衡等）、地名、宗门名、事件、设定、台词或情节。', ...selected.map(sample => `【${sample.category}】\n${sample.text}`), '参考结束。依据当前真实剧情独立创作。'].join('\n\n');
 }
 
 /** 绽给的参考实现：按标签命中取最多 limit 篇，无命中时用库里第一篇通用范例。 */

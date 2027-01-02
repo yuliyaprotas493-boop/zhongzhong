@@ -1,3 +1,5 @@
+import { mortalCreationCard } from '../genui/mortalCreation';
+import { creation as mortalCreation } from '../text/worlds/mortal';
 import type { GameState } from '../types';
 import { getGenre } from '../text/genres';
 import { egiProtocolFor } from '../text/egiProtocol';
@@ -9,6 +11,16 @@ import { CREATION_INTENT, creationKeys } from '../genui/creationContract';
 /** 创角是业务阶段，不是 E13 等人生创作预设。保持同一份配置，仅选择正确的请求契约。 */
 export function creationRequestContract(st: Pick<GameState, 'genre' | 'identityDraw'> & Partial<Pick<GameState, 'openingDraws' | 'chronicle'>>): Record<string, string> {
   const genre = getGenre(st.genre);
+  if (genre.id === 'xianxia') {
+    return {
+      contract: '创角仅使用宿主 wanshi-ui 卡片。讨论时按玩家的问题回答。需要创角时直接交付下面这张卡，不写前言、教程、提示词或后续菜单。',
+      genreRules: genre.rules,
+      adaptation: st.chronicle?.['适配表'] ?? '',
+      creation: mortalCreation,
+      genui: ['下方为唯一待交付的卡片，原样保留空值、绑定和提交动作。', '```wanshi-ui',
+        JSON.stringify(mortalCreationCard()), '```'].join('\n'),
+    };
+  }
   const drawn = getIdentityPool(genre.id);
   return {
     contract: CREATION_PHASE_CONTRACT,

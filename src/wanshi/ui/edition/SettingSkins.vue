@@ -1,16 +1,34 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Check } from '../icons'
-import { detectDeviceMaterial, resolveMaterial, type MaterialMode, type Skin } from '../theme/appearance'
+import { detectDeviceMaterial, resolveMaterial, type MaterialMode, type PaperTone, type Skin } from '../theme/appearance'
 
 const skin = defineModel<Skin>({ required: true })
+const paper = defineModel<PaperTone>('paper', { default: 'white' })
 const material = defineModel<MaterialMode>('material', { default: 'auto' })
 const touchLight = defineModel<boolean>('touchLight', { default: true })
 
-const options = [
-  { id: 'original', name: '素纸', sub: '楮纸 · 冰透琉璃' },
-  { id: 'night', name: '夜读', sub: '端砚 · 烟熏水晶' },
+const paperOptions = [
+  { id: 'white', name: '纯白' },
+  { id: 'warm', name: '暖纸' },
+  { id: 'mist', name: '冷灰' },
+  { id: 'celadon', name: '青瓷' },
 ] as const
+
+const paperSub = computed(() =>
+  paper.value === 'warm'
+    ? '楮纸 · 冰透琉璃'
+    : paper.value === 'mist'
+      ? '冷灰 · 冰透琉璃'
+      : paper.value === 'celadon'
+        ? '青瓷 · 冰透琉璃'
+        : '纯白 · 冰透琉璃',
+)
+
+const options = computed(() => [
+  { id: 'original', name: '素纸', sub: paperSub.value },
+  { id: 'night', name: '夜读', sub: '端砚 · 烟熏水晶' },
+] as const)
 
 const materialOptions = [
   { id: 'auto', name: '自动' },
@@ -27,7 +45,7 @@ const detectedLabel = computed(() => `当前设备：${tierNames[detectDeviceMat
 <template>
   <div class="appearance-panel">
     <div class="ed-skins paper-swatches" role="group" aria-label="外观">
-      <button v-for="option in options" :key="option.id" type="button" class="ed-skin" :data-tone="option.id"
+      <button v-for="option in options" :key="option.id" type="button" class="ed-skin" :data-tone="option.id" :data-paper="option.id === 'original' ? paper : undefined"
         :aria-pressed="skin === option.id" @click="skin = option.id">
         <span class="swatch-stage" aria-hidden="true">
           <span class="swatch-lines">
@@ -43,6 +61,18 @@ const detectedLabel = computed(() => `当前设备：${tierNames[detectDeviceMat
         </span>
         <i v-if="skin === option.id" class="swatch-check" aria-hidden="true"><Check /></i>
       </button>
+    </div>
+
+    <div v-if="skin === 'original'" class="material-row">
+      <div class="material-head">
+        <span>素纸底色</span>
+      </div>
+      <div class="material-seg paper-seg" role="group" aria-label="素纸底色">
+        <button v-for="opt in paperOptions" :key="opt.id" type="button"
+          :aria-pressed="paper === opt.id" @click="paper = opt.id">
+          {{ opt.name }}
+        </button>
+      </div>
     </div>
 
     <div class="material-row">
@@ -92,11 +122,20 @@ const detectedLabel = computed(() => `当前设备：${tierNames[detectDeviceMat
   min-height: 104px;
   border-radius: 14px;
   border: 1px solid rgba(28, 26, 23, .11);
-  background: #FAF8F4;
+  background: #FFFFFF;
   color: #1C1B19;
   box-shadow: var(--zz-elev-card);
   cursor: pointer;
   transition: transform 150ms var(--zz-ease, cubic-bezier(.4, 0, .2, 1)), border-color 150ms var(--zz-ease, cubic-bezier(.4, 0, .2, 1)), box-shadow 150ms var(--zz-ease, cubic-bezier(.4, 0, .2, 1));
+}
+.ed-settings .paper-swatches button[data-paper=warm] {
+  background: #FAF8F4;
+}
+.ed-settings .paper-swatches button[data-paper=mist] {
+  background: #F4F6F9;
+}
+.ed-settings .paper-swatches button[data-paper=celadon] {
+  background: #F1F5F2;
 }
 .ed-settings .paper-swatches button[data-tone=night] {
   border-color: rgba(255, 255, 255, .10);
@@ -124,8 +163,17 @@ const detectedLabel = computed(() => `当前设备：${tierNames[detectDeviceMat
   height: 58px;
   padding: 9px 10px 7px;
   border-radius: 9px;
-  background: #F6F4EE;
+  background: #F5F5F5;
   overflow: hidden;
+}
+[data-paper=warm] .swatch-stage {
+  background: #F6F4EE;
+}
+[data-paper=mist] .swatch-stage {
+  background: #ECEFF4;
+}
+[data-paper=celadon] .swatch-stage {
+  background: #E7EEEA;
 }
 [data-tone=night] .swatch-stage {
   background: #0D0E10;

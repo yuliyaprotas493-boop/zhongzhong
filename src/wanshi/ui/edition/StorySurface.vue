@@ -17,10 +17,12 @@ defineExpose({ menuButton, feed, paper })
 <template>
   <div class="story-desk" :class="{ 'drawer-open':menuOpen, 'plain-chat':chat, 'has-scroll-title':scrollTitle }">
     <ChatHeader ref="header" :title="title" :chat="chat" :model="model" :mobile="mobile" :show-menu="showMenu"
-      :scroll-title="scrollTitle" @list="emit('list')" @model="emit('model')"/>
+      :scroll-title="scrollTitle" @list="emit('list')" @model="emit('model')">
+      <slot name="actions"/>
+    </ChatHeader>
     <main ref="feed" class="feed" :aria-label="chat ? '对话消息' : '故事正文'" tabindex="0" v-bind="$attrs">
       <div ref="paper" class="feed-inner">
-        <header v-if="scrollTitle" class="story-scroll-title" :class="{ 'is-story': !chat }">
+        <header v-if="scrollTitle && chat" class="story-scroll-title">
           <h1 :title="heading">{{ heading }}</h1>
         </header>
         <button v-if="earlier" type="button" class="earlier-leaf" @click="emit('earlier')">
@@ -34,6 +36,8 @@ defineExpose({ menuButton, feed, paper })
       <slot name="composer"/>
     </div>
     <slot name="drawer"/>
+    <slot name="side"/>
+    <slot name="overlay"/>
   </div>
 </template>
 
@@ -42,7 +46,7 @@ defineExpose({ menuButton, feed, paper })
   display:grid;grid-template-areas:"heading" "story" "entry";grid-template-rows:auto minmax(0,1fr) auto;
   grid-template-columns:minmax(0,1fr);isolation:isolate;overflow:clip;
 }
-.story-desk .chat-top {grid-area:heading}
+.story-desk .chat-top {grid-area:heading;z-index:20;position:relative}
 .book-stage .story-desk.has-scroll-title > .chat-top {
   grid-row:1;grid-column:1;z-index:6;
 }

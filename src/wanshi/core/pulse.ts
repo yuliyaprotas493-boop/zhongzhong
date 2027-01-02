@@ -23,7 +23,7 @@ export function buildPulseContextFullScan(st: GameState): string {
   // ① 主线脉搏：窗口内没有任何重要事件（importance≥2）→ 剧情停摆告警
   const important = recent.filter(e => e.importance >= 2);
   if (!important.length) {
-    sections.push('【主线脉搏】最近 ' + PULSE_WINDOW / 2 + ' 轮没有任何重要事件（重要性≥2）：例行公事不许凑轮次。开一个新的阶段方向——新目标、期限、代价三者齐备；或让一桩已埋的钩子当场引爆。');
+    sections.push((st.genre ?? 'xianxia') === 'xianxia' ? '【主线脉搏】近期少有大事。先看玩家是否在品味眼前生活。若确实重复，兑现一件已经具备条件的变化，或呈现熟悉之处的新发现。不要硬加危机、目标与期限。' : '【主线脉搏】最近 ' + PULSE_WINDOW / 2 + ' 轮没有任何重要事件（重要性≥2）：例行公事不许凑轮次。开一个新的阶段方向——新目标、期限、代价三者齐备；或让一桩已埋的钩子当场引爆。');
   }
 
   // ② 人物脉搏：窗口内登记过心愿的人物，除心愿本身外没有别的新事件 → 心愿没被推进
@@ -37,13 +37,13 @@ export function buildPulseContextFullScan(st: GameState): string {
     }
   }
   if (stale.length) {
-    sections.push('【人物脉搏】以下人物近期表达了个人心愿，但心愿之后没有新进展：安排一次推进——心愿受挫、迈出一步或主动放弃都行，不许让人物停在原地等差事：\n' + stale.map(x => '· ' + x).join('\n'));
+    sections.push((st.genre ?? 'xianxia') === 'xianxia' ? '【人物脉搏】这些人的心愿尚未见后续。按各自的能力、处境和时间判断进展，也可以尚未行动。只写玩家能知道的部分。' + '\n' + stale.map(x => '· ' + x).join('\n') : '【人物脉搏】以下人物近期表达了个人心愿，但心愿之后没有新进展：安排一次推进——心愿受挫、迈出一步或主动放弃都行，不许让人物停在原地等差事：\n' + stale.map(x => '· ' + x).join('\n'));
   }
 
   // ④ 琐事脉搏：窗口内事件不少但几乎全是琐事（importance=1）→ 提醒跳时间（雷总 11-23 令：百轮全是琐事，100 章还在炼气一层）
   const trivial = recent.filter(e => e.importance < 2);
   if (important.length && recent.length >= 8 && trivial.length / recent.length >= 0.75) {
-    sections.push('【琐事脉搏】最近 ' + PULSE_WINDOW / 2 + ' 轮的事件几乎全是琐事（重要性=1 占 ' + Math.round((trivial.length / recent.length) * 100) + '%）：剧情在原地打转。用时间跳跃把日常压成一两句过渡，直接推进到下一个有戏的节点；或开新方向、引爆旧钩子。不许把一日拆成数轮写。');
+    sections.push((st.genre ?? 'xianxia') === 'xianxia' ? '【琐事脉搏】近期小事很多。保留玩家愿意亲历的部分，获准跨时才略写重复。让已有投入显出差别。' : '【琐事脉搏】最近 ' + PULSE_WINDOW / 2 + ' 轮的事件几乎全是琐事（重要性=1 占 ' + Math.round((trivial.length / recent.length) * 100) + '%）：剧情在原地打转。用时间跳跃把日常压成一两句过渡，直接推进到下一个有戏的节点；或开新方向、引爆旧钩子。不许把一日拆成数轮写。');
   }
 
   // 选项检查已移除：模型自主决定交互形式，不再强制固定格式
@@ -67,7 +67,7 @@ export function buildPulseContext(st: GameState): string {
   // ① 主线脉搏：窗口内没有任何重要事件（importance≥2）→ 剧情停摆告警
   const important = recent.filter(e => e.importance >= 2);
   if (!important.length) {
-    sections.push('【主线脉搏】最近 ' + PULSE_WINDOW / 2 + ' 轮没有任何重要事件（重要性≥2）：例行公事不许凑轮次。开一个新的阶段方向——新目标、期限、代价三者齐备；或让一桩已埋的钩子当场引爆。');
+    sections.push((st.genre ?? 'xianxia') === 'xianxia' ? '【主线脉搏】近期少有大事。先看玩家是否在品味眼前生活。若确实重复，兑现一件已经具备条件的变化，或呈现熟悉之处的新发现。不要硬加危机、目标与期限。' : '【主线脉搏】最近 ' + PULSE_WINDOW / 2 + ' 轮没有任何重要事件（重要性≥2）：例行公事不许凑轮次。开一个新的阶段方向——新目标、期限、代价三者齐备；或让一桩已埋的钩子当场引爆。');
   }
 
   // ② 人物脉搏：窗口内登记过心愿的人物，除心愿本身外没有别的新事件 → 心愿没被推进
@@ -86,13 +86,13 @@ export function buildPulseContext(st: GameState): string {
     }
   }
   if (stale.length) {
-    sections.push('【人物脉搏】以下人物近期表达了个人心愿，但心愿之后没有新进展：安排一次推进——心愿受挫、迈出一步或主动放弃都行，不许让人物停在原地等差事：\n' + stale.map(x => '· ' + x).join('\n'));
+    sections.push((st.genre ?? 'xianxia') === 'xianxia' ? '【人物脉搏】这些人的心愿尚未见后续。按各自的能力、处境和时间判断进展，也可以尚未行动。只写玩家能知道的部分。' + '\n' + stale.map(x => '· ' + x).join('\n') : '【人物脉搏】以下人物近期表达了个人心愿，但心愿之后没有新进展：安排一次推进——心愿受挫、迈出一步或主动放弃都行，不许让人物停在原地等差事：\n' + stale.map(x => '· ' + x).join('\n'));
   }
 
   // ④ 琐事脉搏：窗口内事件不少但几乎全是琐事（importance=1）→ 提醒跳时间（雷总 11-23 令：百轮全是琐事，100 章还在炼气一层）
   const trivial = recent.filter(e => e.importance < 2);
   if (important.length && recent.length >= 8 && trivial.length / recent.length >= 0.75) {
-    sections.push('【琐事脉搏】最近 ' + PULSE_WINDOW / 2 + ' 轮的事件几乎全是琐事（重要性=1 占 ' + Math.round((trivial.length / recent.length) * 100) + '%）：剧情在原地打转。用时间跳跃把日常压成一两句过渡，直接推进到下一个有戏的节点；或开新方向、引爆旧钩子。不许把一日拆成数轮写。');
+    sections.push((st.genre ?? 'xianxia') === 'xianxia' ? '【琐事脉搏】近期小事很多。保留玩家愿意亲历的部分，获准跨时才略写重复。让已有投入显出差别。' : '【琐事脉搏】最近 ' + PULSE_WINDOW / 2 + ' 轮的事件几乎全是琐事（重要性=1 占 ' + Math.round((trivial.length / recent.length) * 100) + '%）：剧情在原地打转。用时间跳跃把日常压成一两句过渡，直接推进到下一个有戏的节点；或开新方向、引爆旧钩子。不许把一日拆成数轮写。');
   }
 
   // 选项检查已移除：模型自主决定交互形式，不再强制固定格式

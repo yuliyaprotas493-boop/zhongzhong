@@ -1074,8 +1074,9 @@ export function imageApiReady(): boolean {
 }
 
 /* —— 生图提示词模板（雷总 11-23 定稿，只用这一版）：画风母词 + 人物资料 + 画面要求 —— */
-const IMAGE_PROMPT_STYLE = '\n\n精致中国仙侠题材二维手绘人物原画。脸部采用清楚、自然、准确的工笔式人物线描，五官与骨相可信，眼神和神态具有符合角色性格的表现力；面部有细腻、真实的灰阶明暗和适量柔和过渡，不过度写实或磨皮。头发由清晰主发束、方向明确的细发丝与适度浓淡墨层次组成。传统仙侠衣袍具有真实的内外衣结构、丰富的织物质感、自然垂坠衣褶、干笔飞白与克制的淡墨晕染；玉石、金属、丝绸和织锦材质有区别。采用协调的低至中饱和东方设色，根据角色选择墨黑、月白、银灰、灰青、黛蓝、烟紫、暗红或暖色点缀。水墨笔触表现服装、发丝和局部留白，不掩盖脸部、不把画面做成极简黑白草稿。单幅画面只画一名角色，无文字、无标志、无边框、无拼图。';
-const IMAGE_PROMPT_RULES = '\n\n单人完整人物图，默认三分之四身或半身构图，完整呈现头部五官、胸前衣领与主要服饰；人物姿态自然，肩肘腕与手部结构可信。\n\n画内没有任何文字、标签、边框、水印、拼图，没有第二个人物、影子人或倒影人物。\n\n新角色的面部特征须与已出过图的人物大部分不同——脸型骨相、眉眼、鼻唇至少多处实质差异，不得只换发色、服装或饰品。\n\n禁止三维建模、真人摄影、塑料皮肤、过度磨皮、脸部畸形、五官错位、额外肢体和装饰性文字。';
+export const IMAGE_PROMPT_STYLE = '\n\n精致中国仙侠题材二维手绘人物原画。脸部采用清楚、自然、准确的工笔式人物线描，五官与骨相可信，眼神和神态具有符合角色性格的表现力；面部有细腻、真实的灰阶明暗和适量柔和过渡，不过度写实或磨皮。头发由清晰主发束、方向明确的细发丝与适度浓淡墨层次组成。传统仙侠衣袍具有真实的内外衣结构、丰富的织物质感、自然垂坠衣褶、干笔飞白与克制的淡墨晕染；玉石、金属、丝绸和织锦材质有区别。采用协调的低至中饱和东方设色，根据角色选择墨黑、月白、银灰、灰青、黛蓝、烟紫、暗红或暖色点缀。水墨笔触表现服装、发丝和局部留白，不掩盖脸部、不把画面做成极简黑白草稿。单幅画面只画一名角色，无文字、无标志、无边框、无拼图。';
+export const IMAGE_PROMPT_RULES = '\n\n单人完整人物图，默认三分之四身或半身构图，完整呈现头部五官、胸前衣领与主要服饰；人物姿态自然，肩肘腕与手部结构可信。\n\n画内没有任何文字、标签、边框、水印、拼图，没有第二个人物、影子人或倒影人物。\n\n新角色的面部特征须与已出过图的人物大部分不同——脸型骨相、眉眼、鼻唇至少多处实质差异，不得只换发色、服装或饰品。\n\n禁止三维建模、真人摄影、塑料皮肤、过度磨皮、脸部畸形、五官错位、额外肢体和装饰性文字。';
+export const IMAGE_PROFILE_NINE = '性别／年龄及外貌年龄／脸型与五官／发型与发色／体态／服饰／随身配件／人物气质／当前伤势或特殊状态';
 
 function buildImagePrompt(name: string, kind: string, grade: string, desc: string, subject: string, profile: string): string {
   const clean = desc.replace(/\{[^}]*\}/g, '').trim();
@@ -1086,6 +1087,17 @@ function buildImagePrompt(name: string, kind: string, grade: string, desc: strin
 
 import { imageJobs, protagonistImages, imageTarget } from './turnImages';
 export { carryTurnImages, hasPendingEntryImage, hasPendingTurnImages } from './turnImages';
+
+// 图鉴和种子共用供应商参数。授权、结果归属及持久化各由调用方负责。
+export function sendImageRequest(cfg: Pick<ImageConfig, 'url' | 'key' | 'model' | 'size'>, prompt: string, model = cfg.model, signal?: AbortSignal) {
+  const siliconFlow = isSiliconFlowImageUrl(cfg.url);
+  return fetch(cfg.url.replace(/\/+$/, '') + '/images/generations', {
+    method: 'POST',
+    ...(signal ? {signal, credentials:'omit' as const, redirect:'error' as const} : {}),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+    body: JSON.stringify({ model, prompt, ...(siliconFlow ? { image_size: cfg.size } : { size: cfg.size, n: 1 }) }),
+  });
+}
 
 async function readGeneratedImage(response: Response, siliconFlow: boolean): Promise<string | undefined> {
   const data = await response.json();
@@ -1121,11 +1133,7 @@ export function requestEntryImage(st: GameState, cfg: NonNullable<ReturnType<typ
   const siliconFlow = isSiliconFlowImageUrl(cfg.url);
   const pending = (async () => {
       try {
-        const response = await fetch(cfg.url.replace(/\/+$/, '') + '/images/generations', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key},
-            body: JSON.stringify({ model, prompt,...(siliconFlow? { image_size: cfg.size}: { size: cfg.size, n: 1})}),
-          });
+        const response = await sendImageRequest(cfg, prompt, model);
         if (!response.ok) return;
         const image = await readGeneratedImage(response, siliconFlow);
         if (typeof image!== 'string' ||!image) return;
@@ -1333,7 +1341,7 @@ export const GAME_TOOL_REGISTRATIONS: readonly ToolRegistration[] = [
           sort: { type: 'string', enum: ['relevance', 'turn'], description: '相关度（默认）或消息顺序'},
           limit: { type: 'number', description: '缺省 20，上限 50'},
         }, required: []}}, exposure: 'direct', scope: '查事件与事实，命中事件提取计数+1（走批提交），正文前查', handler: evQueryHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }, writes: 'events'},
-  { name: 'opening_draw', spec: { description: '【构思集合】仅在创角用。程序补首抽，只有无牌或需要重抽时才调用，本局至多 3 抽，最近 5 局抽中的牌不重复。底牌只定来路与旧账，不改出身、灵根或其他创角选择，不锁路线。首次人生戏再兑现切入，债实际改变机会时用 ev_record 记 foreshadow、重要性 3，不记录牌名或未发生的结果。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: openingDrawHandler, phases: ['character'], outputSchema: { type: 'string', minLength: 1 }, writes: 'opening'},
+  { name: 'opening_draw', spec: { description: '旧档的开局底牌兼容接口。仙侠新局不调用，按已确认人物自由创作。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: openingDrawHandler, phases: ['character'], outputSchema: { type: 'string', minLength: 1 }, writes: 'opening'},
   { name: 'inspire_list', spec: { description: '【每轮按需】读灵感库全文：未用与已用的灵感、可用在哪、用在哪。未用的每轮已在上下文里列出，不必每轮重读；想看已用的、或核对全文时再读。', parameters: { type: 'object', properties: {}, required: []}}, exposure: 'deferred', handler: inspireListHandler, phases: ['character', 'life'], outputSchema: { type: 'string', minLength: 1 }},
   // —— 落笔集合 ——
   { name: 'ev_record', spec: { description: '登记本轮确已发生的事实，不登记计划、推测或重复事实。钩子工作单用 foreshadow / 3；只在正文会写出的真实变化时登记。', parameters: { type: 'object', properties: { kind: { type: 'string', enum: EVENT_KINDS}, summary: { type: 'string', description: '一句话事实，钩子须写明这条线实际改变了什么或如何了结'}, occurrence: { type: 'string', description: '同轮同简述确属第二次真实发生时才填简短区分词（如“第二次赴约”）；同一事实重报不要填'}, entities: { type: 'array', items: { type: 'string'}}, importance: { type: 'number', enum: [1, 2, 3]}, hook: { type: 'object', properties: { action: { type: 'string', enum: ['开局债', '已亮相硬钩', '有推进', '已兑现', '放弃', '失效']}, ref: { type: 'string', description: '推进或结案必填：工作单原始 E 引用'}, trigger: { type: 'string', description: '新开或推进必填：下一个剧情条件或相对已完成的正文轮数，不报精确游戏日'}}, required: ['action']}}, required: ['kind', 'summary']}}, exposure: 'direct', scope: '写事件，只记正文里已发生的事实', handler: evRecord, phases: ['character', 'life'], outputSchema: { type: 'string', pattern: '^(?:已记|已记过，未重复)：\\s*\\S'}, writes: 'events'},

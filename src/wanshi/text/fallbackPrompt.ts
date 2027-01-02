@@ -1,3 +1,4 @@
+import { mortalContract } from './worlds/mortalContract';
 // 生产降级提示词只有主合同视图：无工具模式带完整合同，开局/重试带路由、指针和原样子集。
 // 历史冻结旧提示词已删除（2026-12-15 绽令完全隔离）：任何消融组合都只读现行主合同，不再注入旧文本。
 import { coreRulesFor, P0_SETTLEMENT_SENTENCE, type AblationConfig } from '../core/ablation';
@@ -74,12 +75,13 @@ export const OPENING_CONTRACT = [OPENING_ROUTE, MINIMAL_RULE_POINTERS, MINIMAL_P
 /** Actual Engine route selector. Keep all active domain/settlement modules and no-tool
  * constraints; opening/retry/minimal only select a view of the same contract. */
 export function selectLifeContractView(current: string, ablation: AblationConfig, route: {
-  phase: string; useTools: boolean; opening: boolean; retry: boolean; minimal: boolean;
+  cultivation?: boolean; phase: string; useTools: boolean; opening: boolean; retry: boolean; minimal: boolean;
   mind: boolean; airp: boolean; strategy: boolean; txSignal: boolean;
 }): string {
   if (route.phase !== 'life' || !route.useTools || route.mind || route.airp || route.strategy) return current;
   if (!route.opening && !route.retry && !route.minimal) return current;
   const view = minimalContractFor(!route.retry && route.opening ? 'opening' : 'retry', ablation);
-  const contract = ablation.settlement === true ? view : withTransactionRules(view, route.txSignal);
+  const scoped = route.cultivation ? mortalContract(view) : view;
+  const contract = ablation.settlement === true ? scoped : withTransactionRules(scoped, route.txSignal);
   return ablation.factAnchor ? contract : contract.replace(P0_SETTLEMENT_SENTENCE, '');
 }

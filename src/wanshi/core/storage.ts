@@ -1817,6 +1817,7 @@ export async function purgeSlotColdSegments(
   kv?: import('./mind/coldIdb').MindColdKv,
 ): Promise<number> {
   if (typeof slotId !== 'string' || !slotId.trim()) return 0;
+  if(!kv)void import("./seedStore").then(m=>m.forgetSeeds(slotId)).catch(() => undefined)
   if(!kv)void import('./messageHistory').then(m=>m.forgetPoints(slotId)).catch(() => undefined)
   // 按槽 localStorage 键同清：草稿/输入历史/阅读位置/侧栏偏好不串到新槽。
   for (const prefix of [COMPOSER_DRAFT_PREFIX, COMPOSER_HISTORY_PREFIX, READING_POSITION_PREFIX, SIDEBAR_OVERVIEW_PREF_PREFIX]) {
@@ -1990,8 +1991,22 @@ function legacyImageProfile(saved: Partial<ApiProfileInput> | null): ApiProfile 
     model, model2, models, size: saved?.size ? (IMAGE_SIZES.includes(saved.size) ? saved.size : '800x800') : defaults.size }, 'image-default');
 }
 
+export function hostSeedProfile(role: 'image'): ApiProfile | null {
+  if (typeof document === 'undefined' || typeof location === 'undefined' || !/^https?:$/.test(location.protocol)) return null;
+  if (!hostModel()) return null;
+  const model = document.head?.querySelector<HTMLMetaElement>('meta[name="zz-seed-' + role + '"]')?.content.trim() ?? '';
+  if (!model) return null;
+  return { id: 'local-host-image', name: '种子绘图', url: location.origin + '/api/seed/image', key: 'same-origin', model, enabled: true, models: [{ id: model, enabled: true }], size: '1024x1024' };
+}
+
 export function getApis(image = false): ApiProfiles {
   if (!image) return apis;
+  const host = hostSeedProfile('image');
+  if (host) {
+    const saved = safeParse<ApiProfiles & Partial<ApiProfileInput>>(store.get(IMAGE_CFG_KEY));
+    const rest = saved && Array.isArray(saved.items) ? normalizeProfiles(saved).items.filter(p => p.id !== host.id) : [legacyImageProfile(saved)];
+    return { items: [host, ...rest], activeId: host.id };
+  }
   const saved = safeParse<ApiProfiles & Partial<ApiProfileInput>>(store.get(IMAGE_CFG_KEY));
   if (saved && Array.isArray(saved.items)) return normalizeProfiles(saved);
   const profile = legacyImageProfile(saved);
@@ -2034,19 +2049,21 @@ function hostModel(): string {
 }
 
 export function activeApi(image = false): ApiProfile | null {
+  if (image) { const host = hostSeedProfile('image'); if (host) return host; }
   const model = !image && hostModel();
   if (model) return { id: 'local-host', name: '私有接口', url: location.origin + '/api', key: 'same-origin', model, enabled: true, models: [{ id: model, enabled: true }] };
   return activeProfile(getApis(image));
 }
 
 export function isHostProfile(profile: ApiProfile | null | undefined): boolean {
+  if (profile?.id === 'local-host-image') { const host = hostSeedProfile('image'); return !!host && profile.model === host.model && profile.url === host.url && profile.key === 'same-origin'; }
   return profile?.id === 'local-host' && !!profile.model && profile.model === hostModel()
     && profile.url === location.origin + '/api' && profile.key === 'same-origin';
 }
 
 export function isApiConfigured(profile: ApiProfile | null | undefined): profile is ApiProfile {
   if (!profile?.enabled || ![profile.url, profile.key, profile.model].every(v => typeof v === 'string' && v.trim())) return false;
-  if ((profile.id === 'local-host' || profile.key === 'same-origin') && !isHostProfile(profile)) return false;
+  if ((profile.id === 'local-host' || profile.id === 'local-host-image' || profile.key === 'same-origin') && !isHostProfile(profile)) return false;
   return Array.isArray(profile.models) && profile.models.some(m => m?.enabled && m.id === resolveRequestModel(profile));
 }
 

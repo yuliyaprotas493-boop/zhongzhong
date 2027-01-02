@@ -4,10 +4,11 @@
 // 3. 点触光感：轻点或滑过玻璃控件时，在落点处泛起柔和的光学漫反射微芒
 const KEY = 'zz.skin.v1'
 export type Skin = 'original' | 'night'
+export type PaperTone = 'white' | 'warm' | 'mist' | 'celadon'
 export type MaterialMode = 'auto' | 'real' | 'natural' | 'soft'
 export type ResolvedMaterial = 'real' | 'natural' | 'soft'
-export type Appearance = { skin: Skin; material: MaterialMode; touchLight: boolean }
-const defaults: Appearance = { skin: 'original', material: 'auto', touchLight: true }
+export type Appearance = { skin: Skin; paper: PaperTone; material: MaterialMode; touchLight: boolean }
+const defaults: Appearance = { skin: 'original', paper: 'white', material: 'auto', touchLight: true }
 
 let cachedDeviceMaterial: ResolvedMaterial | undefined
 
@@ -59,6 +60,7 @@ export function readAppearance(): Appearance {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null')
     const skin: Skin = saved?.skin === 'night' ? 'night' : 'original'
+    const paper: PaperTone = saved?.paper === 'warm' || saved?.paper === 'mist' || saved?.paper === 'celadon' ? saved.paper : 'white'
     let material: MaterialMode = defaults.material
     if (saved?.material === 'real' || saved?.material === 'natural' || saved?.material === 'soft' || saved?.material === 'auto') {
       material = saved.material
@@ -68,7 +70,7 @@ export function readAppearance(): Appearance {
       material = 'soft'
     }
     const touchLight = typeof saved?.touchLight === 'boolean' ? saved.touchLight : defaults.touchLight
-    return { skin, material, touchLight }
+    return { skin, paper, material, touchLight }
   } catch { /* 无存储权限或数据损坏，不影响启动。 */ }
   return { ...defaults }
 }
@@ -156,6 +158,7 @@ function syncTouchLight(enabled: boolean) {
 export function applyAppearance(prefs: Appearance) {
   const root = document.documentElement
   const nextSkin: Skin = prefs.skin === 'night' ? 'night' : 'original'
+  const nextPaper: PaperTone = prefs.paper === 'warm' || prefs.paper === 'mist' || prefs.paper === 'celadon' ? prefs.paper : 'white'
   const nextMaterial = resolveMaterial(prefs.material)
   const nextTouchLight = prefs.touchLight && nextMaterial !== 'soft'
   const switching = (root.dataset.skin ?? 'original') !== nextSkin
@@ -177,6 +180,7 @@ export function applyAppearance(prefs: Appearance) {
 
   root.dataset.material = nextMaterial
   root.dataset.touchLight = nextTouchLight ? 'on' : 'off'
+  root.dataset.paper = nextPaper
 
   if (nextSkin === 'night') {
     root.dataset.theme = 'night'
@@ -201,6 +205,7 @@ export function ensureAppearance(prefs: Appearance) {
 export function saveAppearance(prefs: Appearance) {
   const clean: Appearance = {
     skin: prefs.skin === 'night' ? 'night' : 'original',
+    paper: prefs.paper === 'warm' || prefs.paper === 'mist' || prefs.paper === 'celadon' ? prefs.paper : 'white',
     material: prefs.material === 'real' || prefs.material === 'natural' || prefs.material === 'soft' ? prefs.material : 'auto',
     touchLight: Boolean(prefs.touchLight),
   }

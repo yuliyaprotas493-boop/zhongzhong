@@ -184,7 +184,7 @@
 .edition .ed-catalog .tj-card .tj-foot svg {width:16px;height:16px}
 .app .edition .ed-catalog .tj-board :is(.tj-gallery,.tj-detail,.tj-panel-head) {background:var(--canvas);color:var(--ink)}
 .app .edition .ed-catalog .tj-board .tj-panel-head {padding:0 calc(var(--ed-gutter) - 10px);min-height:54px;border-bottom:1px solid var(--line)}
-.app .edition .ed-catalog .tj-board .tj-panel-head .backbtn {width:36px;height:36px;min-height:36px;border-radius:9px;display:grid;place-items:center;color:var(--chat-quiet,var(--ink));background:var(--chat-lift,var(--surface));border:1px solid var(--chat-frame,var(--line));box-shadow:var(--zz-elev-card)}
+.app .edition .ed-catalog .tj-board .tj-panel-head .backbtn {width:36px;height:36px;min-height:36px;border-radius:999px;display:grid;place-items:center;color:var(--chat-quiet,var(--ink));background:var(--chat-lift,var(--surface));border:1px solid var(--chat-frame,var(--line));box-shadow:var(--zz-elev-card)}
 .ed-catalog .tj-panel-head .backbtn svg {width:20px;height:20px}
 .ed-catalog .tj-panel-head .tj-panel-title {font:600 18px/1.5 var(--sans);letter-spacing:.02em}
 .app .edition .ed-catalog .tj-detail-scroll {padding:12px var(--ed-gutter) 32px}

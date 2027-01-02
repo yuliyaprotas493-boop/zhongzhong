@@ -8,6 +8,7 @@ import './wanshi/ui/theme/motion.css'
 import './wanshi/ui/theme/lovable-v2.css'
 import './wanshi/ui/theme/skeleton.css'
 import { ensureAppearance, readAppearance } from './wanshi/ui/theme/appearance'
+import { installPeekLabels } from './wanshi/ui/peekLabels'
 import {
   AUTO_RELOAD_KEY, BOOT_HEARTBEAT_MS, PENDING_LAUNCH_KEY,
   autoReloadDecision, cacheBustUrl, describeBootFailure, importWithRetry,
@@ -123,6 +124,7 @@ function enter(launch?:Launch, release?:()=>void) {
     await startAppearance()
     release?.()
     mountRuntime(launch)
+    installPeekLabels()
     setStage('mounted')
     stopHeartbeat()
     scheduleModelPrefetch()
