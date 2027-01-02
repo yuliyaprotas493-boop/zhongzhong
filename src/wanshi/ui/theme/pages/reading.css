@@ -46,7 +46,7 @@
   .app .edition .reader-page .reader-toolbar {display:flex;align-items:center;gap:0;justify-content:start;box-sizing:border-box;
     padding-inline:clamp(8px,3vw,20px);height:44px;width:min(100%,680px);max-width:100%;margin:0 auto;background:var(--reader-paper)}
   .edition .reader-toolbar .ed-toolbar-space {flex:1}
-  .edition .reader-page .reader-toolbar .reader-control {width:36px;height:36px;min-width:36px;min-height:36px;padding:0;border-radius:9px;border:1px solid var(--chat-frame,var(--reader-line));background:var(--chat-lift,var(--reader-surface));box-shadow:var(--zz-elev-card);color:var(--chat-quiet,var(--reader-ink))}
+  .edition .reader-page .reader-toolbar .reader-control {width:36px;height:36px;min-width:36px;min-height:36px;padding:0;border-radius:999px;border:1px solid var(--chat-frame,var(--reader-line));background:var(--chat-lift,var(--reader-surface));box-shadow:var(--zz-elev-card);color:var(--chat-quiet,var(--reader-ink))}
   .edition .reader-page .reader-toolbar .reader-control:disabled{opacity:.3}
   .edition .reader-page .reader-toolbar .reader-control svg {width:20px;height:20px}
   .edition .reader-page .reader-toolbar .reader-control.reader-marked svg{fill:currentColor}

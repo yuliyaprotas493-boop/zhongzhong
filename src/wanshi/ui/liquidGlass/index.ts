@@ -4,6 +4,7 @@ const selector = [
   '.book-frame.edition .chat-compose',
   '.book-frame.edition .story-jump-dock .ed-jump',
   '.book-frame.edition .chat-top > .top-icon',
+  '.book-frame.edition .chat-top .top-actions > .top-icon',
   '.book-frame.edition .chat-top > button.top-title',
   '.book-frame.edition .chat-back button',
   '.toast.show',

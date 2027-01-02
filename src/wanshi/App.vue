@@ -19,6 +19,9 @@ import { commitColdMind } from './core/mind/coldCommit';
 import BookFrame from './ui/edition/BookFrame.vue'
 import { prepareSeed, seedGuide } from './core/storySeed'
 import StorySurface from './ui/edition/StorySurface.vue'
+import SeedAperture from './ui/edition/SeedAperture.vue'
+import SideDeskPanel from './ui/edition/SideDeskPanel.vue'
+import { PanelLeft as PanelRightIcon, X as CloseIcon } from './ui/icons'
 import StoryComposer from './ui/edition/StoryComposer.vue'
 import { writingPhase } from './shell/writingPhase'
 import { useBookNavigation } from './shell/useBookNavigation'
@@ -469,6 +472,7 @@ function openCatalogEntry(name?:string) {
   activeTab.value='tujian'
 }
 let pbCatalogRevision = 0;
+const sideDeskOpen = ref(false);
 const drawerOpen = ref(false);
 let drawerCssWarned = false;
 const menuButton = computed(() => storySurface.value?.menuButton ?? null)
@@ -4049,6 +4053,21 @@ function onVisibilityPersist() {
         @earlier="turnLeaf(false)"
         @scroll.passive="dismissScrollTools" @contextmenu="onFeedContext" @touchstart.passive="onFeedTouchStart"
         @touchend.passive="onFeedTouchEnd" @touchmove.passive="onFeedTouchMove" @touchcancel.passive="onFeedTouchEnd">
+        <template #actions>
+          <button v-if="state.phase === 'life' && !state.chat" type="button" class="top-icon"
+            :aria-expanded="sideDeskOpen" :aria-label="sideDeskOpen ? '返回故事' : '侧边讨论'" :title="sideDeskOpen ? '返回故事' : '侧边讨论'"
+            @click="sideDeskOpen = !sideDeskOpen">
+            <CloseIcon v-if="sideDeskOpen" />
+            <PanelRightIcon v-else style="transform: scaleX(-1)" />
+          </button>
+        </template>
+        <template #side>
+          <SideDeskPanel v-if="state.phase === 'life' && !state.chat" :state="state" :open="sideDeskOpen" @close="sideDeskOpen = false" />
+        </template>
+        <template #overlay>
+          <SeedAperture v-if="state.phase === 'life' && !state.chat" :state="state" :streaming="engine.streaming"
+            @send="(t: string) => { if (!engine.streaming && t.trim() && t.length <= 2000) send(t, { fromWidget: true }) }" />
+        </template>
         <template #latest>
           <button v-if="!state.chat && showJump" type="button" class="ed-icon ed-jump"
             :aria-label="recalledHeading?.earlier ? '回到'+currentPeriod : '回到底部'"

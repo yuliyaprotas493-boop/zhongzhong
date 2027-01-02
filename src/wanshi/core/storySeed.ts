@@ -39,9 +39,9 @@ export async function seedGuide(st: GameState) {
   }
   const preference = desk.adopted.map((p) => p.text)
   const hint =
-    '\n必要旧事先用可用的回读工具核实，再写正文。只在有期待、紧张、参与感或情感回响的关键节点决定是否委托；路人按情节作用判断，普通过场、重复效果、未揭示秘密不委托。值得留画或互动时，首行「[计] 经营 :: …」末尾附 @助(类型)，仅选一项：' +
+    '\n必要旧事先用可用的回读工具核实，再写正文。普通选项和常规表格继续直接写在正文里；只在有期待、紧张、参与感或情感回响的关键节点决定是否委托可视化/互动：路人按情节作用判断，普通过场、重复效果、未揭示秘密不委托。值得留画或复杂可视化交互时，首行「[计] 经营 :: …」末尾附 @助(类型)，仅选一项：' +
     cfg.available.join('、') +
-    '。可视化用于探索已公开的关系、方位或线索。画面细节写进正文。' +
+    '。可视化用于探索已公开的关系、方位或线索；组件用于辅助模型制作动态 SVG 图解或复杂交互小游戏。画面细节写进正文。' +
     (recent.length ? '近期已做：' + recent.join('、') + '。' : '') +
     (votes.size ? '玩家反馈分（正数偏好，负数少用）：' + JSON.stringify(Object.fromEntries(votes)) : '')
   return { hint, preference }
@@ -59,7 +59,7 @@ export function seedContext(st: GameState, index: number) {
     return
   const wire = leadingWireEnvelope(source.content)?.rest ?? source.content
   const intent =
-    /^\[计\][ \t]*经营[ \t]*(?:::|：)[^@\r\n]+@助[（(](画一张|朗读|短片|小游戏|人物卡|可视化)[)）][ \t]*(?:\r?\n|$)/u.exec(
+    /^\[计\][ \t]*经营[ \t]*(?:::|：)[^@\r\n]+@助[（(](画一张|朗读|短片|小游戏|人物卡|可视化|组件)[)）][ \t]*(?:\r?\n|$)/u.exec(
       wire.trimStart(),
     )
   if (!intent) return

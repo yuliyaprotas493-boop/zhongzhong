@@ -277,7 +277,15 @@ const editingWorld = computed(() => {
   return item && { ...item };
 });
 const form = reactive(profileDraft())
-const apiEdited = computed(() => hasProfileEdits(form, editingApi.value))
+const presetApiName = ref('')
+const apiEdited = computed(() =>
+  hasProfileEdits(
+    presetApiName.value && !editingApi.value && form.name === presetApiName.value
+      ? { ...form, name: '' }
+      : form,
+    editingApi.value,
+  ),
+)
 const usableModels = computed(() => form.models.filter(model => model.enabled && model.id.trim()));
 const status = ref<{ text: string; kind: 'ok' | 'bad' | '' }>({ text: '', kind: '' });
 
@@ -744,9 +752,19 @@ function afterSettingsLeave() {
   emit('transition-leave')
 }
 
+const seedHelperProfile = computed(() => apis.value.items.find(p => p.name === '种子辅助'))
+function editSeedHelper() {
+  editApi(false, seedHelperProfile.value)
+  if (!seedHelperProfile.value) {
+    presetApiName.value = '种子辅助'
+    form.name = '种子辅助'
+  }
+}
+
 function editApi(image: boolean, profile?: ApiProfile) {
   editingImage.value = image;
   editingApiId.value = profile?.id ?? null;
+  presetApiName.value = '';
   Object.assign(form, profileDraft(profile))
   status.value = { text: '', kind: '' };
   checkResults.value = {};
@@ -1192,12 +1210,17 @@ async function addFiles(input: HTMLInputElement) {
                       <Palette aria-hidden="true"/><b>外观与排版</b>
                       <span>字号 {{readingSize}} · 行距 {{(readingLeading / 10).toFixed(1)}}</span><ChevronRight aria-hidden="true"/>
                     </button>
-                    <SettingSkins v-model="appearance.skin" v-model:material="appearance.material" v-model:touch-light="appearance.touchLight"/>
+                    <SettingSkins v-model="appearance.skin" v-model:paper="appearance.paper" v-model:material="appearance.material" v-model:touch-light="appearance.touchLight"/>
                   </section>
                   <section class="pref-card" aria-label="常用设置">
                     <button type="button" class="ed-setting" :aria-current="activeSection('model') || activeSection('api')" @click="selectSection(modelSection)">
                       <Gem aria-hidden="true"/><b>对话模型</b>
                       <span :class="{ 'needs-setup': !currentApi }">{{ currentApi ? modelValue : choices.length ? '选择模型' : '去连接' }}</span>
+                      <ChevronRight aria-hidden="true"/>
+                    </button>
+                    <button type="button" class="ed-setting" @click="editSeedHelper">
+                      <Plug aria-hidden="true"/><b>侧边辅助模型</b>
+                      <span>{{ !seedHelperProfile ? '跟随主模型' : !seedHelperProfile.enabled ? '已停用' : !configuredApis.has(seedHelperProfile) ? '待配置' : profileModelName(seedHelperProfile) }}</span>
                       <ChevronRight aria-hidden="true"/>
                     </button>
                     <button v-if="wide" type="button" class="ed-setting" :aria-current="activeSection('reading')" @click="selectSection('reading')">
@@ -1359,6 +1382,16 @@ async function addFiles(input: HTMLInputElement) {
                   </button>
                 </div>
                 <button v-else type="button" class="pref-primary" @click="editApi(page==='image')"><Plus aria-hidden="true"/>添加接口</button>
+                <div v-if="page === 'api'" class="pref-card" style="margin-top: 12px">
+                  <button type="button" class="ed-api-main" @click="editSeedHelper">
+                    <span>
+                      <b>侧边聊天模型</b>
+                      <small v-if="seedHelperProfile?.model">{{profileModelName(seedHelperProfile)}}</small>
+                    </span>
+                    <small>{{!seedHelperProfile ? '跟随主模型' : !seedHelperProfile.enabled ? '已停用' : !configuredApis.has(seedHelperProfile) ? '待配置' : '已启用'}}</small>
+                    <ChevronRight aria-hidden="true"/>
+                  </button>
+                </div>
                 <button v-if="page === 'image'" type="button" class="sd-row" @click="resetImagePreset"><span class="sd-name">恢复预置接口</span><ChevronRight class="sd-arrow" aria-hidden="true" /></button>
               </template>
 
@@ -1533,7 +1566,7 @@ async function addFiles(input: HTMLInputElement) {
 
               <template v-else-if="page === 'reading'">
                 <section class="pref-card skin-picker">
-                  <SettingSkins v-model="appearance.skin" v-model:material="appearance.material" v-model:touch-light="appearance.touchLight"/>
+                  <SettingSkins v-model="appearance.skin" v-model:paper="appearance.paper" v-model:material="appearance.material" v-model:touch-light="appearance.touchLight"/>
                 </section>
                 <ReadingDesk :story="storySettings"/>
               </template>

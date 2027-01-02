@@ -121,12 +121,12 @@ const menuActions = {
   --chat-ink:#1C1B19;
   --chat-quiet:#66666B;
   --chat-faint:#98989E;
-  --chat-panel:#F2EFE9;
-  --chat-paper:#FBF9F4;
+  --chat-panel:#F5F5F5;
+  --chat-paper:#FFFFFF;
   --chat-lift:#FFFFFF;
-  --chat-sky:#EAE6DE;
-  --chat-sun:#F6EFE6;
-  --chat-you:#F1EFEA;
+  --chat-sky:#EAEAEA;
+  --chat-sun:#F4F4F4;
+  --chat-you:#F3F3F3;
   --chat-send:#18181B;
   --chat-on-send:#FFFFFF;
   --chat-frame:rgba(0,0,0,.085);
@@ -152,6 +152,31 @@ const menuActions = {
   display:grid;grid-template-columns:clamp(252px,20vw,288px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);
   isolation:isolate;position:relative;box-sizing:border-box;min-width:0;min-height:0;width:100%;height:100%;
   overflow:clip;background:var(--chat-panel);color:var(--chat-ink);font-family:var(--sans);-webkit-tap-highlight-color:transparent;
+}
+/* 浅色底色预设：纯白（默认无纹）/ 暖纸（手工楮纸）/ 冷灰（雾灰） */
+:root[data-paper=warm]:not([data-theme=night]):not([data-skin=night]) :is(.book-frame.edition[data-page], .app .ed-settings) {
+  --chat-panel:#F2EFE9;
+  --chat-paper:#FBF9F4;
+  --chat-lift:#FFFFFF;
+  --chat-sky:#EAE6DE;
+  --chat-sun:#F6EFE6;
+  --chat-you:#F1EFEA;
+}
+:root[data-paper=mist]:not([data-theme=night]):not([data-skin=night]) :is(.book-frame.edition[data-page], .app .ed-settings) {
+  --chat-panel:#EEF0F4;
+  --chat-paper:#F7F8FA;
+  --chat-lift:#FFFFFF;
+  --chat-sky:#E5E8EE;
+  --chat-sun:#EEF1F6;
+  --chat-you:#ECEFF4;
+}
+:root[data-paper=celadon]:not([data-theme=night]):not([data-skin=night]) :is(.book-frame.edition[data-page], .app .ed-settings) {
+  --chat-panel:#EBF0ED;
+  --chat-paper:#F3F6F4;
+  --chat-lift:#FAFCFB;
+  --chat-sky:#E1E8E4;
+  --chat-sun:#ECF2EE;
+  --chat-you:#E8EFEA;
 }
 :root[data-theme=night] :is(.book-frame.edition[data-page], .app .ed-settings),
 :root[data-skin=night] :is(.book-frame.edition[data-page], .app .ed-settings) {
@@ -187,12 +212,15 @@ const menuActions = {
   padding-top:var(--safe-top,env(safe-area-inset-top,0px));
   background:var(--chat-paper);
 }
-/* 极微艺术肌理：浅色手工楮纸纤维 / 深色端砚玄石矿纹（纯内联 SVG，零外网请求） */
+/* 极微艺术肌理：默认纯白保持纯净无纹；暖纸显示楮纸纤维；深色显示端砚玄石矿纹 */
 .book-frame .chat-main::before {
   content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
-  opacity:.026;
+  opacity:0;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size:180px 180px;
+}
+:root[data-paper=warm]:not([data-theme=night]):not([data-skin=night]) .book-frame .chat-main::before {
+  opacity:.026;
 }
 :root[data-theme=night] .book-frame .chat-main::before,
 :root[data-skin=night] .book-frame .chat-main::before {
@@ -227,7 +255,7 @@ const menuActions = {
 .chat-back button {
   display:flex;align-items:center;gap:6px;height:34px;padding:0 10px;cursor:pointer;
   background:var(--chat-lift);color:var(--chat-ink);border:1px solid var(--chat-frame);
-  border-radius:9px;box-shadow:var(--zz-elev-card);font:500 13.5px/1.3 var(--sans);
+  border-radius:999px;box-shadow:var(--zz-elev-card);font:500 13.5px/1.3 var(--sans);
 }
 .chat-back svg {width:19px;height:19px;stroke-width:1.7;transition:transform 180ms cubic-bezier(.22,1,.36,1)}
 .chat-back button:hover {background:var(--chat-hover)}

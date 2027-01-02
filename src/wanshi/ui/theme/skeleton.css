@@ -113,36 +113,33 @@
   mask-image: linear-gradient(to bottom, transparent 0%, #000 12px, #000 calc(100% - 18px), transparent 100%);
 }
 
-/* 细静滚动条 */
-.app .edition ::-webkit-scrollbar,
-.app .ed-settings ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* 全局隐藏所有滚动条（保留正常滚动能力） */
+html,
+body,
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+  scrollbar-gutter: auto !important;
 }
-.app .edition ::-webkit-scrollbar-track,
-.app .ed-settings ::-webkit-scrollbar-track {
-  background: transparent;
-}
-.app .edition ::-webkit-scrollbar-thumb,
-.app .ed-settings ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--zz-ink) 14%, transparent);
-  border-radius: 999px;
-}
-.app .edition ::-webkit-scrollbar-thumb:hover,
-.app .ed-settings ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--zz-ink) 26%, transparent);
+::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
 }
 
-/* 全站统一 9px 圆角方键帽图标按钮原语 */
+/* 全站统一圆形 / 胶囊图标按钮原语 */
 .app .edition :is(
   .chat-top > .top-icon,
+  .chat-top .top-actions > .top-icon,
   .nav-heading button,
   .chat-back button,
   .tj-panel-head .backbtn,
   .reader-page .reader-toolbar .reader-control
 ),
 .app .ed-settings .settings-page .settings-nav .icon-btn {
-  border-radius: 9px;
+  border-radius: 999px;
   border: 1px solid var(--chat-frame, var(--zz-line));
   background: var(--chat-lift, var(--zz-canvas));
   box-shadow: var(--zz-elev-card);
@@ -159,6 +156,7 @@
 @media (hover: hover) {
   .app .edition :is(
     .chat-top > .top-icon,
+    .chat-top .top-actions > .top-icon,
     .nav-heading button,
     .chat-back button,
     .tj-panel-head .backbtn,
@@ -187,7 +185,29 @@
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border-radius: 9px;
+  border-radius: 999px;
+}
+.app .edition .chat-top .top-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  border-radius: 999px;
+  flex: none;
+  cursor: pointer;
+}
+.app .edition .chat-top .top-icon svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+  flex: none;
 }
 
 /* 胶囊按钮原语：雕刻纸面键帽质感 */
@@ -366,7 +386,7 @@
 }
 
 /* 统一规整几何：圆形按钮 38px，胶囊/药丸 999px，展开托盘/菜单 20px */
-:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition :is(.chat-top > .top-icon, .story-jump-dock .ed-jump) {
+:root:is([data-material=real], [data-material=natural]) .app .book-frame.edition :is(.chat-top > .top-icon, .chat-top .top-actions > .top-icon, .story-jump-dock .ed-jump) {
   width: 38px;
   height: 38px;
   border-radius: 999px;
@@ -404,14 +424,17 @@
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 16px, #000 calc(100% - 64px), rgba(0, 0, 0, .22) calc(100% - 18px), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0%, #000 16px, #000 calc(100% - 64px), rgba(0, 0, 0, .22) calc(100% - 18px), transparent 100%);
 }
-:root[data-material=real] .app .book-frame.edition .story-desk.has-scroll-title > .feed > .feed-inner {
-  padding-top: 16px;
+.app .book-frame.edition .story-desk.has-scroll-title:not(.plain-chat) > .feed > .feed-inner {
+  padding-top: 74px;
+}
+:root[data-material=real] .app .book-frame.edition .story-desk.has-scroll-title:not(.plain-chat) > .feed > .feed-inner {
+  padding-top: 74px;
   padding-bottom: 136px;
 }
 :root[data-material=real] .app .book-frame.edition .story-desk .chat-top {
   grid-row: 1;
   grid-column: 1;
-  z-index: 6;
+  z-index: 20;
   background: transparent;
   border-bottom-color: transparent;
   pointer-events: none;
@@ -454,7 +477,7 @@
 }
 
 /* 自然档：平衡柔雾水晶玻璃（无 SVG 位移，性能轻盈、文字最清晰） */
-:root[data-material=natural] .app .book-frame.edition :is(.chat-compose, .story-jump-dock .ed-jump, .chat-top > .top-icon, .chat-top > button.top-title, .chat-back button) {
+:root[data-material=natural] .app .book-frame.edition :is(.chat-compose, .story-jump-dock .ed-jump, .chat-top > .top-icon, .chat-top .top-actions > .top-icon, .chat-top > button.top-title, .chat-back button) {
   background: var(--zz-glass-bg);
   -webkit-backdrop-filter: var(--zz-glass-blur);
   backdrop-filter: var(--zz-glass-blur);

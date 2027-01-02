@@ -90,7 +90,7 @@ header,label,button{display:flex;align-items:center;gap:10px}
 button{border:0;background:none;color:inherit;cursor:pointer;font:inherit;text-align:left;min-height:46px;justify-content:center;border-radius:12px}
 button:hover{background:#f3f0e9}
 header{padding:10px 14px;flex:none}
-header button{width:34px;height:34px;min-height:34px;border-radius:9px;border:1px solid var(--chat-frame,rgba(0,0,0,.085));background:var(--chat-lift,#FFFFFF);box-shadow:var(--zz-elev-card);color:var(--chat-quiet,#66666B)}
+header button{width:34px;height:34px;min-height:34px;border-radius:999px;border:1px solid var(--chat-frame,rgba(0,0,0,.085));background:var(--chat-lift,#FFFFFF);box-shadow:var(--zz-elev-card);color:var(--chat-quiet,#66666B)}
 h2{font:600 19px/1.4 var(--sans);margin:0 auto 0 8px;outline:none}
 svg{width:19px;height:19px;stroke-width:1.8}
 label{background:var(--chat-lift,#FFFFFF);border:1px solid var(--chat-frame,rgba(22,21,19,.14));box-shadow:var(--zz-elev-recessed);margin:0 20px 8px;padding:0 14px;border-radius:12px;color:var(--chat-quiet,#524D45);flex:none;transition:border-color 150ms var(--zz-ease),box-shadow 150ms var(--zz-ease)}

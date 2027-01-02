@@ -1,7 +1,7 @@
 import type { SeedShape } from './seedShape'
 // A claim and its result share the same unique key. Reading a save never queues work.
 export type SeedKey = [slot: string, branch: string, message: string]
-export const kinds = ['画一张', '朗读', '短片', '小游戏', '人物卡', '可视化'] as const
+export const kinds = ['画一张', '朗读', '短片', '小游戏', '人物卡', '可视化', '组件'] as const
 export type SeedKind = (typeof kinds)[number]
 export interface SeedRecord {
   shape?: SeedShape
