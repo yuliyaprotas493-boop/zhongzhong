@@ -26,4 +26,4 @@ export function diagramShape(requested: unknown, count: number): Outline {
   return requested
 }
 export const shapeHint =
-  '首行用 @形(英文名) 选择一个 GenUI 容器，下一行才是所需内容。按构图和交互选，勿随机。circle 月轮、中心特写或循环；triangle 三方牵制；semicircle 刻度、地平线；fan 分岔；diamond 单个信物；hexagon 多个关联线索；bubble 对白；wide 横景；portrait 立像；square 方构图；capsule 朗读。图片和短片仅主体居中且边缘可裁时用异形，否则用 auto。线索图只用异形，三角限三项，菱形最多四项。'
+  '首行用 @形(英文名) 选择容器，容器即画幅与构图，选定后画面必须严格按该形状的安全区构图，绝不生硬裁切主体：semicircle 上平下弧半圆（双人对峙、天际对望，人物稳居中上区左右两侧，下部两角留云雾与留白）；circle 圆形（孤月、回眸、镜中人、宿命循环，向心居中、四周留边距）；triangle 圆角倒三角（上宽下窄：上方压境/双人/群峰，下方收敛单一焦点）；diamond 菱形（关键信物、秘器、凝眸，十字中轴居中收束）；hexagon 六边形（法阵、多重关联、均衡群像）；portrait 竖幅（单人立像、纵向山峰）；wide 横幅（山河大景、长街雨幕、横阵交锋）；square 方幅（半身像、对坐、器物静置）；capsule 仅限朗读。'
