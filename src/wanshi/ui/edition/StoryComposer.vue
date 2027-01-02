@@ -193,7 +193,7 @@ defineExpose({ editor,closeTools })
 .chat-compose button svg {width:20px;height:20px;flex:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .chat-compose .chat-more {position:static;display:block;flex:none;height:32px;padding:0;margin:0}
 .chat-compose .chat-plus {
-  width:32px;height:32px;border-radius:9px;padding:0;
+  width:32px;height:32px;border-radius:999px;padding:0;
   background:var(--chat-lift, var(--zz-canvas));border:1px solid var(--chat-frame, var(--zz-line));
   box-shadow:var(--zz-elev-card);color:var(--chat-quiet)
 }
@@ -274,7 +274,7 @@ defineExpose({ editor,closeTools })
   }
   .chat-compose.chat-line .chat-more {position:static;display:block;flex:none;height:32px}
   .chat-compose.chat-line .chat-plus {
-    position:static;width:32px;height:32px;border-radius:9px;
+    position:static;width:32px;height:32px;border-radius:999px;
     background:var(--chat-lift, var(--zz-canvas));border:1px solid var(--chat-frame, var(--zz-line));
     box-shadow:var(--zz-elev-card);
   }
@@ -353,13 +353,13 @@ defineExpose({ editor,closeTools })
   .book-frame .chat-compose.chat-line {padding:8px 10px;border-radius:16px}
   .book-frame .chat-compose.chat-line :is(.chat-send,.chat-pause,.chat-stop) {margin-block:0}
   .chat-compose.chat-line .chat-plus {
-    width:32px;height:32px;border-radius:9px;
+    width:32px;height:32px;border-radius:999px;
     background:var(--chat-lift, var(--zz-canvas));border:1px solid var(--chat-frame, var(--zz-line));
     box-shadow:var(--zz-elev-card);color:var(--chat-quiet)
   }
   .chat-compose.chat-line .draft-expand {
     position:absolute; bottom:calc(100% + 8px); right:0; display:grid;
-    place-items:center; padding:0; height:34px; width:34px; border-radius:9px;
+    place-items:center; padding:0; height:34px; width:34px; border-radius:999px;
     background:var(--zz-canvas, var(--chat-lift)); border:1px solid var(--zz-line, var(--chat-frame));
     box-shadow:var(--zz-elev-card); color:var(--chat-quiet)
   }

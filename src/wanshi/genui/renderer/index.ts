@@ -1,4 +1,5 @@
 import { guideReadout } from './readoutGuide';
+import { synthesizeNaturePreview } from '../../core/natureProfile';
 import { guideGridFilter } from './gridPending';
 import { authoredArtifactMark,localDraftArtifactMark } from '../artifactSource';
 import { branchView } from './branchView';
@@ -421,7 +422,13 @@ export function renderComposition(value: unknown, rawText: string, runtime?: Ren
             undo.apply(()=>!!validate(value,runtime,state,index));
          },
        },'撤回上一步')]) : null;
-     lastGood = h('div', wrapperAttrs, [renderNode(root, runtime, state, index, root, session, projection, identities, 'root', profiles, undefined, undefined, undefined, undefined, previewKeys, previewStream, frames),control]);
+     const natureText = isRoomLocalState(state) && (state.has('内在性格') || state.has('外在性格'))
+       ? synthesizeNaturePreview(state.get('内在性格'), state.get('外在性格'))
+       : '';
+     const naturePreview = natureText
+       ? h('p', { class: 'g-nature-preview', role: 'status', 'aria-live': 'polite' }, natureText)
+       : null;
+     lastGood = h('div', wrapperAttrs, [renderNode(root, runtime, state, index, root, session, projection, identities, 'root', profiles, undefined, undefined, undefined, undefined, previewKeys, previewStream, frames), naturePreview, control]);
      return lastGood;
     } catch { return lastGood ?? rawText; }
    };

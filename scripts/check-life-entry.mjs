@@ -17,7 +17,7 @@ const folder='release-evidence/'+buildId+(mortal?'/mortal-'+width+(quick?'-quick
 await mkdir(folder,{recursive:true})
 const site=await preview({configFile:false,preview:{host:'127.0.0.1',port:0},logLevel:'error'})
 const local=portable?pathToFileURL('Zhongzhong.html').href:site.resolvedUrls.local[0]
-const fields=mortal?(random?{}:{姓名:'陈禾',年龄:'17',性别:'女',灵根:'三灵根',出身:'在山口替过路人补鞋，跟舅父长大'}):legacy?{姓名:'陶然',约定:'雨停之前去接小满'}:{姓名:'陶然',性别:'女'}
+const fields=mortal?(random?{}:{姓名:'陈禾',年龄:'17',性别:'女',灵根:'三灵根',出身:'在山口替过路人补鞋，跟舅父长大',内在性格:'仁善',外在性格:'护短'}):legacy?{姓名:'陶然',约定:'雨停之前去接小满'}:{姓名:'陶然',性别:'女'}
 const form={schema:'wanshi-composition',version:1,state:{姓名:'',约定:''},root:{type:'Column',
   children:Object.keys(fields).map(name=>({type:'Input',props:{name,label:name},bind:{value:{state:name}}}))}}
 const replies=['```wanshi-ui\n'+JSON.stringify(form)+'\n```','屋檐下，小满把伞递过来。','门关上了。\n[终] 归途 :: 两人一起回家。']
@@ -67,7 +67,7 @@ try {
     assert.equal(calls.length,0)
     const read=()=>page.$eval(card,form=>Object.fromEntries(new FormData(form)))
     const initial=await read()
-    assert.deepEqual(Object.keys(initial),['姓名','年龄','性别','灵根','出身'])
+    assert.deepEqual(Object.keys(initial),['姓名','年龄','性别','灵根','出身','内在性格','外在性格'])
     assert.equal(initial.出身,'')
     assert.equal(initial.灵根,'')
     assert.equal(await page.$$eval('.mortal-opening button',buttons=>buttons.length),1)
@@ -152,9 +152,10 @@ try {
     else assert.deepEqual(first.创角进度,fields)
     if(process.env.CAPTURE_PROMPT)await (await import('node:fs/promises')).writeFile(folder+'/system.txt',calls[0].messages[0].content)
     assert.match(calls[0].messages[0].content,/原创修仙世界/)
-    assert.doesNotMatch(calls[0].messages[0].content,/900–1500|叙事章参考 2000|写足 800|新目标、期限、代价三者齐备/)
-    assert.doesNotMatch(calls[0].messages[0].content,/至少两处具体|初始机缘|九取|至少 5 个|本局抽定身份|当前开局底牌/)
-    console.log('PASS five-field host and first request')
+    assert.match(calls[0].messages[0].content,/900–1500/)
+    assert.doesNotMatch(calls[0].messages[0].content,/新目标、期限、代价三者齐备/)
+    assert.doesNotMatch(calls[0].messages[0].content,/初始机缘|九取|本局抽定身份|当前开局底牌/)
+    console.log('PASS seven-field host and first request')
   } else console.log('PASS opening contains both fields; reloading')
   await page.waitForSelector('.chat-send')
   await page.reload({waitUntil:'domcontentloaded'})

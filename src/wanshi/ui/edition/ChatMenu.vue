@@ -23,10 +23,10 @@ const emit = defineEmits<{
 <template>
   <nav class="save-nav" aria-label="存档导航">
     <div class="nav-heading">
-      <span><SeedPlate sprout/>种种</span>
       <button type="button" :aria-label="mobile?'关闭导航':'收起侧栏'" @click="emit('close')">
         <X v-if="mobile"/><PanelLeft v-else/>
       </button>
+      <span><SeedPlate sprout/>种种</span>
     </div>
     <div class="nav-scroll">
       <section class="save-card" aria-label="当前存档">
@@ -73,13 +73,13 @@ const emit = defineEmits<{
   border-radius:13px;cursor:pointer;transition:background .17s,color .17s,box-shadow .17s
 }
 .nav-heading,.nav-foot {display:flex;align-items:center;justify-content:space-between;flex:none}
-.nav-heading {margin-bottom:10px}
+.nav-heading {margin-bottom:10px;justify-content:flex-start;gap:8px}
 .nav-heading span {
-  cursor:default;gap:7px;padding-left:8px;letter-spacing:.06em;font:600 18px/1.3 var(--chat-serif);
+  cursor:default;gap:7px;padding-left:2px;letter-spacing:.06em;font:600 18px/1.3 var(--chat-serif);
 }
-.save-nav svg {width:19px;height:19px;flex:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.save-nav svg {width:18px;height:18px;flex:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .nav-heading .seed-mark {width:27px;height:27px;color:var(--chat-leaf)}
-.nav-heading button {color:var(--chat-quiet);padding:0;justify-content:center;width:32px;height:32px;min-height:32px;border-radius:9px}
+.nav-heading button {color:var(--chat-quiet);padding:0;justify-content:center;width:38px;height:38px;min-height:38px;border-radius:999px}
 .nav-scroll {
   flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
   padding:5px 5px 18px;margin-inline:-5px

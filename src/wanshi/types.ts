@@ -418,6 +418,10 @@ export interface GameState {
   inferenceAnnotations?: InferenceAnnotation[];
   /** 标注容量帽累计淘汰数（>0 才带键；只作诊断，不进提示词报数）。 */
   inferenceAnnotationsOmitted?: number;
+  /** 后台辅助模型性格一致性巡检结果（仅内部纠偏提示用，不进正文） */
+  natureAudit?: { nudge?: string; turn?: number };
+  /** 仙侠宗族/宗门权力与下放结构（由程序开局幂等初始化，随剧情演进） */
+  powerMap?: import('./core/xianxiaEconomy').PowerMapData;
 }
 
 export function newGameState(genre: GenreId = 'xianxia', mechanism?: MechanismId): GameState {

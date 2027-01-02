@@ -52,11 +52,11 @@ defineExpose({menuButton})
   background:none;color:inherit;font:500 13.5px/1.4 var(--sans);cursor:pointer;
   transition:background .16s,transform .16s var(--chat-ease),color .16s
 }
-.top-icon {width:34px;height:34px;border-radius:9px}
+.top-icon {width:34px;height:34px;border-radius:999px}
 .top-icon svg {width:18px;height:18px;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .chat-top .top-title {
   display:flex;align-items:center;margin:0;flex:0 1 auto;gap:6px;min-width:0;
-  height:32px;padding-inline:11px 9px;border-radius:9px;
+  height:32px;padding-inline:11px 9px;border-radius:999px;
   max-width:min(62%,520px);letter-spacing:0
 }
 .chat-top button.top-title {
@@ -67,7 +67,7 @@ defineExpose({menuButton})
 .top-title svg {width:16px;height:16px;color:var(--chat-quiet);flex:none;stroke-width:1.8;transition:transform 200ms cubic-bezier(.4,0,.2,1)}
 .top-actions {margin-inline-start:auto;display:flex;align-items:center;flex:none;gap:2px}
 .top-actions:empty {display:none}
-.top-actions .top-icon:last-child {margin-left:2px}
+.top-actions .top-icon:last-child {margin-left:0}
 @media(hover:hover) {.chat-top button:hover {background:var(--chat-hover);color:var(--chat-ink)}}
 .chat-top button:active,.chat-top button[aria-expanded=true] {background:var(--chat-pressed)}
 @media(max-width:959px) {

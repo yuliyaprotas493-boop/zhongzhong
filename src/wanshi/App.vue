@@ -17,7 +17,13 @@ import { planColdSplit } from './core/mind/coldPlan';
 import { commitColdMind } from './core/mind/coldCommit';
 // 种种 · Vue 3 版：流式对话 + 存档 + 设置（本轮全链路接通）
 import BookFrame from './ui/edition/BookFrame.vue'
+import { prepareSeed, seedGuide, requestManualSeedImage } from './core/storySeed'
+import { runHelperNatureAudit } from './core/natureProfile'
+import { seedXianxiaEconomy } from './core/xianxiaEconomy'
 import StorySurface from './ui/edition/StorySurface.vue'
+import SeedAperture from './ui/edition/SeedAperture.vue'
+import SideDeskPanel from './ui/edition/SideDeskPanel.vue'
+import { PanelLeft as PanelRightIcon, X as CloseIcon } from './ui/icons'
 import StoryComposer from './ui/edition/StoryComposer.vue'
 import { writingPhase } from './shell/writingPhase'
 import { useBookNavigation } from './shell/useBookNavigation'
@@ -40,7 +46,7 @@ import { CREATION_INTENT, creationFields, inspectCreation, enrichCreationPlan, r
 import { buildCreationPlan, isCreationContentBlock } from './genui/creationPlan';
 // import { hostFillCandidate } from './ui/creationHostFill'; -- removed: 主持代填旁路已撤
 import { isPlaceholderValue } from './genui/creationContract';
-import { mortalAnswers, openingIdentity, spiritRoots } from './genui/mortalCreation';
+import { mortalAnswers, openingIdentity, spiritRoots, innerNatures, outerNatures } from './genui/mortalCreation';
 import { prepareCompositionSubmission, currentCreationReceipt } from './genui/submit';
 import { LIFE_INTENT, buildHostContext } from './genui/host/context';
 import { IntentNotCommittedError, IntentRouter, intentSeedReceipts, resolveUncertainSettlement, stampUncertainSettlement, type IntentReceipt, type UncertainResolution } from './genui/host/intentRouter';
@@ -469,6 +475,7 @@ function openCatalogEntry(name?:string) {
   activeTab.value='tujian'
 }
 let pbCatalogRevision = 0;
+const sideDeskOpen = ref(false);
 const drawerOpen = ref(false);
 let drawerCssWarned = false;
 const menuButton = computed(() => storySurface.value?.menuButton ?? null)
@@ -2584,6 +2591,10 @@ const engine = new ModelPort({
       state.value = candidate;
       turn.group.assistantIndex = assistantIndex;
       turn.group.interrupted=partial;
+      if (complete && !partial) {
+        publishSeed(turn,candidate,assistantIndex);
+        publishNatureAudit(turn,candidate,assistantIndex);
+      }
       if(turn.userGroup && assistantIndex!==undefined)turn.userGroup.userIndex=assistantIndex-1
       const owner=activeSlot()
       if (curParser instanceof GenuiMessageStream && complete && !partial && !turn.create && !noWorldWrites && assistantIndex !== undefined &&
@@ -2860,6 +2871,86 @@ function readPublishedTurn(source: GameState['messages'][number], owner: string,
   return [];
 }
 
+const seedPlans = new WeakMap<PendingTurn, NonNullable<ReturnType<typeof prepareSeed>>>();
+let seedScope = new AbortController();
+function stopSeeds() { seedScope.abort(); seedScope = new AbortController(); }
+watch(()=>[creationSlotId.value,activeSlot()?.branchId].join('/'), stopSeeds, {flush:'sync'});
+onBeforeUnmount(stopSeeds);
+function publishNatureAudit(turn:PendingTurn,candidate:GameState,index?:number) {
+  if (candidate.chat || candidate.phase!=='life' || index===undefined || activeSlot()?.id!==turn.head.slot?.id) return;
+  const inner = typeof candidate.character?.['内在性格']==='string' ? candidate.character['内在性格'].trim() : '';
+  const outer = typeof candidate.character?.['外在性格']==='string' ? candidate.character['外在性格'].trim() : '';
+  const voice = typeof candidate.character?.['声口']==='string' ? candidate.character['声口'].trim() : '';
+  if (!inner && !outer && !voice) return;
+  const priorRep = typeof candidate.character?.['风评']==='string' ? candidate.character['风评'].trim() : '';
+  const prose = candidate.messages[index]?.content ?? '';
+  const slotId = turn.head.slot?.id;
+  const scope = seedScope;
+  const task = new AbortController();
+  const cancel = () => task.abort();
+  scope.signal.addEventListener('abort', cancel, {once:true});
+  const timeout = setTimeout(()=>task.abort(new DOMException('timeout','TimeoutError')),30000);
+  void runHelperNatureAudit({
+    inner, outer, voice, priorReputation: priorRep,
+    playerAction: turn.text, prose, signal: task.signal,
+  }).then(res => {
+    if (!res || scope.signal.aborted || activeSlot()?.id!==slotId) return;
+    const cur = state.value;
+    if (cur.phase!=='life' || cur.ended) return;
+    let changed = false;
+    if (res.drift && res.nudge) {
+      cur.natureAudit = { nudge: res.nudge, turn: index };
+      changed = true;
+    } else if (cur.natureAudit?.nudge) {
+      delete cur.natureAudit;
+      changed = true;
+    }
+    if (res.reputation && res.reputation !== priorRep) {
+      cur.character['风评'] = res.reputation;
+      changed = true;
+    }
+    if (changed && slotId) void checkpoint(slotId, toRaw(cur));
+  }).catch(()=>{ /* 巡检属后台增强，静默忽略 */ })
+    .finally(()=>{ clearTimeout(timeout); scope.signal.removeEventListener('abort',cancel); });
+}
+
+async function drawImageAt(index:number) {
+  closeCtxMenu();
+  if (index<0 || index>=state.value.messages.length) return;
+  const scope = seedScope;
+  const task = new AbortController();
+  const cancel = () => task.abort();
+  scope.signal.addEventListener('abort', cancel, {once:true});
+  const timeout = setTimeout(()=>task.abort(new DOMException('timeout','TimeoutError')),150000);
+  try {
+    const res = await requestManualSeedImage(state.value, index, ()=>state.value, task.signal);
+    if (scope.signal.aborted) return;
+    if (res==='already') notify('这一幕已经生成或正在生成配图。');
+    else if (res==='unavailable') notify('未配置生图模型，请先在设置 → 接口 → 生图模型 中配置。');
+    else if (res==='failed') notify('配图未生成，请检查生图接口或稍后重试。');
+    else notify('配图已生成，点击顶部种子圆即可查看。');
+  } catch {
+    if (!scope.signal.aborted) notify('配图生成失败，请稍后重试。');
+  } finally {
+    clearTimeout(timeout);
+    scope.signal.removeEventListener('abort', cancel);
+  }
+}
+
+function publishSeed(turn:PendingTurn,candidate:GameState,index?:number) {
+  const job = seedPlans.get(turn);
+  seedPlans.delete(turn);
+  if (!job || index===undefined || activeSlot()?.id!==turn.head.slot?.id) return;
+  const scope = seedScope;
+  const task = new AbortController();
+  const cancel = () => task.abort();
+  scope.signal.addEventListener('abort', cancel, {once:true});
+  const timeout = setTimeout(()=>task.abort(new DOMException('timeout','TimeoutError')),150000);
+  void job(candidate,index,()=>state.value,task.signal)
+    .catch(()=>{ if(!scope.signal.aborted) console.warn('Seed task failed after story commit'); })
+    .finally(()=>{clearTimeout(timeout); scope.signal.removeEventListener('abort',cancel);});
+}
+
 async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
   if (lifeActionPending.value && (!turn.lifeRequest || retry || requestReceipt(state.value,turn.lifeRequest)?.lifeRequest?.phase !== 'claimed')) throw new Error('待核对行动尚未解决，本轮未开始。');
   // perf：freshHead = capture 与开跑同一同步栈，中间无 await/无插队，
@@ -2897,6 +2988,7 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
       candidate.identityDraw = checked.identity.value;
       candidate.character[checked.identity.field] = checked.identity.value;
     }
+    seedXianxiaEconomy(candidate);
     if (checked.notice) notify(checked.notice);
     // 创角定案：代码直接注册主角与已定亲友，不经过模型（2026-11-30 治本修图鉴不注册）
     // 注册只暂存进本轮候选，随候选快照同一 IDB 事务落盘：模型失败、
@@ -2919,6 +3011,11 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
   }
   // 记录本次创角提交 epoch。
   turn.creationEpoch = creationGuard.current;
+  seedPlans.delete(turn);
+  if (candidate.phase==='life' && !candidate.chat && turn.options.turnKind==='story' && !turn.options.silent && !turn.options.explicitRecovery) {
+    const job = prepareSeed();
+    if (job) seedPlans.set(turn,job);
+  }
   runningTurn = { turn, candidate, retry };
   curGroup = turn.group;
   if (candidate.chat) {
@@ -2940,8 +3037,8 @@ async function runTurn(turn: PendingTurn, retry: boolean, freshHead = false) {
   const publishReadOnlyToolWorks = origin.phase === 'life' && !retry && !turn.create && !turn.lifeRequest &&
     !turn.options.silent && !turn.options.explicitRecovery && turn.options.turnKind === 'story'
     ? (raw: string) => completeToolReading(turn.group,raw) : undefined;
-  const sendOptions = panelContinuation || firstChapter || publicHistoryReadback || publishReadOnlyToolWorks
-    ? {...turn.options,...panelContinuation,...firstChapter,...(publicHistoryReadback ? {publicHistoryReadback} : {}),
+  const sendOptions = seedPlans.has(turn) || panelContinuation || firstChapter || publicHistoryReadback || publishReadOnlyToolWorks
+    ? {...turn.options,seedGuide:seedPlans.has(turn)?seedGuide:undefined,...panelContinuation,...firstChapter,...(publicHistoryReadback ? {publicHistoryReadback} : {}),
       ...(publishReadOnlyToolWorks ? {publishReadOnlyToolWorks} : {})} : turn.options;
   const completion = retry ? engine.retry(candidate, turn.text, sendOptions) : engine.send(candidate, turn.text, sendOptions);
   if (!completion) throw new Error('本轮未启动，请重新操作。');
@@ -3034,6 +3131,7 @@ async function retrySave() {
     state.value = candidate;
     turn.group.assistantIndex = assistantIndex;
     turn.group.interrupted = partial;
+    if (!partial) publishSeed(turn,candidate,assistantIndex);
     if (turn.userGroup && assistantIndex !== undefined) turn.userGroup.userIndex = assistantIndex - 1;
     turn.group.blocks = turn.group.blocks.filter(b => !(b.type === 'error' && /本轮未保存|存档写入失败/.test(b.text)));
     if (partial && pending.error) turn.group.blocks.push({ id: ++thinkSeq, type: 'error', text: savedFragmentNotice(pending.error) });
@@ -3968,6 +4066,7 @@ function checkpointLifeResponsePreview() {
 
 /** 真正离页时保留原挂起和显式恢复；切到别的 App 不等于离页。 */
 function onPageHideSuspend() {
+  stopSeeds();
   turnAudit?.stop();
   flushReadingOnHide();
   // The durable life-request journal owns recovery. The old localStorage
@@ -4053,6 +4152,21 @@ function onVisibilityPersist() {
         @earlier="turnLeaf(false)"
         @scroll.passive="dismissScrollTools" @contextmenu="onFeedContext" @touchstart.passive="onFeedTouchStart"
         @touchend.passive="onFeedTouchEnd" @touchmove.passive="onFeedTouchMove" @touchcancel.passive="onFeedTouchEnd">
+        <template #actions>
+          <button v-if="state.phase === 'life' && !state.chat" type="button" class="top-icon"
+            :aria-expanded="sideDeskOpen" :aria-label="sideDeskOpen ? '返回故事' : '侧边讨论'" :title="sideDeskOpen ? '返回故事' : '侧边讨论'"
+            @click="sideDeskOpen = !sideDeskOpen">
+            <CloseIcon v-if="sideDeskOpen" />
+            <PanelRightIcon v-else style="transform: scaleX(-1)" />
+          </button>
+        </template>
+        <template #side>
+          <SideDeskPanel v-if="state.phase === 'life' && !state.chat" :state="state" :open="sideDeskOpen" @close="sideDeskOpen = false" />
+        </template>
+        <template #overlay>
+          <SeedAperture v-if="state.phase === 'life' && !state.chat" :state="state" :streaming="engine.streaming"
+            @send="(t: string) => { if (!engine.streaming && t.trim() && t.length <= 2000) send(t, { fromWidget: true }) }" />
+        </template>
         <template #latest>
           <button v-if="!state.chat && showJump" type="button" class="ed-icon ed-jump"
             :aria-label="recalledHeading?.earlier ? '回到'+currentPeriod : '回到底部'"
@@ -4097,6 +4211,14 @@ function onVisibilityPersist() {
               </div>
               <label>出身<input name="出身" v-model="identity.出身" maxlength="200" autocomplete="off" placeholder="留空随机，或写一句家世"
                 :disabled="!manualEligible" @input="rememberIdentity"></label>
+              <div class="mortal-pair">
+                <label>内在性格<select name="内在性格" v-model="identity.内在性格" :disabled="!manualEligible" @change="rememberIdentity">
+                  <option value="">随机</option><option v-for="n in innerNatures" :key="n">{{n}}</option>
+                </select></label>
+                <label>外在性格<select name="外在性格" v-model="identity.外在性格" :disabled="!manualEligible" @change="rememberIdentity">
+                  <option value="">随机</option><option v-for="n in outerNatures" :key="n">{{n}}</option>
+                </select></label>
+              </div>
               <small v-if="identityUnsaved" role="status">草稿暂存在当前页面，请勿刷新。</small>
               <button type="submit" :disabled="!manualEligible">{{ narrativeApi ? '入世' : '连接模型，开始故事 →' }}</button>
             </form>
@@ -4318,11 +4440,12 @@ function onVisibilityPersist() {
       :aria-live="toast === draftConflictHint ? 'polite' : undefined"
       :class="{ show: !!toast, 'has-action': !!toastAction }">{{ toast }}<button v-if="toastAction" type="button" class="toast-action" @click="toastAction.run(); toast = ''; toastAction = null">{{ toastAction.label }}</button></div>
     <div ref="ctxMenuEl" :class="{ open: ctxOpen }" :inert="!ctxOpen" @mouseenter="stayTools" @mouseleave="leaveTools" class="message-tools" @wheel="onMessageToolsWheel" @click.stop @keydown.esc="closeCtxMenu">
-      <button aria-label="复制全文" title="复制全文" @click="copyCtx"><MsgCopy/></button>
-      <button v-if="msgEditable" aria-label="编辑" title="编辑" @click="messageAction('编辑')"><MsgPen/></button>
-      <button v-if="msgRegenerable" aria-label="重新生成" title="重新生成" @click="messageAction('重新生成')"><MsgRefresh/></button>
-      <button v-if="!msgUser" aria-label="朗读" title="朗读" @click="messageAction('朗读')"><MsgVoice/></button>
-      <button aria-label="更多消息操作" :aria-expanded="msgMore" @click="expandMessageMenu"><MsgMore/></button>
+      <button aria-label="复制全文" title="复制全文" data-peek-label="复制" @click="copyCtx"><MsgCopy/></button>
+      <button v-if="msgEditable" aria-label="编辑" title="编辑" data-peek-label="编辑" @click="messageAction('编辑')"><MsgPen/></button>
+      <button v-if="msgRegenerable" aria-label="重新生成" title="重新生成" data-peek-label="重新生成" @click="messageAction('重新生成')"><MsgRefresh/></button>
+      <button v-if="!msgUser" aria-label="朗读" title="朗读" data-peek-label="朗读" @click="messageAction('朗读')"><MsgVoice/></button>
+      <button v-if="!msgUser && !state.chat && state.phase==='life'" aria-label="画一张" title="画一张" data-peek-label="画一张" @click="drawImageAt(msgIndex)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg></button>
+      <button aria-label="更多消息操作" :aria-expanded="msgMore" data-peek-label="更多" @click="expandMessageMenu"><MsgMore/></button>
       <div v-if="ctxPassage && (contextOwner==='explicit' || msgMore)" class="passage-actions">
         <button type="button" @click="quoteCtx">引用</button>
         <button type="button" :aria-pressed="markedAt(msgIndex,ctxPassage,'favorite')" @click="markCtx('favorite')">{{markedAt(msgIndex,ctxPassage,'favorite')?'取消收藏':'收藏'}}</button>

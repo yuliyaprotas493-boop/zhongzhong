@@ -307,6 +307,8 @@ html,body,#zz-root { min-width:0; width:100%; max-width:100%; overflow-wrap:anyw
 /* Only the document can scroll vertically at the iframe height cap. Nested
    scrollbars during measurement change the width of every grid twice. */
 html { max-width: min(100%, var(--host-width,100%))!important; scrollbar-width:none }
+*, html, body { scrollbar-width: none !important; -ms-overflow-style: none !important }
+*::-webkit-scrollbar, ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important }
 #zz-root details { border-block-end:1px solid var(--line) }
 /* Base control display rules must not resurrect a hidden action. */
 #zz-root [hidden]:not([hidden="until-found" i]) {display:none}

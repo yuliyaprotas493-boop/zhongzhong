@@ -9,6 +9,7 @@ import { defaultCurrencyFor, ledgerCurrencyNames, readLedgerAccount } from './le
 import { readSceneAnchor } from './sceneAnchor';
 import { knownUnitPrice, visibleDesc } from './itemPrice';
 import { omittedNote, truncExcerpt } from './mind/omittedNote';
+import { buildPowerEconomyAnchor } from './xianxiaEconomy';
 
 function charValue(st: GameState, key: string): string {
   const value = st.character?.[key];
@@ -17,11 +18,30 @@ function charValue(st: GameState, key: string): string {
 
 export function buildFactAnchor(st: GameState): string {
   if (st.phase !== 'life') return '';
+  const innerNature = charValue(st, '内在性格');
+  const outerNature = charValue(st, '外在性格');
+  const voiceLine = charValue(st, '声口');
+  const reputation = charValue(st, '风评');
   const identityEntries = Object.entries(st.character ?? {})
-    .filter(([, value]) => typeof value === 'string' && value.trim())
+    .filter(([key, value]) => key !== '内在性格' && key !== '外在性格' && key !== '声口' && key !== '风评' && typeof value === 'string' && value.trim())
     .slice(0, 12)
     .map(([key, value]) => `${key}：${String(value).trim()}`);
   const identity = identityEntries.length ? identityEntries.join('，') : '未记录';
+  const natureParts = [
+    ...(innerNature ? [`内在=${innerNature}`] : []),
+    ...(outerNature ? [`外在=${outerNature}`] : []),
+    ...(voiceLine ? [`声口=${voiceLine}`] : []),
+    ...(reputation ? [`风评=${reputation}`] : []),
+  ];
+  const natureHint = !voiceLine && (innerNature || outerNature)
+    ? '；首幕须据内在／外在拟定一句主角说话习惯与底线，写入 [角色] 声口 :: …'
+    : '';
+  const natureLine = natureParts.length
+    ? `性格底色：${natureParts.join('｜')}（每一轮主角的念头、语气、手段、[选] 选项及在场者投机／对立反应须紧扣此项；若风评与内在性格有反差，旁人须有所察觉或点破，严禁漂回温吞模板${natureHint}）`
+    : '';
+  const auditNudge = st.natureAudit?.nudge?.trim()
+    ? `性格纠偏（上幕巡检）：${st.natureAudit.nudge.trim()}`
+    : '';
   const draw = st.identityDraw ? `；抽定身份：${st.identityDraw}` : '';
   const realm = st.cultivation?.realm
     ? `${st.cultivation.realm}${st.cultivation.realmTier ?? ''}${st.cultivation.status ? `（${st.cultivation.status}）` : ''}`
@@ -71,8 +91,11 @@ export function buildFactAnchor(st: GameState): string {
   return [
     '# 本轮事实锚点（程序核对的事实，不许改写；不知道的写“未知”，不许补造）',
     `人物事实：${identity}${draw}`,
+    ...(natureLine ? [natureLine] : []),
+    ...(auditNudge ? [auditNudge] : []),
     ...(st.cultivation?.realm ? [`当前阶位：${realm}`] : []),
     `资产：${accounts.length ? accounts.join('；') : '未知（结构账无明确收入，不编数）'}`,
+    ...buildPowerEconomyAnchor(st),
     `持有物：${items.length ? items.join('、') + (allItems.length > items.length ? omittedNote(allItems.length - items.length) : '') : '未登记'}`,
     ...(pledges.length ? [`已抵押：${pledges.join('、')}（押物卖不得、再押不得）`] : []),
     `已登记人物：${people.length ? people.join('；') + ((allDashPeople.length - dashPeople.length) + (allBookPeople.length - bookPeople.length) > 0 ? omittedNote((allDashPeople.length - dashPeople.length) + (allBookPeople.length - bookPeople.length)) : '') : '未登记（只用玩家输入与创角定案里提到的关系，不编）'}`,

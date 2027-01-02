@@ -15,8 +15,8 @@ import { listUnitNames } from '../src/wanshi/core/sectionSplitter'
 
 const game = 'xianxia'
 const profile = {姓名:'叶禾',性别:'女'}
-test('仙侠首幕与恢复卡只提供五项，保留自定出身和已确认的旧字段', () => {
-  const fields = ['姓名','年龄','性别','灵根','出身']
+test('仙侠首幕与恢复卡提供七项，保留自定出身和已确认的旧字段', () => {
+  const fields = ['姓名','年龄','性别','灵根','出身','内在性格','外在性格']
   const panel = mortalCreationCard()
   assert.deepEqual(Object.keys(panel.state!),fields)
   assert.equal(collectCreationComposition(panel,panel.state!,game).ok,true)
@@ -53,7 +53,8 @@ test('开局、续写、重试与无工具请求遵守同一套人物和授权�
     const text=[body,c.required.genreRules,c.required.genui,c.required.contractFinal].join('\n')
     assert.match(text,/原创修仙世界/)
     assert.match(text,/消息发出不等于读过/)
-    assert.doesNotMatch(text,/900–1500|至少两处具体|新目标、期限、代价三者齐备|市井｜|草木｜|迟早必须选择|获胜但须有代价|初始机缘|本卷钩子本卷还/)
+    assert.match(text,/900–1500/)
+    assert.doesNotMatch(text,/新目标、期限、代价三者齐备|市井｜|草木｜|迟早必须选择|获胜但须有代价|初始机缘|本卷钩子本卷还/)
     assert.equal(text.includes('首幕以创角进度'),opening)
     if(opening)assert(text.includes(settlement?'用名籍|键|值':'用 [角色] 键 :: 值'))
     assert.equal(text.includes('v2 结算传输层'),settlement)
